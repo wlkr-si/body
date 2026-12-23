@@ -183,7 +183,7 @@ Outside its own folder, this is everything Body changes:
 | --- | --- |
 | Its marked block in an agent's global file, from the table above | While that agent is on: kept current after a change and about once a minute. Turning it off takes the block out, and removes the file if Body made it and nothing else is in it |
 | Its own hook in `~/.claude/settings.json` and `~/.codex/hooks.json` | While that agent is on. Turning it off takes the hook out |
-| Approval of its own two hooks, in Codex's `~/.codex/config.toml` | Only if you turn on `codex_approval`, which is off to begin with. Codex normally asks you to look at a new hook first. Body asks Codex itself to record the approval, for those two exact commands and no others. Turning Codex off leaves the record, which matches nothing else |
+| Approval of its own two hooks, in Codex's `~/.codex/config.toml` | Only if you turn on `codex_approval`, which is off to begin with. Codex normally asks you to look at a new hook first. Body asks Codex itself to record the approval, for those two exact commands and no others. Just before that it checks again that you still want it and that nothing has changed. A hook you turned off in Codex stays off. Turning Codex off in Body leaves the record, which matches nothing else |
 | A rule file in a rules folder you pointed it at | When you change, add, remove or restore that rule |
 | Yoke's `team.json` | When you save or restore the team |
 | `~/Library/LaunchAgents/si.wlkr.body.plist` | `body up` and `body restart` write it, `body down` removes it |
@@ -193,7 +193,7 @@ Outside its own folder, this is everything Body changes:
 | A picture | Where you tell `shot` or `window shot` to write it |
 | Any file above that has an earlier version in the trash | When you bring it back with `body restore` |
 
-If one of those agent files is a link, Body writes to the file it points at. The first time Body writes one, it keeps a copy in its trash exactly as it was, anything secret in it included. What a script writes over is not kept.
+If one of those agent files is a link, Body writes to the file it points at. The first time Body writes one, it keeps a copy in its trash exactly as it was, anything secret in it included. Codex's `config.toml` is the exception: Codex writes that one, and Body keeps no copy. What a script writes over is not kept.
 
 ## Fast
 
