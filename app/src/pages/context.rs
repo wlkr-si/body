@@ -1,5 +1,7 @@
 use rune::{Cx, El, FileDialogOptions, col, el, row, text};
 
+use rune_kit::Markdown;
+
 use crate::line;
 use crate::look::{self, Look};
 use crate::state::Body;
@@ -53,5 +55,5 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
                 )
                 .child(acts),
         )
-        .child(text(c.text.clone()).key("brief").font(look::CODE).color(k.ink).wrap().w_full().selectable(true))
+        .child(Markdown::new(c.text.clone()).selectable(true).build(&look::kit(k)).key("brief").w_full())
 }

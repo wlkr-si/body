@@ -49,6 +49,8 @@ pub struct Trend {
     pub cpu: Vec<Option<f64>>,
     pub load: Vec<Option<f64>>,
     pub memory: Vec<Option<f64>>,
+    #[serde(default)]
+    pub disk: Vec<Option<f64>>,
 }
 
 #[derive(Clone, Default, Deserialize)]

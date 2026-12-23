@@ -3,6 +3,8 @@ use std::sync::OnceLock;
 use rune::tok::TextStyle;
 use rune::{Color, El, Family, LineCap, OpticalSize, Shape, Tx, canvas_with, col, el, row, text};
 
+use rune_kit::{Kit, PaletteSeed};
+
 use crate::state::Body;
 
 #[derive(Clone, Copy)]
@@ -66,14 +68,13 @@ const fn style(size: f32, weight: f32, line_height: f32, tracking: f32, family: 
     TextStyle { size, weight, family, line_height, tracking, variations: "", features: "'tnum' 1", optical_size: OpticalSize::Auto, italic: false }
 }
 
-pub const HERO: TextStyle = style(48.0, 600.0, 52.0, -2.0, Family::Sans);
 pub const TITLE: TextStyle = style(24.0, 600.0, 30.0, -0.6, Family::Sans);
 pub const FIGURE: TextStyle = style(24.0, 500.0, 30.0, -0.5, Family::Sans);
 pub const LEAD: TextStyle = style(16.0, 400.0, 24.0, 0.0, Family::Sans);
 pub const STRONG: TextStyle = style(14.0, 500.0, 20.0, 0.0, Family::Sans);
 pub const PLAIN: TextStyle = style(14.0, 400.0, 20.0, 0.0, Family::Sans);
+pub const MONO: TextStyle = style(12.0, 400.0, 18.0, 0.0, Family::Mono);
 pub const SMALL: TextStyle = style(13.0, 400.0, 18.0, 0.0, Family::Sans);
-pub const CODE: TextStyle = style(12.5, 400.0, 19.0, 0.0, Family::Mono);
 
 pub fn dot(color: Color) -> El {
     el().size(8.0, 8.0).radius(4.0).fill(color).self_center()
@@ -96,6 +97,26 @@ pub fn button(k: Look, key: &str, label: &str, strong: bool, act: impl Fn(&mut B
         .press_scale(0.97)
         .on_press(act)
         .child(text(label.to_owned()).font(STRONG).color(ink).a11y_hidden())
+}
+
+pub fn copyable(k: Look, key: &str, label: &str) -> El {
+    let words = label.to_owned();
+    row()
+        .key(key.to_owned())
+        .role("button")
+        .label(format!("Copy {label}"))
+        .help("Copy")
+        .focusable(true)
+        .focus_ring(2.0, 2.0, k.live)
+        .h(28.0)
+        .px(8.0)
+        .mr(-8.0)
+        .center()
+        .radius(4.0)
+        .hover(k.ink.alpha(0.08))
+        .press_scale(0.97)
+        .on_press(move |_: &mut Body, tx: &mut Tx| tx.copy(words.clone()))
+        .child(text(label.to_owned()).font(MONO).color(k.soft).a11y_hidden())
 }
 
 pub fn choice(k: Look, key: &str, label: &str, on: bool, act: impl Fn(&mut Body, &mut Tx) + 'static) -> El {
@@ -131,11 +152,12 @@ pub fn quiet(k: Look, title: &str, line: &str) -> El {
         .child(text(line.to_owned()).font(PLAIN).color(k.soft).wrap().max_w(420.0))
 }
 
-pub fn trace(points: Vec<Option<f64>>, top: f64, line: Color, wash: Color) -> El {
+pub fn trace(points: Vec<Option<f64>>, floor: f64, top: f64, line: Color, wash: Color) -> El {
     canvas_with(move |[w, h], _| {
         let mut shape = Shape::new().line([0.0, h - 0.5], [w, h - 0.5], 1.0, LineCap::Butt, wash);
         let last = points.len().saturating_sub(1).max(1) as f32;
-        let place = |i: usize, v: f64| [i as f32 * w / last, h - 1.5 - (v / top).clamp(0.0, 1.0) as f32 * (h - 3.0)];
+        let place =
+            |i: usize, v: f64| [i as f32 * w / last, h - 1.5 - ((v - floor) / (top - floor).max(f64::EPSILON)).clamp(0.0, 1.0) as f32 * (h - 3.0)];
         let mut run: Vec<[f32; 2]> = Vec::new();
         let mut runs: Vec<Vec<[f32; 2]>> = Vec::new();
         for (i, point) in points.iter().enumerate() {
@@ -160,6 +182,10 @@ pub fn trace(points: Vec<Option<f64>>, top: f64, line: Color, wash: Color) -> El
         }
         shape
     })
+}
+
+pub fn kit(k: Look) -> Kit {
+    Kit::from_palette(PaletteSeed { bg: k.page, fg: k.ink, accent: k.live })
 }
 
 pub fn percent(x: f64) -> String {

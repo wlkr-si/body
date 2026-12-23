@@ -10,7 +10,7 @@ mod view;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-use rune::{App, AppHandle, AppSpec, ImageCache, Key, KeyEvent, MenuItem, Titlebar, Tx, Waker};
+use rune::{App, AppHandle, AppSpec, Key, KeyEvent, MenuItem, Titlebar, Tx};
 use serde_json::json;
 
 use state::{Body, Signal, TABS, Tab};
@@ -23,12 +23,6 @@ static FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/geist-600.ttf"),
     include_bytes!("../assets/fonts/geist-mono-400.ttf"),
 ];
-
-fn dress(s: &mut Body, waker: Waker) {
-    let cache = ImageCache::new(waker);
-    s.art.day = Some(cache.load(&include_bytes!("../assets/figure-day.png")[..]));
-    s.art.night = Some(cache.load(&include_bytes!("../assets/figure-night.png")[..]));
-}
 
 fn keys(s: &mut Body, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
@@ -51,9 +45,10 @@ fn keys(s: &mut Body, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn pulse(signal: Arc<Signal>, app: AppHandle<Body>, slot: tray::Slot) {
+    let mut bars = 0;
     loop {
         let now = line::simple::<line::Now>("now").ok();
-        tray::tell(&slot, now.as_ref());
+        tray::tell(&slot, now.as_ref(), &mut bars);
         if signal.shown.load(Ordering::Relaxed) {
             let minutes = signal.minutes.load(Ordering::Relaxed);
             let trend = line::ask::<line::Trend>(json!({ "ask": "trend", "minutes": minutes, "points": 120 })).ok();
@@ -83,7 +78,6 @@ fn main() {
         min_size: Some((720.0, 520.0)),
         fonts: FONTS,
         families: ("Geist", "Geist Mono"),
-        setup: Some(dress),
         on_key: Some(keys),
         scenes: &[
             ("memory", |s| s.tab = Tab::Memory),

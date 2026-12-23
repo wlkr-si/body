@@ -53,6 +53,8 @@ priv fn Watch.place(mut w: Watch, home: Home, pid: u32) -> str needs { std.sys.F
     let folder = body.probe.folder(pid)
     if folder.len() < 2 || folder == home.user || !body.within(home.user, folder) { return "" }
     let inside = body.part(folder, home.user.len() + 1, folder.len())
+    let errand = body.errand(folder)
+    if !errand.is_empty() { return errand }
     if inside.starts_with("Library") || (inside.starts_with(".") && !inside.contains("/worktrees/")) { return "" }
     if w.places.get_view(folder) is .Some(p) { return p.to_owned() }
     let name = project_of(home, folder)

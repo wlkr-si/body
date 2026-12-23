@@ -20,6 +20,7 @@ pub struct Trend {
     pub cpu: Vec<Option<f64>>
     pub load: Vec<Option<f64>>
     pub memory: Vec<Option<f64>>
+    pub disk: Vec<Option<f64>>
 }
 
 priv fn permille(x: f64) -> u16 { (x.clamp(0.0, 1.0) * 1000.0).round().to_u16() }
@@ -52,7 +53,7 @@ pub fn Sample.read(b: [u8], at: u64) -> Sample {
 }
 
 @derive(Copy)
-priv struct Sum { n: u64 = 0, cpu: u64 = 0, load: u64 = 0, memory: u64 = 0 }
+priv struct Sum { n: u64 = 0, cpu: u64 = 0, load: u64 = 0, memory: u64 = 0, disk: u64 = 0 }
 
 pub fn trend(samples: std.VecDeque<Sample>, now: u64, minutes: u64, points: u64) -> Trend {
     let n = std.num.clamp(points, 2, 600)
@@ -68,19 +69,21 @@ pub fn trend(samples: std.VecDeque<Sample>, now: u64, minutes: u64, points: u64)
         if at < from { break }
         if at >= to { continue }
         let k = (at - from) / step
-        sums[k] = Sum { n: sums[k].n + 1, cpu: sums[k].cpu + s.cpu.to_u64(), load: sums[k].load + s.load.to_u64(), memory: sums[k].memory + s.memory.to_u64() }
+        sums[k] = Sum { n: sums[k].n + 1, cpu: sums[k].cpu + s.cpu.to_u64(), load: sums[k].load + s.load.to_u64(), memory: sums[k].memory + s.memory.to_u64(), disk: sums[k].disk + s.disk_gb.to_u64() }
     }
-    let out = Trend { from, to, step, cpu: [], load: [], memory: [] }
+    let out = Trend { from, to, step, cpu: [], load: [], memory: [], disk: [] }
     for s in sums {
         if s.n == 0 {
             out.cpu.push(.None)
             out.load.push(.None)
             out.memory.push(.None)
+            out.disk.push(.None)
         } else {
             let d = s.n.to_f64()
             out.cpu.push(.Some(s.cpu.to_f64() / d / 1000.0))
             out.load.push(.Some(s.load.to_f64() / d / 10.0))
             out.memory.push(.Some(s.memory.to_f64() / d / 1000.0))
+            out.disk.push(.Some(s.disk.to_f64() / d))
         }
     }
     out

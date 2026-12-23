@@ -35,10 +35,9 @@ fn machine(k: Look, i: usize, m: &Machine) -> El {
     };
     let up = m.online == Some(true);
     let mark = if up { look::dot(k.live) } else { el().size(8.0, 8.0).radius(4.0).border(1.5, k.faint).self_center() };
-    let reach = m.reach.clone();
     let mut right = row().gap(10.0).center_y().child(text(status).font(look::SMALL).color(k.soft));
-    if !reach.is_empty() {
-        right = right.child(look::button(k, &format!("reach-{i}"), &m.reach, false, move |_, tx| tx.copy(reach.clone())).help("Copy this command"));
+    if !m.reach.is_empty() {
+        right = right.child(look::copyable(k, &format!("reach-{i}"), &m.reach));
     }
     let mut lines = col().grow(1.0).min_w(0.0).gap(2.0).child(
         row()
@@ -77,19 +76,20 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
         .placeholder("What does the job need? Try android, windows or xcode", k.faint)
         .on_edit(|s: &mut Body| &mut s.needs)
         .on_input_change(|s: &mut Body, _| s.place());
-    let mut answer = col().w_full().gap(8.0);
-    if let Some(p) = &s.placed {
+    let mut answer = col().w_full().gap(4.0);
+    let asked = !s.needs.text.trim().is_empty();
+    if let (true, Some(p)) = (asked, &s.placed) {
         let title = match &p.pick {
-            Some(name) => format!("{name}."),
-            None => "Nowhere right now.".to_owned(),
+            Some(name) => name.clone(),
+            None => "Nowhere right now".to_owned(),
         };
         let why = match (&p.pick, p.choices.first()) {
             (Some(_), Some(best)) => format!("It is {}.", best.why.replace("; ", ", ")),
             _ => p.line.clone(),
         };
         answer = answer
-            .child(text(title).font(look::HERO).color(k.ink).truncate().role("heading"))
-            .child(text(why).font(look::LEAD).color(k.soft).wrap().max_w(640.0));
+            .child(text(title).font(look::TITLE).color(k.ink).truncate().role("heading"))
+            .child(text(why).font(look::PLAIN).color(k.soft).wrap().max_w(720.0));
     }
     let list = s.fleet.machines.iter().enumerate().fold(col().w_full().role("list").label("Machines"), |c, (i, m)| c.child(machine(k, i, m)));
     col()
@@ -98,6 +98,6 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
         .gap(32.0)
         .pt(8.0)
         .pb(48.0)
-        .child(col().w_full().gap(24.0).child(look::field(k, input)).child(answer.min_h(108.0)))
+        .child(if asked { col().w_full().gap(24.0).child(look::field(k, input)).child(answer) } else { col().w_full().child(look::field(k, input)) })
         .child(col().w_full().gap(6.0).child(look::heading(k, "Machines")).child(list))
 }

@@ -1,5 +1,5 @@
 use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text, text_input};
-use rune_kit::{Kit, Markdown, PaletteSeed};
+use rune_kit::Markdown;
 
 use crate::line::Hit;
 use crate::look::{self, Look};
@@ -35,10 +35,6 @@ fn entry(k: Look, hit: &Hit, on: bool) -> El {
         .child(text(hit.title.clone()).font(look::STRONG).color(k.ink).truncate())
         .child(text(line).font(look::SMALL).color(k.soft).truncate())
         .child(text(from.join(" · ")).font(look::SMALL).color(k.faint).truncate())
-}
-
-fn kit(k: Look) -> Kit {
-    Kit::from_palette(PaletteSeed { bg: k.page, fg: k.ink, accent: k.live })
 }
 
 fn reader(s: &Body, k: Look) -> El {
@@ -82,7 +78,7 @@ fn reader(s: &Body, k: Look) -> El {
         )
         .child(about)
         .child(acts)
-        .child(Markdown::new(page.text.clone()).selectable(true).build(&kit(k)).w_full())
+        .child(Markdown::new(page.text.clone()).selectable(true).build(&look::kit(k)).w_full())
 }
 
 fn composer(draft: &Draft, k: Look) -> El {

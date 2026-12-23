@@ -37,7 +37,7 @@ git clone https://github.com/wlkr-si/body && cd body
 tools/install
 ```
 
-That puts Body in `~/Applications`, links the `body` command into `~/.local/bin` and starts the resident, now and at every login. `body down` undoes the last part. The app also lives in the menu bar.
+That puts Body in `~/Applications`, links the `body` command into `~/.local/bin` and starts the resident, now and at every login. `body down` undoes the last part. The app also lives in the menu bar, where the figure lights one bar when the Mac is calm, two when it is busy and three when it is overloaded.
 
 Then give it to your agents:
 

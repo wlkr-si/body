@@ -6,13 +6,37 @@ use crate::line::Now;
 use crate::state::Body;
 
 const SIDE: u32 = 44;
-static GLYPH: &[u8] = include_bytes!("../assets/tray.alpha");
+const BARS: [(f32, f32); 3] = [(15.0, 38.0), (25.0, 29.0), (35.0, 20.0)];
 
 pub type Slot = Arc<Mutex<Option<Tray>>>;
 
-fn icon() -> TrayIcon {
-    let pixels = GLYPH.iter().flat_map(|a| [0, 0, 0, *a]).collect::<Vec<u8>>();
+fn pill(x: f32, y: f32, top: f32, width: f32) -> f32 {
+    let (middle, round) = (SIDE as f32 / 2.0, 3.5);
+    let across = ((x - middle).abs() - (width / 2.0 - round)).max(0.0);
+    (round + 0.5 - across.hypot(y - top - round)).clamp(0.0, 1.0)
+}
+
+fn icon(lit: usize) -> TrayIcon {
+    let mut pixels = Vec::with_capacity((SIDE * SIDE * 4) as usize);
+    for (y, x) in (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (y as f32 + 0.5, x as f32 + 0.5))) {
+        let head = (5.5 + 0.5 - (x - SIDE as f32 / 2.0).hypot(y - 7.0)).clamp(0.0, 1.0);
+        let body = BARS.iter().enumerate().map(|(i, (top, width))| {
+            let bright = if BARS.len() - i <= lit { 1.0 } else { 0.35 };
+            pill(x, y, *top, *width) * bright
+        });
+        let ink = body.fold(head, f32::max);
+        pixels.extend([0, 0, 0, (ink * 255.0).round() as u8]);
+    }
     TrayIcon::rgba(SIDE, SIDE, pixels).template(true)
+}
+
+fn lit(now: Option<&Now>) -> usize {
+    match now.map(|n| n.verdict.state.as_str()) {
+        Some("strained") => 3,
+        Some("busy") => 2,
+        Some(_) => 1,
+        None => 0,
+    }
 }
 
 fn menu(now: Option<&Now>) -> Vec<TrayItem> {
@@ -36,7 +60,7 @@ fn menu(now: Option<&Now>) -> Vec<TrayItem> {
 }
 
 pub fn put(slot: &Slot, app: AppHandle<Body>) {
-    let spec = TraySpec::new("si.wlkr.body", "Body", icon()).tooltip("Body").menu(menu(None));
+    let spec = TraySpec::new("si.wlkr.body", "Body", icon(0)).tooltip("Body").menu(menu(None));
     let made = Tray::new(spec, move |event| match event {
         TrayEvent::Activate { token: Some(token) } => app.activate(token),
         TrayEvent::Menu(id) if id.as_str() == "quit" => app.quit(),
@@ -47,8 +71,13 @@ pub fn put(slot: &Slot, app: AppHandle<Body>) {
     }
 }
 
-pub fn tell(slot: &Slot, now: Option<&Now>) {
+pub fn tell(slot: &Slot, now: Option<&Now>, shown: &mut usize) {
     if let Some(tray) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         tray.set_menu(menu(now));
+        let bars = lit(now);
+        if *shown != bars && tray.set_icon(icon(bars)).is_ok() {
+            tray.set_tooltip(now.map_or("Body is not running", |n| n.verdict.line.as_str()));
+            *shown = bars;
+        }
     }
 }

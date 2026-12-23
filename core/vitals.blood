@@ -70,7 +70,8 @@ pub fn Vitals.judge(v: Vitals) -> Verdict {
     let hard: Vec<str> = []
     let soft: Vec<str> = []
     let full = v.sustained >= 0.8
-    if per_core >= 2.5 && full {
+    let settling = v.load < v.load_5 && v.sustained < 0.7
+    if per_core >= 2.5 && !settling {
         hard.push("load is ${tenth(v.load)} on ${v.cores} cores")
     } else if per_core >= 2.5 {
         soft.push("load was high a moment ago and is settling")

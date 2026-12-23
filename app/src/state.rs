@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use rune::{AppHandle, Image, TextEdit, Tx};
+use rune::{AppHandle, TextEdit, Tx};
 use serde_json::json;
 
 use crate::line::{self, Context, Failed, Fleet, Found, Kept, Links, Now, Page, Placement, Stack, Trend};
@@ -49,12 +49,6 @@ impl Signal {
 }
 
 #[derive(Default)]
-pub struct Art {
-    pub day: Option<Image>,
-    pub night: Option<Image>,
-}
-
-#[derive(Default)]
 pub struct Draft {
     pub title: TextEdit,
     pub text: TextEdit,
@@ -85,7 +79,6 @@ pub struct Body {
     pub stack: Stack,
     pub folder: String,
     pub context: Option<Context>,
-    pub art: Art,
     pub landed: u64,
     searches: u64,
     places: u64,
@@ -117,7 +110,6 @@ impl Body {
             stack: Stack::default(),
             folder: String::new(),
             context: None,
-            art: Art::default(),
             landed: 0,
             searches: 0,
             places: 0,
@@ -333,7 +325,6 @@ impl Body {
             self.page = line::ask(json!({ "ask": "read", "id": first.id })).ok();
         }
         self.fleet = line::simple("fleet").unwrap_or_default();
-        self.placed = line::ask(json!({ "ask": "place", "needs": ["windows"], "heavy": true })).ok();
         self.links = line::simple("links").unwrap_or_default();
         self.stack = line::simple("stack").unwrap_or_default();
         self.context = line::ask(json!({ "ask": "context", "folder": self.folder })).ok();

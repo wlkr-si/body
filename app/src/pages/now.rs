@@ -1,14 +1,16 @@
-use rune::{Cx, El, GridTrack, SurfaceFit, col, el, row, text};
+use rune::{Cx, El, GridTrack, col, el, row, text};
 
 use crate::line::Job;
 use crate::look::{self, Look};
 use crate::state::{Body, SPANS};
 
-fn stat(k: Look, key: &str, name: &str, value: String, note: String, points: Option<(Vec<Option<f64>>, f64)>) -> El {
-    let chart = match points {
-        Some((points, top)) => look::trace(points, top, k.ink, k.ink.alpha(if k.dark { 0.12 } else { 0.06 })),
-        None => el(),
-    };
+struct Line {
+    points: Vec<Option<f64>>,
+    floor: f64,
+    top: f64,
+}
+
+fn stat(k: Look, key: &str, name: &str, value: String, note: String, line: Line) -> El {
     col()
         .key(key.to_owned())
         .role("group")
@@ -23,7 +25,23 @@ fn stat(k: Look, key: &str, name: &str, value: String, note: String, points: Opt
                 .child(text(value).font(look::FIGURE).color(k.ink))
                 .child(text(note).font(look::SMALL).color(k.faint).truncate()),
         )
-        .child(chart.w_full().h(56.0).mt(10.0).a11y_hidden())
+        .child(
+            look::trace(line.points, line.floor, line.top, k.ink, k.ink.alpha(if k.dark { 0.12 } else { 0.06 }))
+                .w_full()
+                .h(88.0)
+                .mt(8.0)
+                .a11y_hidden(),
+        )
+}
+
+fn drift(points: &[Option<f64>]) -> String {
+    let mut known = points.iter().flatten();
+    let (Some(first), Some(last)) = (known.next(), known.next_back()) else { return String::new() };
+    match (last - first).round() as i64 {
+        0 => ", steady".into(),
+        gone @ ..0 => format!(", down {} GB", -gone),
+        more => format!(", up {more} GB"),
+    }
 }
 
 fn work(k: Look, i: usize, job: &Job, most: f64) -> El {
@@ -41,7 +59,7 @@ fn work(k: Look, i: usize, job: &Job, most: f64) -> El {
         .key(format!("job-{i}"))
         .role("listitem")
         .label(format!("{}, {}, {cores} cores, {memory}", job.name, place.join(", ")))
-        .h(36.0)
+        .h(32.0)
         .w_full()
         .center_y()
         .gap(16.0)
@@ -62,7 +80,7 @@ fn work(k: Look, i: usize, job: &Job, most: f64) -> El {
 pub fn view(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
     let Some(now) = &s.now else { return el() };
     let v = &now.vitals;
-    let wide = cx.window_width() >= 1000.0;
+    let wide = cx.window_width() >= 900.0;
     let why = now.verdict.reasons.join(", ");
     let mut said = String::new();
     if let Some(first) = why.chars().next() {
@@ -71,27 +89,6 @@ pub fn view(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
         said.push_str(". ");
     }
     said.push_str(&now.advice);
-    let art = if k.dark { &s.art.night } else { &s.art.day };
-    let headline = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(12.0)
-        .child(
-            row()
-                .gap(10.0)
-                .center_y()
-                .child(look::dot(k.mood(&now.verdict.state)))
-                .child(text(format!("{}, {}", now.machine, now.about)).font(look::SMALL).color(k.soft).truncate()),
-        )
-        .child(text(format!("{}.", now.verdict.line)).key("verdict").font(look::HERO).color(k.ink).role("heading"))
-        .child(text(said).font(look::LEAD).color(k.soft).wrap().max_w(460.0));
-    let mut top = row().w_full().h(248.0).center_y().child(headline);
-    if let (Some(art), true) = (art, cx.window_width() >= 760.0) {
-        top = top.child(el().size(268.0, 268.0).pixels_fit(art.pixels(), SurfaceFit::Fit).a11y_hidden());
-    }
-    let cores = f64::from(v.cores.max(1));
-    let peak = s.trend.load.iter().flatten().copied().fold(cores, f64::max);
-    let share = |a: u64, b: u64| if b == 0 { 0.0 } else { a as f64 / b as f64 };
     let spans = SPANS.iter().enumerate().fold(row().gap(14.0).role("tablist").label("Time span"), |r, (i, (name, minutes))| {
         let minutes = *minutes;
         r.child(look::choice(k, &format!("span-{i}"), name, s.span == i, move |s, _| {
@@ -100,51 +97,77 @@ pub fn view(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
             s.signal.wake();
         }))
     });
+    let top = col()
+        .w_full()
+        .gap(4.0)
+        .pt(12.0)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .child(
+                    row()
+                        .gap(10.0)
+                        .center_y()
+                        .child(look::dot(k.mood(&now.verdict.state)))
+                        .child(text(now.verdict.line.clone()).key("verdict").font(look::TITLE).color(k.ink).role("heading")),
+                )
+                .child(spans),
+        )
+        .child(text(said).font(look::PLAIN).color(k.soft).wrap().w_full());
+    let cores = f64::from(v.cores.max(1));
+    let peak = s.trend.load.iter().flatten().copied().fold(cores, f64::max);
+    let share = |a: u64, b: u64| if b == 0 { 0.0 } else { a as f64 / b as f64 };
+    let (low, high) = s.trend.disk.iter().flatten().fold((f64::MAX, 0.0_f64), |(low, high), gb| (low.min(*gb), high.max(*gb)));
+    let room = ((high - low) * 0.2).max(2.0);
+    let whole = |points: &[Option<f64>]| Line { points: points.to_vec(), floor: 0.0, top: 1.0 };
     let stats = el()
         .w_full()
-        .grid_columns(&if wide { vec![GridTrack::new(0.0, 1.0); 4] } else { vec![GridTrack::new(0.0, 1.0); 2] })
+        .grid_columns(&vec![GridTrack::new(0.0, 1.0); if wide { 4 } else { 2 }])
         .gap(28.0)
-        .child(stat(k, "cpu", "Processor", look::percent(v.cpu), format!("{} cores", v.cores), Some((s.trend.cpu.clone(), 1.0))))
-        .child(stat(k, "load", "Load", format!("{:.1}", v.load), format!("peak {peak:.0}"), Some((s.trend.load.clone(), peak))))
+        .child(stat(k, "cpu", "Processor", look::percent(v.cpu), format!("{} cores", v.cores), whole(&s.trend.cpu)))
+        .child(stat(
+            k,
+            "load",
+            "Load",
+            format!("{:.1}", v.load),
+            format!("peak {peak:.0}"),
+            Line { points: s.trend.load.clone(), floor: 0.0, top: peak },
+        ))
         .child(stat(
             k,
             "memory",
             "Memory",
             look::percent(share(v.memory_used, v.memory_total)),
             format!("{} of {}", look::size(v.memory_used), look::size(v.memory_total)),
-            Some((s.trend.memory.clone(), 1.0)),
+            whole(&s.trend.memory),
         ))
-        .child(stat(k, "disk", "Disk free", look::size(v.disk_free), look::percent(share(v.disk_free, v.disk_total)), None));
+        .child(stat(
+            k,
+            "disk",
+            "Disk free",
+            look::size(v.disk_free),
+            format!("{}{}", look::percent(share(v.disk_free, v.disk_total)), drift(&s.trend.disk)),
+            Line { points: s.trend.disk.clone(), floor: (low - room).max(0.0), top: high + room },
+        ));
     let mut jobs = col().w_full().role("list").label("Using the most");
-    for (i, job) in now.jobs.iter().take(10).enumerate() {
+    for (i, job) in now.jobs.iter().take(12).enumerate() {
         jobs = jobs.child(work(k, i, job, cores));
     }
-    col()
-        .key("now")
-        .w_full()
-        .gap(36.0)
-        .pb(48.0)
-        .child(top)
-        .child(
-            col()
-                .w_full()
-                .gap(16.0)
-                .child(row().w_full().justify_between().center_y().child(look::heading(k, "Right now")).child(spans))
-                .child(stats),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(
-                    row()
-                        .w_full()
-                        .gap(16.0)
-                        .items_baseline()
-                        .child(row().grow(1.0).child(look::heading(k, "Using the most")))
-                        .child(text("Cores").font(look::SMALL).color(k.soft).w(44.0).align(rune::Align::End))
-                        .child(text("Memory").font(look::SMALL).color(k.soft).w(72.0).align(rune::Align::End)),
-                )
-                .child(jobs),
-        )
+    col().key("now").w_full().gap(28.0).pb(28.0).child(top).child(stats).child(
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(
+                row()
+                    .w_full()
+                    .gap(16.0)
+                    .items_baseline()
+                    .child(row().grow(1.0).child(look::heading(k, "Using the most")))
+                    .child(text("Cores").font(look::SMALL).color(k.soft).w(44.0).align(rune::Align::End))
+                    .child(text("Memory").font(look::SMALL).color(k.soft).w(72.0).align(rune::Align::End)),
+            )
+            .child(jobs),
+    )
 }

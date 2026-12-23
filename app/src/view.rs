@@ -1,4 +1,4 @@
-use rune::{Cx, El, ScrollSpec, col, el, row, text};
+use rune::{Cx, El, ScrollSpec, col, row, text};
 
 use crate::look::{self, Look};
 use crate::pages;
@@ -13,8 +13,15 @@ fn bar(s: &Body, k: Look, cx: &Cx<Body>) -> El {
         }))
     });
     let mut right = row().gap(8.0).center_y();
-    if let (Some(now), false) = (&s.now, s.tab == Tab::Now) {
-        right = right.child(look::dot(k.mood(&now.verdict.state))).child(text(now.verdict.line.clone()).font(look::SMALL).color(k.soft));
+    match &s.now {
+        Some(now) if s.tab == Tab::Now => {
+            let said = if cx.window_width() >= 900.0 { format!("{}, {}", now.machine, now.about) } else { now.machine.clone() };
+            right = right.child(text(said).font(look::SMALL).color(k.faint).truncate());
+        }
+        Some(now) => {
+            right = right.child(look::dot(k.mood(&now.verdict.state))).child(text(now.verdict.line.clone()).font(look::SMALL).color(k.soft));
+        }
+        None => {}
     }
     row()
         .key("bar")
@@ -30,8 +37,6 @@ fn bar(s: &Body, k: Look, cx: &Cx<Body>) -> El {
 }
 
 fn away(s: &Body, k: Look) -> El {
-    let art = if k.dark { &s.art.night } else { &s.art.day };
-    let picture = art.as_ref().map_or_else(el, |art| el().size(280.0, 280.0).pixels_fit(art.pixels(), rune::SurfaceFit::Fit).a11y_hidden());
     let mut words = col().items_center().gap(10.0).child(text("One body for every agent.").font(look::TITLE).color(k.ink).role("heading")).child(
         text("Body runs quietly in the background and starts when you log in. Everything stays on this machine.")
             .font(look::PLAIN)
@@ -44,7 +49,7 @@ fn away(s: &Body, k: Look) -> El {
         words = words.child(text(s.trouble.clone()).font(look::PLAIN).color(k.alarm).wrap().max_w(420.0).role("alert"));
     }
     let label = if s.starting { "Starting…" } else { "Start Body" };
-    col().key("away").w_full().grow(1.0).center().gap(12.0).child(picture).child(words).child(look::button(k, "start", label, true, |s, _| {
+    col().key("away").w_full().grow(1.0).center().gap(20.0).pb(52.0).child(words).child(look::button(k, "start", label, true, |s, _| {
         if !s.starting {
             s.start();
         }

@@ -136,3 +136,27 @@ pub fn within(folder: str, path: str) -> bool {
     if folder.is_empty() || !path.starts_with(folder) { return false }
     path.len() == folder.len() || path.byte(folder.len()) == '/' || folder.ends_with("/")
 }
+
+priv fn dated(s: str) -> bool {
+    if s.len() < 11 { return false }
+    for i in 0..11u64 {
+        let c = s.byte(i)
+        if i == 4 || i == 7 || i == 10 { if c != '-' { return false } } else if !std.text.is_ascii_digit(c) { return false }
+    }
+    true
+}
+
+pub fn errand(folder: str) -> str {
+    let mark = "/scratch/"
+    let at = folder.find(mark) ?? folder.len()
+    if at + mark.len() >= folder.len() { return "" }
+    let from = at + mark.len()
+    let name = part(folder, from, folder.find_from("/", from) ?? folder.len())
+    if dated(name) { name = part(name, 11, name.len()) }
+    if name.len() > 9 && name.byte(name.len() - 9) == '-' {
+        let tail = part(name, name.len() - 8, name.len())
+        let coded = for i in 0..8u64 { if !std.text.is_ascii_hexdigit(tail.byte(i)) { break false } } else { true }
+        if coded { name = part(name, 0, name.len() - 9) }
+    }
+    shorten(name.replace("-", " "), 40)
+}

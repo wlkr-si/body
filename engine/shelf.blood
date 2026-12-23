@@ -7,6 +7,7 @@ pub struct Shelf {
     priv lists: Map<str, Vec<str>> = Map.new()
     priv round: u64 = 0
     priv looked: u64 = 0
+    priv salt: u64 = 0
 }
 
 @derive(Copy)
@@ -57,6 +58,8 @@ pub fn Shelf.refresh(mut s: Shelf, home: Home, force: bool) needs { std.sys.Fs, 
 }
 
 priv fn Shelf.folder_of(mut s: Shelf, home: Home, dir: str, shape: Shape, from: str, hint: str) needs { std.sys.Fs } {
+    s.salt = stamp("$dir/MEMORY.md")
+    defer s.salt = 0
     for e in entries(dir) {
         if e.hidden || !e.name.ends_with(".md") || e.name == "MEMORY.md" { continue }
         s.one(home, "$dir/${e.name}", shape, from, hint)
@@ -64,8 +67,9 @@ priv fn Shelf.folder_of(mut s: Shelf, home: Home, dir: str, shape: Shape, from: 
 }
 
 priv fn Shelf.one(mut s: Shelf, home: Home, path: str, shape: Shape, from: str, hint: str) needs { std.sys.Fs } {
-    let now = stamp(path)
-    if now == 0 { return }
+    let own = stamp(path)
+    if own == 0 { return }
+    let now = own.wrapping_add(s.salt.wrapping_mul(17))
     let round = s.round
     if s.stamps.get_view(path) is .Some(old) {
         let same = old.stamp == now
@@ -103,6 +107,16 @@ priv fn title_of(name: str) -> str {
     out
 }
 
+priv fn listed_as(path: str, name: str) -> str needs { std.sys.Fs } {
+    let mark = "]($name.md)"
+    for line in text_of("${above(path)}/MEMORY.md").lines() {
+        let end = line.find(mark) ?? 0
+        let from = line.find("[") ?? line.len()
+        if end > from + 1 { return body.part(line, from + 1, end) }
+    }
+    title_of(name)
+}
+
 priv fn Shelf.own(mut s: Shelf, path: str, text: str, when: u64) {
     let front = body.Front.read(text)
     let name = leaf(path).replace(".md", "")
@@ -120,7 +134,7 @@ priv fn Shelf.claude(mut s: Shelf, home: Home, path: str, text: str, when: u64, 
     let project = if folder.is_empty() { if hint.contains("scratch") { "scratch" } else { leaf(hint.replace("-", "/")) } } else { project_of(home, folder) }
     let place = if project == "scratch" { body.slug(if folder.is_empty() { hint } else { leaf(folder) }) } else { body.slug(project) }
     s.add(body.Doc {
-        id: "claude/$place/$name", kind: .Memory, from: "Claude Code", sort: front.sort, title: title_of(name),
+        id: "claude/$place/$name", kind: .Memory, from: "Claude Code", sort: front.sort, title: listed_as(path, name),
         about: front.about, text: front.body, project, folder, path: path.clone(), changed: when,
     })
 }
