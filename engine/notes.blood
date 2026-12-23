@@ -201,7 +201,7 @@ priv fn binned(home: Home, id: str) -> Option<(Binned, str, str)> needs { std.sy
             if !there(path) { return .None }
             return .Some((Binned { id: id.clone(), was: w.was.clone(), title: w.title.clone(), at: at / 1000, path }, if w.stem == "team" { yoke_file(home, w.file) } else { "${home.root}/${w.file}" }, w.kind.clone()))
         }
-        return .None
+        return binned_file(home, name, id, at)
     }
     let path = "${home.root}/trash/$id.md"
     if !there(path) { return .None }
@@ -226,6 +226,7 @@ pub fn trash(home: Home) -> Trash needs { std.sys.Fs } {
 pub fn restore(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
     let .Some(found) = binned(home, id) else { fail Refused { why: "Nothing in the trash is called '$id'. Use trash to list it.", code: "not-found" } }
     let (b, path, kind) = found
+    if b.was.starts_with("agents/") { return bring_back(home, b, path, kind, dry)? }
     let replaced = there(path)
     if id.starts_with("$OUTSIDE.") && body.guarded(path) { fail Refused { why: "$path is in a folder macOS guards, so Body leaves it alone. The earlier version is at ${b.path}." } }
     if dry { return Kept { id: b.was.clone(), path, replaced, dry } }

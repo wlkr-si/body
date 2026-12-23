@@ -1,0 +1,258 @@
+namespace body
+
+pub struct Hook { pub event: str, pub command: str, pub tail: str }
+
+@derive(Copy)
+pub struct Place { pub group: u64, pub at: u64 }
+
+priv struct Piece { key: str, from: u64, at: u64, to: u64 }
+
+priv fn blank(c: u8) -> bool { c == ' ' || c == '\n' || c == '\r' || c == '\t' }
+
+priv fn past_blank(s: str, from: u64) -> u64 {
+    let at = from
+    while at < s.len() && blank(s.byte(at)) { at += 1 }
+    at
+}
+
+priv fn past_words(s: str, from: u64) -> u64 {
+    let at = from + 1
+    while at < s.len() && s.byte(at) != '"' { at += if s.byte(at) == '\\' { 2 } else { 1 } }
+    std.num.min(at + 1, s.len())
+}
+
+priv fn past_value(s: str, from: u64) -> u64 {
+    let at = from
+    let deep: u64 = 0
+    while at < s.len() {
+        let c = s.byte(at)
+        if c == '"' {
+            at = past_words(s, at)
+            if deep == 0 { return at }
+            continue
+        }
+        if c == '{' || c == '[' { deep += 1 } else if c == '}' || c == ']' {
+            if deep == 0 { return at }
+            deep -= 1
+            if deep == 0 { return at + 1 }
+        } else if deep == 0 && (c == ',' || blank(c)) { return at }
+        at += 1
+    }
+    at
+}
+
+priv fn pieces(s: str, open: u64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    if open >= s.len() { return out }
+    let named = s.byte(open) == '{'
+    let at = past_blank(s, open + 1)
+    while at < s.len() && s.byte(at) != '}' && s.byte(at) != ']' {
+        let from = at
+        let key = ""
+        if named {
+            let end = past_words(s, at)
+            key = std.json.decode<str>(part(s, at, end)) ?? ""
+            at = past_blank(s, past_blank(s, end) + 1)
+        }
+        let to = past_value(s, at)
+        out.push(Piece { key, from, at, to })
+        at = past_blank(s, to)
+        if at < s.len() && s.byte(at) == ',' { at = past_blank(s, at + 1) }
+    }
+    out
+}
+
+priv fn splice(s: str, from: u64, to: u64, next: str) -> str { "${s[0..from]}$next${s[to..]}" }
+
+priv fn without(s: str, open: u64, all: Vec<Piece>, i: u64) -> str {
+    if i > 0 { return splice(s, all[i - 1].to, all[i].to, "") }
+    if all.len() > 1 { return splice(s, all[0].from, all[1].from, "") }
+    splice(s, open + 1, all[0].to, "")
+}
+
+priv fn indent(s: str, at: u64) -> str {
+    let from = at
+    while from > 0 && s.byte(from - 1) != '\n' { from -= 1 }
+    let to = from
+    while to < at && (s.byte(to) == ' ' || s.byte(to) == '\t') { to += 1 }
+    part(s, from, to)
+}
+
+priv fn step_of(s: str) -> str {
+    let open = past_blank(s, 0)
+    let all = pieces(s, open)
+    let step = if all.is_empty() || !s[open..all[0].from].contains("\n") { "" } else { indent(s, all[0].from) }
+    if step.is_empty() { "  " } else { step }
+}
+
+priv fn laid(value: str, pad: str, like: str) -> str {
+    let (step, end) = (step_of(like), ending(like))
+    let out: str = ""
+    for line in (std.json.format_pretty(value) ?? value.clone()).lines() {
+        let bare = line.trim()
+        if !out.is_empty() {
+            out.push(end)
+            out.push(pad)
+            for _step in 0..(line.len() - line.trim_start().len()) / 2 { out.push(step) }
+        }
+        out.push(bare)
+    }
+    out
+}
+
+priv fn add(s: str, open: u64, key: str, value: str) -> str {
+    let all = pieces(s, open)
+    let name = if key.is_empty() { "" } else { "${std.json.encode(key)}: " }
+    let (step, end) = (step_of(s), ending(s))
+    if all.is_empty() {
+        let close = past_blank(s, open + 1)
+        if !s[open + 1..close].contains("\n") { return splice(s, open + 1, open + 1, "$name$value") }
+        let pad = "${indent(s, close)}$step"
+        return splice(s, open + 1, open + 1, "$end$pad$name${laid(value, pad, s)}")
+    }
+    let last = all[all.len() - 1].to
+    if !s[open..all[0].from].contains("\n") { return splice(s, last, last, ", $name$value") }
+    let pad = indent(s, all[all.len() - 1].from)
+    splice(s, last, last, ",$end$pad$name${laid(value, pad, s)}")
+}
+
+priv fn seat(s: str, open: u64, key: str) -> Option<u64> {
+    let found: Option<u64> = .None
+    for p in pieces(s, open) { if p.key == key { found = .Some(p.at) } }
+    found
+}
+
+priv fn mine(command: str, hook: Hook) -> bool {
+    if command == hook.command { return true }
+    if !command.ends_with(" ${hook.tail}") { return false }
+    let program = part(command, 0, command.len() - hook.tail.len()).trim().replace("'", "").replace("\"", "")
+    program == "body" || program.ends_with("/body")
+}
+
+priv fn handler(hook: Hook) -> str { "{\"type\":\"command\",\"command\":${std.json.encode(hook.command)},\"timeout\":5}" }
+
+priv fn right(raw: str, hook: Hook) -> bool {
+    let v = std.json.Value.parse(raw) ?? std.json.Value.Null
+    let kind = if v.get_view("type") is .Some(x) { x.as_str() ?? "" } else { "" }
+    let time = if v.get_view("timeout") is .Some(x) { std.json.encode(x.to_owned()) } else { "" }
+    v.len() == 3 && kind == "command" && time == "5" && said(v) == hook.command
+}
+
+priv fn said(v: std.json.Value) -> str { if v.get_view("command") is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+priv fn list_of(s: str, event: str) -> Option<u64> {
+    let open = past_blank(s, 0)
+    let .Some(hooks) = seat(s, open, "hooks") else { return .None }
+    if s.byte(hooks) != '{' { return .None }
+    seat(s, hooks, event)
+}
+
+pub fn places(s: str, hook: Hook) -> Vec<Place> {
+    let out: Vec<Place> = []
+    let .Some(list) = list_of(s, hook.event) else { return out }
+    if s.byte(list) != '[' { return out }
+    let groups = pieces(s, list)
+    for g in 0..groups.len() {
+        if s.byte(groups[g].at) != '{' { continue }
+        let .Some(open) = seat(s, groups[g].at, "hooks") else { continue }
+        if s.byte(open) != '[' { continue }
+        let all = pieces(s, open)
+        for i in 0..all.len() {
+            let v = std.json.Value.parse(part(s, all[i].at, all[i].to)) ?? std.json.Value.Null
+            if mine(said(v), hook) { out.push(Place { group: g, at: i }) }
+        }
+    }
+    out
+}
+
+priv fn drop(s: str, hook: Hook, p: Place) -> str {
+    let .Some(list) = list_of(s, hook.event) else { return s.clone() }
+    let groups = pieces(s, list)
+    let .Some(open) = seat(s, groups[p.group].at, "hooks") else { return s.clone() }
+    let all = pieces(s, open)
+    if all.len() == 1 { without(s, list, groups, p.group) } else { without(s, open, all, p.at) }
+}
+
+pub fn fits_hooks(s: str, hooks: Vec<Hook>) -> bool {
+    if !(std.json.Value.parse(s) ?? std.json.Value.Null).is_object() { return false }
+    let .Some(open) = seat(s, past_blank(s, 0), "hooks") else { return true }
+    if s.byte(open) != '{' { return false }
+    for h in hooks { if seat(s, open, h.event) is .Some(list) { if s.byte(list) != '[' { return false } } }
+    true
+}
+
+pub fn hook_words(s: str, hook: Hook) -> str {
+    let out: str = ""
+    let .Some(list) = list_of(s, hook.event) else { return out }
+    for p in places(s, hook) {
+        let group = pieces(s, list)[p.group].at
+        if seat(s, group, "hooks") is .Some(open) {
+            let h = pieces(s, open)
+            out.push(s[h[p.at].at..h[p.at].to])
+        }
+    }
+    out
+}
+
+pub fn matcher_of(s: str, hook: Hook, p: Place) -> str {
+    let .Some(list) = list_of(s, hook.event) else { return "" }
+    if seat(s, pieces(s, list)[p.group].at, "matcher") is .Some(at) { std.json.decode<str>(part(s, at, past_value(s, at))) ?? "" } else { "" }
+}
+
+pub fn bare_hooks(s: str, hooks: Vec<Hook>) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(open) = seat(s, past_blank(s, 0), "hooks") else { return out }
+    if pieces(s, open).is_empty() { out.push("hooks") }
+    for h in hooks { if seat(s, open, h.event) is .Some(list) { if pieces(s, list).is_empty() { out.push(h.event.clone()) } } }
+    out
+}
+
+pub fn with_hooks(text: str, hooks: Vec<Hook>) -> str {
+    let s = text.clone()
+    for h in hooks {
+        let found = places(s, h)
+        while found.len() > 1 {
+            s = drop(s, h, found[found.len() - 1])
+            found = places(s, h)
+        }
+        if found.len() == 1 {
+            let .Some(list) = list_of(s, h.event) else { continue }
+            let .Some(open) = seat(s, pieces(s, list)[found[0].group].at, "hooks") else { continue }
+            let all = pieces(s, open)
+            let (from, to) = (all[found[0].at].at, all[found[0].at].to)
+            if right(part(s, from, to), h) { continue }
+            let fresh = if s[from..to].contains("\n") { laid(handler(h), indent(s, from), s) } else { handler(h) }
+            s = splice(s, from, to, fresh)
+            continue
+        }
+        let group = "{\"hooks\":[${handler(h)}]}"
+        let root = past_blank(s, 0)
+        if seat(s, root, "hooks") is .Some(open) {
+            s = if seat(s, open, h.event) is .Some(list) { add(s, list, "", group) } else { add(s, open, h.event, "[$group]") }
+        } else { s = add(s, root, "hooks", "{${std.json.encode(h.event)}:[$group]}") }
+    }
+    s
+}
+
+priv fn shed(s: str, open: u64, key: str) -> str {
+    let all = pieces(s, open)
+    for i in 0..all.len() { if all[i].key == key && pieces(s, all[i].at).is_empty() { return without(s, open, all, i) } }
+    s.clone()
+}
+
+pub fn without_hooks(text: str, hooks: Vec<Hook>, bare: Vec<str>) -> str {
+    let s = text.clone()
+    let root = past_blank(s, 0)
+    let cut = false
+    for h in hooks {
+        let found = places(s, h)
+        if found.is_empty() { continue }
+        cut = true
+        while !found.is_empty() {
+            s = drop(s, h, found[found.len() - 1])
+            found = places(s, h)
+        }
+        if !bare.contains(h.event) { if seat(s, root, "hooks") is .Some(open) { s = shed(s, open, h.event) } }
+    }
+    if cut && !bare.contains("hooks") { shed(s, root, "hooks") } else { s }
+}

@@ -363,7 +363,11 @@ priv fn Engine.slip(mut e: Engine, ask: str, why: str, code: str) -> str needs {
 pub fn Engine.answer(mut e: Engine, text: str) -> str needs { Outside } {
     let r: Request = try { std.json.decode(text)? } catch { std.json.Bad { .. } => return e.slip("", "Send one JSON object with an ask field.", "usage") }
     e.home.follow()
-    try { e.reply(r)? } catch { Refused { why, code } => e.slip(r.ask, why, code) }
+    try {
+        let reply = e.reply(r)?
+        if !r.dry && changes_files(r.ask) { e.keep_up() }
+        reply
+    } catch { Refused { why, code } => e.slip(r.ask, why, code) }
 }
 
 pub fn Engine.last(e: Engine) -> str {

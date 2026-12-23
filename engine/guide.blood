@@ -47,7 +47,7 @@ pub fn abilities() -> Vec<Ability> {
         Ability { ask: "write-rule", about: "Change a rule by id, or write a new one; mark refuses if it changed since it was read", takes: ["id", "title", "text", "mark", "dry"], changes: true },
         Ability { ask: "drop-rule", about: "Move a rule to the trash", takes: ["id", "dry"], changes: true },
         Ability { ask: "agents", about: "Each agent's global file and whether it matches what Body would write" },
-        Ability { ask: "publish", about: "Write every agent's global file now, or one agent's", takes: ["agent", "dry"], changes: true },
+        Ability { ask: "publish", about: "Write every agent's global file now, or those named in agent; on turns them on or off first", takes: ["agent", "on", "dry"], changes: true },
         Ability { ask: "start", about: "What a new chat gets on top of the global file", takes: ["agent", "folder", "session"] },
         Ability { ask: "message", about: "What a chat should hear with its next message; usually nothing", takes: ["agent", "folder", "session"] },
         Ability { ask: "team", about: "The Yoke team as agents read it, with the steps to follow" },

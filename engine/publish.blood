@@ -1,13 +1,409 @@
 namespace body.engine
 
-pub fn Engine.on_agents(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {
-    let _ = e.resident
-    fail Refused { why: "'${r.ask}' is not built yet.", code: "failed" }
+priv struct Seat { id: str, name: str, folder: str, file: str, hooks: str = "" }
+
+@derive(std.Json)
+pub struct Keeper {
+    pub id: str
+    pub name: str
+    pub file: str
+    pub on: bool
+    pub state: str
+    pub hook: str
+    pub why: str
 }
 
-pub fn Engine.keep_up(mut e: Engine) needs { Outside } { let _ = e.resident }
+@derive(std.Json)
+pub struct Published {
+    pub agents: Vec<Keeper>
+    pub changed: bool = false
+    pub old: Vec<str> = []
+    pub dry: bool = false
+}
+
+@derive(std.Json)
+priv struct Wrote {
+    pub id: str
+    pub file: str = ""
+    pub sum: str = ""
+    pub made: bool = false
+    pub hooks: str = ""
+    pub hook_sum: str = ""
+    pub hook_made: bool = false
+    pub bare: Vec<str> = []
+}
+
+@derive(std.Json)
+priv struct Ledger { pub wrote: Vec<Wrote> = [] }
+
+priv struct Held { there: bool = false, text: str = "", bad: str = "" }
+
+priv struct Plan {
+    keeper: Keeper
+    on: bool
+    file: str = ""
+    was: Held = Held {}
+    now: str = ""
+    edited: bool = false
+    hooks: str = ""
+    hooks_was: Held = Held {}
+    hooks_now: str = ""
+    hooks_edited: bool = false
+}
+
+priv const CUT: str = "It holds half of Body's block, so Body left it alone. Delete the line that starts with <!-- body: and the line <!-- /body -->, with anything Body wrote between them, then run body agents publish."
+priv const RACED: str = "It changed while Body was writing, so Body left it alone and will try again."
+priv const KEEP_PRIVATE: u32 = 384
+
+priv fn seats() -> Vec<Seat> {
+    [
+        Seat { id: "claude", name: "Claude Code", folder: ".claude", file: ".claude/CLAUDE.md", hooks: ".claude/settings.json" },
+        Seat { id: "codex", name: "Codex", folder: ".codex", file: ".codex/AGENTS.md", hooks: ".codex/hooks.json" },
+        Seat { id: "gemini", name: "Gemini and Antigravity", folder: ".gemini", file: ".gemini/GEMINI.md" },
+        Seat { id: "opencode", name: "OpenCode", folder: ".config/opencode", file: ".config/opencode/AGENTS.md" },
+        Seat { id: "pi", name: "Pi", folder: ".pi/agent", file: ".pi/agent/AGENTS.md" },
+    ]
+}
+
+priv fn sum(text: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(text))) }
+
+priv fn real(path: str) -> str needs { std.sys.Fs } {
+    let at = path.clone()
+    for _hop in 0..40u64 {
+        if body.guarded(at) { return "" }
+        let next = ""
+        let cut: u64 = 1
+        while cut <= at.len() {
+            let end = at.find_from("/", cut) ?? at.len()
+            let step = body.part(at, 0, end)
+            let kind = try { std.sys.Fs.lstat(step)?.kind } catch { std.sys.IoError { .. } => return at }
+            if kind is .Symlink {
+                let to = std.sys.Fs.read_link(step) ?? ""
+                if to.is_empty() { return "" }
+                let rest = body.part(at, end, at.len())
+                next = std.path.normalize(if to.starts_with("/") { "$to$rest" } else { "${above(step)}/$to$rest" })
+                break
+            }
+            cut = end + 1
+        }
+        if next.is_empty() { return at }
+        at = next
+    }
+    ""
+}
+
+priv fn held(path: str) -> Held needs { std.sys.Fs } {
+    if path.is_empty() { return Held { bad: "It leads into a folder macOS guards, so Body left it alone." } }
+    try {
+        if !(std.sys.Fs.lstat(path)?.kind is .File) { return Held { bad: "It is not a plain file, so Body left it alone." } }
+        Held { there: true, text: std.sys.Fs.read_text(path)? }
+    } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound { Held {} } else { Held { bad: "It could not be read, so Body left it alone." } },
+        std.Malformed { .. } => Held { bad: "It is not UTF-8 text, so Body left it alone." },
+    }
+}
+
+priv fn swap(path: str, there: bool, like: str, text: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let temp = "${above(path)}/.${leaf(path)}.body-${std.sys.Clock.wall().ns.to_u64()}"
+    try {
+        if there { let _ = std.sys.Fs.copy_file(like, temp)? } else { std.sys.Fs.close_quiet(std.sys.Fs.open_mode_os(std.path.OsPath.from_str(temp), .CreateNew, KEEP_PRIVATE)?) }
+        let fd = std.sys.Fs.open(temp, .Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, text)?
+        std.sys.Fs.rename(temp, path)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            std.sys.Fs.remove(temp) ?? ()
+            fail std.sys.IoError { kind, path: path.clone() }
+        }
+    }
+}
+
+priv fn copied(home: Home, path: str, was: Held, stem: str, kind: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let dir = "${home.root}/trash"
+    if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, PRIVATE)? }
+    let last = ""
+    for e in entries(dir) { if e.name.starts_with("$stem.") && e.name.ends_with(".$kind") && std.text.cmp(e.name, last) is .Greater { last = e.name.clone() } }
+    if !last.is_empty() && text_of("$dir/$last") == was.text { return body.part(last, 0, last.len() - kind.len() - 1) }
+    let at = std.sys.Clock.wall().ns.to_u64() / 1_000_000
+    while std.sys.Fs.exists("$dir/$stem.$at.$kind")? { at += 1 }
+    let _ = std.sys.Fs.copy_file(path, "$dir/$stem.$at.$kind")?
+    "$stem.$at"
+}
+
+priv fn Ledger.read(home: Home) -> Ledger needs { std.sys.Fs } { std.json.decode<Ledger>(text_of("${home.root}/run/published.json")) ?? Ledger {} }
+
+priv fn Ledger.find(l: Ledger, id: str) -> Option<Wrote> {
+    for w in l.wrote { if w.id == id { return .Some(w.clone()) } }
+    .None
+}
+
+priv fn Ledger.keep(l: Ledger, home: Home, id: str, next: Option<Wrote>) -> Ledger needs { std.sys.Fs } fails { std.sys.IoError } {
+    let wrote = [w.clone() for w in l.wrote if w.id != id]
+    if next is .Some(w) { wrote.push(w.clone()) }
+    wrote.sort_by({ a, b => std.text.cmp(a.id, b.id) })
+    let out = Ledger { wrote }
+    let text = std.json.encode(out)
+    if text != std.json.encode(l) { std.sys.Fs.write_atomic("${home.root}/run/published.json", text)? }
+    out
+}
+
+priv fn program(home: Home) -> str needs { std.sys.Fs, std.sys.Process } {
+    let steady = "${home.user}/.local/bin/body"
+    if stamp(steady) != 0 { return steady }
+    try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { std.sys.IoError { .. } => steady }
+}
+
+priv fn hooks_for(id: str, program: str) -> Vec<body.Hook> {
+    let plain = true
+    for i in 0..program.len() {
+        let c = program.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != '/' && c != '.' && c != '-' && c != '_' { plain = false }
+    }
+    let run = if plain { program.clone() } else { "'${program.replace("'", "'\\''")}'" }
+    [body.Hook { event: event.clone(), command: "$run hook $word --agent $id", tail: "hook $word --agent $id" } for (event, word) in [("SessionStart", "start"), ("UserPromptSubmit", "message")]]
+}
+
+priv fn trusted(config: str, key: str, hash: str) -> bool {
+    let inside = false
+    let (known, on) = (false, true)
+    for line in config.lines() {
+        let t = line.trim()
+        if t.starts_with("[") {
+            inside = t == "[hooks.state.${std.json.encode(key)}]" || t == "[hooks.state.'$key']"
+            continue
+        }
+        if !inside { continue }
+        let bare = t.replace(" ", "")
+        if bare.starts_with("trusted_hash=") && bare.contains(hash) { known = true }
+        if bare.starts_with("enabled=false") { on = false }
+    }
+    known && on
+}
+
+priv fn trusted_by_codex(home: Home, text: str, hooks: Vec<body.Hook>) -> bool needs { std.sys.Fs } {
+    let config = held(real("${home.user}/.codex/config.toml")).text
+    for h in hooks {
+        let label = if h.event == "SessionStart" { "session_start" } else { "user_prompt_submit" }
+        for p in body.places(text, h) {
+            let matcher = if h.event == "SessionStart" { body.matcher_of(text, h, p) } else { "" }
+            let tail = if matcher.is_empty() { "" } else { ",\"matcher\":${std.json.encode(matcher)}" }
+            let hash = sum("{\"event_name\":\"$label\",\"hooks\":[{\"async\":false,\"command\":${std.json.encode(h.command)},\"timeout\":5,\"type\":\"command\"}]$tail}")
+            if !trusted(config, "${home.user}/.codex/hooks.json:$label:${p.group}:${p.at}", "sha256:$hash") { return false }
+        }
+    }
+    true
+}
+
+priv fn plan(home: Home, seat: Seat, on: bool, named: bool, ledger: Ledger, standing: str, program: str) -> Plan needs { std.sys.Fs } {
+    let keeper = Keeper { id: seat.id.clone(), name: seat.name.clone(), file: "~/${seat.file}", on, state: "off", hook: if seat.hooks.is_empty() { "none" } else { "off" }, why: "" }
+    let folder = real("${home.user}/${seat.folder}")
+    if folder.is_empty() || stamp(folder) == 0 {
+        keeper.state = "absent"
+        keeper.why = if folder.is_empty() { "~/${seat.folder} leads into a folder macOS guards." } else { "~/${seat.folder} is not there." }
+        return Plan { keeper, on }
+    }
+    let kept = ledger.find(seat.id)
+    if !on && !named && kept is .None { return Plan { keeper, on } }
+    let before = if kept is .Some(w) { w.clone() } else { Wrote { id: seat.id.clone() } }
+    let whys: Vec<str> = []
+    let file = real("${home.user}/${seat.file}")
+    let was = held(file)
+    let now = was.text.clone()
+    let edited = false
+    if !was.bad.is_empty() || body.broken_block(was.text) {
+        keeper.state = "broken"
+        whys.push(if was.bad.is_empty() { CUT.clone() } else { was.bad.clone() })
+    } else {
+        now = if on { body.with_block(was.text, standing) } else { body.without_block(was.text) }
+        if before.file == file && body.block_in(was.text) is .Some(b) { edited = sum(b.whole) != before.sum }
+        if on { keeper.state = if now == was.text { "current" } else if edited { "edited" } else { "behind" } }
+        if keeper.state == "edited" { whys.push("Someone changed Body's block. Body writes it again and keeps the changed file in the trash.") }
+        if !on && now != was.text { whys.push("Body's block is still in the file.") }
+    }
+    if seat.hooks.is_empty() {
+        keeper.why = std.text.join(whys, " ")
+        return Plan { keeper, on, file, was, now, edited }
+    }
+    let hooks = hooks_for(seat.id, program)
+    let hooks_file = real("${home.user}/${seat.hooks}")
+    let hooks_was = held(hooks_file)
+    let hooks_now = hooks_was.text.clone()
+    let hooks_edited = false
+    let source = if hooks_was.there { hooks_was.text.clone() } else { "{\n}\n" }
+    if !hooks_was.bad.is_empty() || !body.fits_hooks(source, hooks) {
+        whys.push("~/${seat.hooks}: ${if hooks_was.bad.is_empty() { "It is not valid JSON with a normal hooks section, so Body left it alone and its hook is not in it." } else { hooks_was.bad.clone() }}")
+    } else {
+        let words = std.text.join([body.hook_words(source, h) for h in hooks], "")
+        hooks_edited = before.hooks == hooks_file && !words.is_empty() && sum(words) != before.hook_sum
+        if on {
+            hooks_now = body.with_hooks(source, hooks)
+            if hooks_now == hooks_was.text { keeper.hook = if seat.id == "codex" && !trusted_by_codex(home, hooks_now, hooks) { "waiting" } else { "on" } } else if keeper.state == "current" { keeper.state = "behind" }
+            if keeper.hook == "waiting" { whys.push("Codex runs Body's hook once you trust it: open Codex and enter /hooks.") }
+        } else if hooks_was.there {
+            hooks_now = body.without_hooks(source, hooks, before.bare)
+            if hooks_now != hooks_was.text { whys.push("Body's hook is still in ~/${seat.hooks}.") }
+        }
+    }
+    keeper.why = std.text.join(whys, " ")
+    Plan { keeper, on, file, was, now, edited, hooks: hooks_file, hooks_was, hooks_now, hooks_edited }
+}
+
+priv fn Plan.moves(p: Plan) -> bool { p.now != p.was.text || p.hooks_now != p.hooks_was.text }
+
+priv struct Done { changed: bool = false, old: Vec<str> = [], why: str = "" }
+
+priv fn settle_one(home: Home, seat: Seat, on: bool, named: bool, mut ledger: Ledger, standing: str, program: str) -> Done needs { std.sys.Fs, std.sys.Clock } {
+    let p = plan(home, seat, on, named, ledger, standing, program)
+    let done = Done {}
+    if p.file.is_empty() { return done }
+    let known = ledger.find(seat.id)
+    let w = if known is .Some(k) { k.clone() } else { Wrote { id: seat.id.clone() } }
+    try {
+        if p.now != p.was.text {
+            let again = held(p.file)
+            if again.text != p.was.text || !again.bad.is_empty() { return Done { why: RACED } }
+            let first = w.file != p.file
+            if p.was.there && !p.was.text.is_empty() && (first || p.edited) { done.old.push(copied(home, p.file, p.was, seat.id, "md")?) }
+            if !on && !first && w.made && p.now.is_empty() { std.sys.Fs.remove(p.file)? } else { swap(p.file, p.was.there, p.file, p.now)? }
+            done.changed = true
+            if first || !p.was.there { w.made = !p.was.there }
+        }
+        if on && p.keeper.state != "broken" {
+            w.file = p.file.clone()
+            w.sum = if body.block_in(p.now) is .Some(b) { sum(b.whole) } else { "" }
+            ledger = ledger.keep(home, seat.id, .Some(w.clone()))?
+        }
+        if p.hooks_now != p.hooks_was.text {
+            let again = held(p.hooks)
+            if again.text != p.hooks_was.text || !again.bad.is_empty() { return Done { changed: done.changed, old: done.old.clone(), why: RACED } }
+            let first = w.hooks != p.hooks
+            if p.hooks_was.there && (first || p.hooks_edited) { done.old.push(copied(home, p.hooks, p.hooks_was, "${seat.id}-hooks", "json")?) }
+            if !on && !first && w.hook_made && p.hooks_now.trim() == "{\n}" { std.sys.Fs.remove(p.hooks)? } else { swap(p.hooks, p.hooks_was.there, p.hooks, p.hooks_now)? }
+            done.changed = true
+            if first || !p.hooks_was.there {
+                w.hook_made = !p.hooks_was.there
+                w.bare = body.bare_hooks(p.hooks_was.text, hooks_for(seat.id, program))
+            }
+        }
+        if on && !p.hooks.is_empty() && (p.keeper.hook != "off" || p.hooks_now != p.hooks_was.text) {
+            w.hooks = p.hooks.clone()
+            w.hook_sum = sum(std.text.join([body.hook_words(p.hooks_now, h) for h in hooks_for(seat.id, program)], ""))
+        }
+        if on { if known is .Some(_) || !w.file.is_empty() || !w.hooks.is_empty() { ledger = ledger.keep(home, seat.id, .Some(w.clone()))? } } else if p.keeper.state != "broken" { ledger = ledger.keep(home, seat.id, .None)? }
+    } catch { std.sys.IoError { path, .. } => { done.why = "Could not write ${home.short(path)}." } }
+    done
+}
+
+priv fn Engine.words(mut e: Engine) -> str needs { Outside } { body.veil(e.standing()) }
+
+pub fn Engine.keep_up(mut e: Engine) needs { Outside } {
+    e.home.follow()
+    let ledger = Ledger.read(e.home)
+    if !e.home.trouble.is_empty() || (e.home.config.agents.is_empty() && ledger.wrote.is_empty()) { return }
+    if text_of("${e.home.root}/body.json").trim().is_empty() { return }
+    let standing = e.words()
+    let program = program(e.home)
+    for seat in seats() {
+        let on = e.home.config.agents.contains(seat.id)
+        if !on && ledger.find(seat.id) is .None { continue }
+        let _ = settle_one(e.home, seat, on, false, mut ledger, standing, program)
+    }
+}
+
+pub fn changes_files(ask: str) -> bool { abilities().any({ a => a.changes && a.ask == ask }) }
+
+pub fn Engine.on_agents(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {
+    let program = program(e.home)
+    let standing = e.words()
+    let ledger = Ledger.read(e.home)
+    let agents = e.home.config.agents.clone()
+    if r.ask == "agents" { return std.json.encode(Published { agents: [plan(e.home, s, agents.contains(s.id), false, ledger, standing, program).keeper.clone() for s in seats()] }) }
+    if !e.home.trouble.is_empty() { fail Refused { why: "${e.home.trouble}. Fix it first, or bring an earlier one back from the trash." } }
+    let names = [n.trim().clone() for n in r.agent.split(",") if !n.trim().is_empty()]
+    for n in names { if !seats().any({ s => s.id == n }) { fail Refused { why: "There is no agent called '$n'. Body can write for ${std.text.join([s.id.clone() for s in seats()], ", ")}.", code: "not-found" } } }
+    if r.on is .Some(on) {
+        if names.is_empty() { fail Refused { why: "Name the agents: ${std.text.join([s.id.clone() for s in seats()], ", ")}.", code: "usage" } }
+        agents = [a.clone() for a in agents if on || !names.contains(a)]
+        if on { for n in names { if !agents.contains(n) { agents.push(n.clone()) } } }
+    }
+    for seat in seats() {
+        if !names.contains(seat.id) || !agents.contains(seat.id) { continue }
+        let p = plan(e.home, seat, true, true, ledger, standing, program)
+        if p.keeper.state == "absent" { fail Refused { why: "${seat.name} is not on this machine: ${p.keeper.why}", code: "not-found" } }
+        if p.keeper.state == "broken" { fail Refused { why: "${p.keeper.file}: ${p.keeper.why}" } }
+    }
+    let out = Published { agents: [], dry: r.dry }
+    if r.on is .Some(_) && agents != e.home.config.agents {
+        let set = apply(e.home, [Change { key: "agents", value: if agents.is_empty() { "" } else { std.json.encode(agents) } }], r.dry)?
+        out.changed = set.changed
+        out.old = set.old.clone()
+        if !r.dry { e.home.reload() }
+    }
+    if !r.dry { settle_in(e.home.root) ?? () }
+    let trouble: Vec<str> = []
+    for seat in seats() {
+        let on = agents.contains(seat.id)
+        let named = names.contains(seat.id)
+        let why = ""
+        if names.is_empty() || named {
+            if r.dry { if plan(e.home, seat, on, named, ledger, standing, program).moves() { out.changed = true } } else {
+                let done = settle_one(e.home, seat, on, named, mut ledger, standing, program)
+                if done.changed { out.changed = true }
+                for id in done.old { out.old.push(id.clone()) }
+                why = done.why.clone()
+            }
+        }
+        let k = plan(e.home, seat, on, named, ledger, standing, program).keeper
+        if !why.is_empty() {
+            k.why = why.clone()
+            trouble.push(why)
+        }
+        out.agents.push(k)
+    }
+    if !trouble.is_empty() && !out.changed { fail Refused { why: std.text.join(trouble, " "), code: "failed" } }
+    std.json.encode(out)
+}
+
+pub fn binned_file(home: Home, stem: str, id: str, at: u64) -> Option<(Binned, str, str)> needs { std.sys.Fs } {
+    for s in seats() {
+        for (name, file, kind, title) in [(s.id.clone(), s.file.clone(), "md", "${s.name}'s global file"), ("${s.id}-hooks", s.hooks.clone(), "json", "${s.name}'s hooks and settings")] {
+            if name != stem || file.is_empty() { continue }
+            let path = "${home.root}/trash/$id.$kind"
+            if stamp(path) == 0 { return .None }
+            return .Some((Binned { id: id.clone(), was: "agents/$name", title: title.clone(), at: at / 1000, path }, "${home.user}/$file", kind.clone()))
+        }
+    }
+    .None
+}
+
+pub fn bring_back(home: Home, b: Binned, path: str, kind: str, dry: bool) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let to = real(path)
+    let was = held(to)
+    if !was.bad.is_empty() { fail Refused { why: "${home.short(path)}: ${was.bad}" } }
+    if stamp(above(to)) == 0 { fail Refused { why: "${home.short(above(to))} is not there, and Body does not create it.", code: "not-found" } }
+    let text = held(b.path)
+    if !text.bad.is_empty() { fail Refused { why: "${b.id} could not be read.", code: "failed" } }
+    let changed = !was.there || was.text != text.text
+    if dry || !changed { return Kept { id: b.was.clone(), path: path.clone(), replaced: was.there, changed, dry } }
+    try {
+        let old = if was.there { copied(home, to, was, body.part(b.id, 0, b.id.find(".") ?? 0), kind)? } else { "" }
+        swap(to, true, if was.there { to } else { b.path.clone() }, text.text)?
+        std.sys.Fs.remove(b.path)?
+        Kept { id: b.was.clone(), path: path.clone(), replaced: was.there, old }
+    } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write ${home.short(where)}.", code: "failed" } }
+}
+
+priv fn keeper_text(k: Keeper) -> str {
+    let state = match k.state { "absent" => "not on this machine", "behind" => "waiting to be written", "edited" => "changed by someone else", "broken" => "left alone", _ => k.state.clone() }
+    let hook = match k.hook { "on" => ", hook on", "waiting" => ", hook waiting for your trust", "off" => if k.on && k.state != "absent" { ", hook off" } else { "" }, _ => "" }
+    "${k.name} (${k.id}): $state$hook\n  ${k.file}\n${if k.why.is_empty() || k.state == "absent" { "" } else { "  ${k.why}\n" }}"
+}
 
 pub fn agents_told(ask: str, reply: str) -> str fails { std.json.Bad } {
-    let _ = ask.len()
-    reply.clone()
+    let p: Published = std.json.decode(reply)?
+    let out = if ask == "agents" { "" } else if !p.changed { "Nothing to change\n" } else if p.dry { "Would write\n" } else { "Written\n" }
+    for k in p.agents { out.push(keeper_text(k)) }
+    for id in p.old { out.push("The earlier version is in the trash as $id\n") }
+    out
 }
