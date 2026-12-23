@@ -12,6 +12,7 @@ One understanding of a person and their machines, for every agent. Read [docs/ar
 - Everything the window does must also work as a command. Anything that changes a file takes `dry`, says whether it `changed` anything and puts the earlier version in the trash. A new setting is a field in `Config` or a machine field in `engine/settings.blood`, with a kind and a meaning.
 - Keep `skills/body/SKILL.md` true. It ships inside the app and `body skill` prints it. Refuse with a `code` from `engine/guide.blood`, which sets the exit code.
 - Agents press things by their key, such as `tab-memory` or `new`. Give every control a plain, lasting key.
+- A step the person has to do by hand is a bug in Body. Do it for them. If it needs their say, ask for it once as a setting, then keep it working without asking again.
 - Requests answer from memory. Anything that starts a program goes in the lane in `cli/serve.blood`.
 - MCP tools cost every session tokens. Keep them few and their descriptions short.
 - From agent settings pass on names and on or off, never commands, addresses, headers or environment. Everything from a file goes through `body.veil` before it leaves.
@@ -23,5 +24,5 @@ One understanding of a person and their machines, for every agent. Read [docs/ar
 - Judge the app with real data and no window: `tools/bundle`, then `build/Body.app/Contents/Helpers/body shot out.png --page memory --theme dark`. Check light, dark and `--size 720x520`. Never drive the desktop to check it.
 - The window is for working in: no artwork, no oversized headlines. If a screen has room, give it to live numbers and trends. Type, colours and spacing match [wlkr/ui](https://ui.wlkr.si). Green, amber and red only mean calm, busy and overloaded.
 - The icon is a normal Mac icon, not glass: a head over three level bars. Edit `app/assets/Body.icon` in Icon Composer, then run `tools/icon`, which needs Xcode. The menu bar mark is the same figure and lights one bar when calm, two when busy and three when overloaded.
-- Never commit real memories, machine names or home folder paths. Pictures use `examples/home`.
+- Body is built in public. Never commit real memories, home folder paths, or the names of real people, machines, clients or projects. Pictures use `examples/home`, but their list of running apps is real, so read it before saving one. Search every commit, not only the last, before a push.
 - No comments in code. No automated test suites.
