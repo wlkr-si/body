@@ -8,7 +8,11 @@ pub fn rules(what: Rule) -> u8 needs { World } fails { std.sys.IoError, std.Malf
     match what {
         .List { json } => show(body.engine.Request { ask: "rules" }, json)?,
         .Load { id, load, projects, dry_run, json } => show(body.engine.Request { ask: "load", id: id.clone(), load: load.clone(), projects: projects.clone(), dry: dry_run }, json)?,
-        .Write { source, id, title, mark, dry_run, json } => show(body.engine.Request { ask: "write-rule", id: id.clone(), title: title.clone(), mark: mark.clone(), text: given(source)?, dry: dry_run }, json)?,
+        .Write { source, id, title, mark, dry_run, json } => {
+            let text = given(source)?
+            if text.trim().is_empty() { return sorry("There is nothing to save in $source.", "not-found", json) }
+            show(body.engine.Request { ask: "write-rule", id: id.clone(), title: title.clone(), mark: mark.clone(), text, dry: dry_run }, json)?
+        }
         .Drop { id, dry_run, json } => show(body.engine.Request { ask: "drop-rule", id: id.clone(), dry: dry_run }, json)?,
     }
 }

@@ -118,6 +118,57 @@ pub fn set_me(home: Home, given: str, dry: bool) -> Kept needs { std.sys.Fs, std
     } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" } }
 }
 
+@derive(std.Json)
+priv struct Outer { was: str, title: str, path: str, link: str = "" }
+
+priv const OUTSIDE: str = "outside"
+
+priv fn outer(home: Home, id: str) -> Option<Outer> needs { std.sys.Fs } {
+    let o = std.json.decode<Outer>(text_of("${home.root}/trash/$id.from")) ?? Outer { was: "", title: "", path: "" }
+    if o.path.starts_with("/") { .Some(o) } else { .None }
+}
+
+priv fn ending(path: str) -> str {
+    let name = leaf(path)
+    let dot = name.rfind(".") ?? 0
+    let kind = if dot == 0 { "" } else { body.part(name, dot + 1, name.len()) }
+    if kind.is_empty() || kind == "from" || kind != body.slug(kind) { "txt" } else { kind }
+}
+
+priv fn link_at(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.lstat(path)?.kind is .Symlink { std.sys.Fs.read_link(path)? } else { "" }
+}
+
+pub fn set_aside(home: Home, path: str, was: str, title: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    settle_in(home.root)?
+    let dir = "${home.root}/trash"
+    if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, PRIVATE)? }
+    let at = std.sys.Clock.wall().ns.to_u64() / 1_000_000
+    while std.sys.Fs.exists("$dir/$OUTSIDE.$at.from")? { at += 1 }
+    let id = "$OUTSIDE.$at"
+    std.sys.Fs.write_atomic("$dir/$id.from", std.json.encode(Outer { was: was.clone(), title: title.clone(), path: path.clone(), link: link_at(path)? }))?
+    let _ = std.sys.Fs.copy_file(std.sys.Fs.resolve(path)?, "$dir/$id.${ending(path)}")?
+    id
+}
+
+priv fn put_back(home: Home, b: Binned, o: Outer) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let there_now = std.sys.Fs.exists(o.path)?
+    let old = if there_now { set_aside(home, o.path, o.was, o.title)? } else { "" }
+    if !there_now { std.sys.Fs.make_dir_all(above(o.path))? }
+    if !o.link.is_empty() {
+        if there_now { std.sys.Fs.remove(o.path)? }
+        std.sys.Fs.symlink(o.link, o.path)?
+        if !there(o.path) { let _ = std.sys.Fs.copy_file(b.path, std.sys.Fs.resolve(o.path)?)? }
+    } else if there_now {
+        std.sys.Fs.write(std.sys.Fs.resolve(o.path)?, std.sys.Fs.read(b.path)?)?
+    } else {
+        let _ = std.sys.Fs.copy_file(b.path, o.path)?
+    }
+    std.sys.Fs.remove(b.path)?
+    std.sys.Fs.remove("${home.root}/trash/${b.id}.from")?
+    old
+}
+
 priv struct Whole { stem: str, was: str, title: str, file: str, kind: str }
 
 priv fn wholes() -> Vec<Whole> {
@@ -137,6 +188,12 @@ priv fn binned(home: Home, id: str) -> Option<(Binned, str, str)> needs { std.sy
     if name != body.slug(name) { return .None }
     let at = std.num.parse_u64(id[cut + 1..]) ?? 0
     if at == 0 { return .None }
+    if dot > 0 && name == OUTSIDE {
+        let .Some(o) = outer(home, id) else { return .None }
+        let path = "${home.root}/trash/$id.${ending(o.path)}"
+        if !there(path) { return .None }
+        return .Some((Binned { id: id.clone(), was: o.was, title: o.title, at: at / 1000, path }, o.path, ending(o.path)))
+    }
     if dot > 0 {
         for w in wholes() {
             if w.stem != name { continue }
@@ -156,7 +213,7 @@ pub fn trash(home: Home) -> Trash needs { std.sys.Fs } {
     let items: Vec<Binned> = []
     for e in entries("${home.root}/trash") {
         let end = e.name.rfind(".") ?? 0
-        if e.hidden || end == 0 { continue }
+        if e.hidden || end == 0 || e.name.ends_with(".from") { continue }
         if binned(home, body.part(e.name, 0, end)) is .Some(found) {
             let (b, _, _) = found
             items.push(b)
@@ -170,7 +227,11 @@ pub fn restore(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.s
     let .Some(found) = binned(home, id) else { fail Refused { why: "Nothing in the trash is called '$id'. Use trash to list it.", code: "not-found" } }
     let (b, path, kind) = found
     let replaced = there(path)
+    if id.starts_with("$OUTSIDE.") && body.guarded(path) { fail Refused { why: "$path is in a folder macOS guards, so Body leaves it alone. The earlier version is at ${b.path}." } }
     if dry { return Kept { id: b.was.clone(), path, replaced, dry } }
+    if outer(home, id) is .Some(o) {
+        try { return Kept { id: b.was.clone(), path, replaced, old: put_back(home, b, o)? } } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not put $where back.", code: "failed" } }
+    }
     let stem = if id.contains(".") { "${body.part(id, 0, id.find(".") ?? 0)}." } else { "${leaf(path).replace(".md", "")}-" }
     try {
         settle_in(home.root)?
