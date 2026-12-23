@@ -49,7 +49,7 @@ priv const LIMIT: u64 = 150_000_000_000
 priv const GLANCE: u64 = 200_000_000
 priv const HEARD: u64 = 65536
 
-priv fn run_script(root: str, name: str, inbox: std.sync.Channel<Errand>, mut fresh: bool) -> body.engine.ScriptEnded needs { std.sys.Process, std.sys.Clock } {
+priv fn run_on_time(root: str, name: str, inbox: std.sync.Channel<Errand>, mut fresh: bool) -> body.engine.ScriptEnded needs { std.sys.Process, std.sys.Clock } {
     let at = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
     let began = std.sys.Clock.now()
     let error = try {
@@ -95,7 +95,7 @@ priv fn lane(home: body.engine.Home, path: str, inbox: std.sync.Channel<Errand>,
         while !fresh {
             match inbox.recv_timeout(until.saturating_sub(std.sys.Clock.now())) {
                 .Ok(.Fresh) => { fresh = true }
-                .Ok(.Run(name)) => if ended.send(run_script(home.root, name, inbox, mut fresh)) is .Err(_) { return },
+                .Ok(.Run(name)) => if ended.send(run_on_time(home.root, name, inbox, mut fresh)) is .Err(_) { return },
                 .Err(why) => {
                     if why is .Closed { return }
                     break

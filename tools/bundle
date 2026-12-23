@@ -5,6 +5,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
 jobs=${BODY_JOBS:-4}
 mkdir -p build
+blood pkg fetch
 blood build body.cli.main --opt 3 -o build/body
 app=build/Body.app
 window=${CARGO_TARGET_DIR:-app/target}/release/Body

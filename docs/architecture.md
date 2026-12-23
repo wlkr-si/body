@@ -15,6 +15,7 @@ window.sock ── body window                            └── fleet    fle
 | `engine/` | Blood | Reads files, keeps state and answers requests |
 | `cli/` | Blood | The `body` command, the MCP server, the resident and login setup |
 | `app/` | Rust and Rune | The window and menu bar item |
+| `vendor/` | Blood | Psychoscript, unchanged apart from where it finds `regex`; its package cannot be fetched by commit because its workspace is in a subfolder |
 
 ## One request, one answer
 
@@ -51,6 +52,10 @@ A machine is overloaded when load is at least 2.5 for each core, when memory is 
 ## Who is using it
 
 Body adds up processor time for each process between two readings, then walks up from the process to its parents. The nearest working folder gives the project, following Git worktrees back to their repository. The nearest agent or app gives who started it. That is how a compiler becomes "rustc in lighthouse, started by Claude Code".
+
+## Running a script
+
+A script runs in a short-lived `body` process, never in the resident. Psychoscript has no files, network or processes of its own, so `cli/run.blood` hands it five things: `body`, `run`, `read`, `write` and `list`. Every path is followed link by link and checked before anything is opened. Programs run inside a macOS sandbox that cannot write in Body's folder, reach its socket or open a folder macOS guards. Scripts for a chat run side by side, each in its own process, so one that breaks or hangs cannot stop the chat.
 
 ## Folders it leaves alone
 

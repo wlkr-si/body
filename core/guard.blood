@@ -3,11 +3,13 @@ namespace body
 priv const KEPT: [str; 8] = ["Desktop", "Documents", "Downloads", "Library", "Pictures", "Movies", "Music", ".Trash"]
 
 pub fn guarded(path: str) -> bool {
-    if path == "/Volumes" || path.starts_with("/Volumes/") { return true }
-    if !path.starts_with("/Users/") { return false }
-    let home = path.find_from("/", 7) ?? 0
+    let low = std.text.ascii_lower_str(path)
+    let at = if low.starts_with("/system/volumes/data/") { part(low, 20, low.len()) } else { low }
+    if at == "/volumes" || at.starts_with("/volumes/") { return true }
+    if !at.starts_with("/users/") { return false }
+    let home = at.find_from("/", 7) ?? 0
     if home == 0 { return false }
-    let end = path.find_from("/", home + 1) ?? path.len()
-    let first = part(path, home + 1, end)
-    KEPT.any({ k => k == first })
+    let end = at.find_from("/", home + 1) ?? at.len()
+    let first = part(at, home + 1, end)
+    KEPT.any({ k => std.text.eq_ignore_ascii_case(k, first) })
 }
