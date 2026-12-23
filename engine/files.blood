@@ -117,7 +117,6 @@ priv fn exchanged(name: str, path: str, was: Held, next: Held) -> bool needs { s
     for round in 0..8u64 {
         let out = held(name)
         if same(out, expect) {
-            if round > 0 && same(out, next) { unstage(name) }
             return round == 0
         }
         if (try std.sys.Fs.exchange(name, path)).is_err() { break }
@@ -175,15 +174,14 @@ pub fn rescue(home: Home) needs { std.sys.Fs, std.sys.Clock } {
         let d = std.json.decode<Displaced>(text_of("$name.from")) ?? continue
         let out = held(name)
         if !out.there && !out.bad.is_empty() { continue }
-        let now_in = if out.there { sum(out.raw) } else { "" }
-        if !out.there || now_in == d.put {
-            if d.kept.is_empty() { unstage(name) }
+        if (!out.there && d.kept.is_empty()) || (out.there && one_file(name, d.path)) {
+            unstage(name)
             continue
         }
-        if now_in != d.was && now_in != d.seen {
-            if now / 1_000_000_000 <= changed(name) + 1 { continue }
+        if d.unknown(out) {
+            if now / 1_000_000_000 <= changed(name) + 1 || !blocked(home).is_empty() { continue }
             d.kept = bin(home, name, out, other_save(home, d.path), "$OUTSIDE.", ending(d.path)) ?? continue
-            d.seen = now_in
+            d.seen = sum(out.raw)
             d.at = now
             d.note(name) ?? ()
             continue
@@ -192,13 +190,33 @@ pub fn rescue(home: Home) needs { std.sys.Fs, std.sys.Clock } {
     }
 }
 
+priv fn Displaced.unknown(d: Displaced, out: Held) -> bool {
+    if !out.there { return false }
+    let found = sum(out.raw)
+    found != d.was && found != d.put && found != d.seen
+}
+
+pub fn blocked(home: Home) -> str needs { std.sys.Fs } {
+    for dir in ["", "/run", "/run/out", "/trash"] { if stamp("${home.root}$dir") != 0 && !may_write("${home.root}$dir") { return "${home.root}$dir" } }
+    ""
+}
+
+pub fn ready(home: Home) needs { std.sys.Fs } fails { std.sys.IoError } {
+    settle_in(home.root)?
+    for dir in ["run/out", "trash"] { make_private("${home.root}/$dir")? }
+    let shut = blocked(home)
+    if !shut.is_empty() { fail std.sys.IoError { kind: .Denied, path: shut } }
+}
+
 pub fn strays(home: Home, path: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
     for e in entries("${home.root}/run/out") {
         if !e.name.ends_with(".from") { continue }
         let d = std.json.decode<Displaced>(text_of("${home.root}/run/out/${e.name}")) ?? continue
-        if d.kept.is_empty() || (!path.is_empty() && d.path != path) { continue }
-        out.push("Another app saved ${home.short(d.path)} while Body was writing. That version is in the trash as ${d.kept}.")
+        if !path.is_empty() && d.path != path { continue }
+        let name = "${home.root}/run/out/${body.part(e.name, 0, e.name.len() - 5)}"
+        let what = "Another app saved ${home.short(d.path)} while Body was writing."
+        if d.unknown(held(name)) { out.push("$what That version waits at ${home.short(name)} until Body moves it to the trash.") } else if !d.kept.is_empty() && stamp("${home.root}/trash/${d.kept}.from") != 0 { out.push("$what That version is in the trash as ${d.kept}.") }
     }
     out
 }

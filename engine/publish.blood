@@ -39,6 +39,7 @@ pub struct Ledger {
     pub wrote: Vec<Wrote> = []
     pub read: Vec<str> = []
     pub folders: Vec<str> = []
+    pub settled: bool = false
     pub doubt: bool = false
 }
 
@@ -110,6 +111,12 @@ pub fn Ledger.release(home: Home, id: str) needs { std.sys.Fs } {
     std.sys.Fs.write_atomic("${home.root}/run/published.json", std.json.encode(l)) ?? ()
 }
 
+pub fn Ledger.question(home: Home) needs { std.sys.Fs } {
+    let l = Ledger.read(home)
+    l.doubt = true
+    std.sys.Fs.write_atomic("${home.root}/run/published.json", std.json.encode(l)) ?? ()
+}
+
 priv fn Ledger.find(l: Ledger, id: str) -> Option<Wrote> {
     for w in l.wrote { if w.id == id { return .Some(w.clone()) } }
     .None
@@ -120,7 +127,7 @@ priv fn Ledger.keep(l: Ledger, home: Home, id: str, next: Option<Wrote>) -> Ledg
     if next is .Some(w) { wrote.push(w.clone()) }
     wrote.sort_by({ a, b => std.text.cmp(a.id, b.id) })
     let none = wrote.is_empty()
-    let out = Ledger { wrote, read: if none { [] } else { l.read.clone() }, folders: if none { [] } else { l.folders.clone() }, doubt: l.doubt }
+    let out = Ledger { wrote, read: if none { [] } else { l.read.clone() }, folders: if none { [] } else { l.folders.clone() }, settled: l.settled && !none, doubt: l.doubt }
     let text = std.json.encode(out)
     if text != std.json.encode(l) { std.sys.Fs.write_atomic("${home.root}/run/published.json", text)? }
     out
@@ -243,6 +250,7 @@ priv fn settle_once(home: Home, seat: Seat, on: bool, named: bool, mut ledger: L
     if !p.moves() { done.keeper = .Some(p.keeper.clone()) }
     if p.file.is_empty() || (on && !say.stop.is_empty()) { return true }
     let w = ledger.find(seat.id) ?? Wrote { id: seat.id.clone() }
+    if p.moves() { ready(home)? }
     if p.now != p.was.text {
         let first = w.file != p.file
         if p.was.there && p.was.text.is_empty() && !first && changed(p.file) + 2 >= std.sys.Clock.wall().ns.to_u64() / 1_000_000_000 { return false }
@@ -300,6 +308,7 @@ priv fn Ledger.close(l: Ledger, home: Home, on: Vec<str>, say: Words, program: s
     if !l.wrote.is_empty() && say.stop.is_empty() {
         next.read = say.read.clone()
         next.folders = say.folders.clone()
+        next.settled = true
     }
     let text = std.json.encode(next)
     if text != std.json.encode(l) { std.sys.Fs.write_atomic("${home.root}/run/published.json", text) ?? () }
@@ -308,7 +317,7 @@ priv fn Ledger.close(l: Ledger, home: Home, on: Vec<str>, say: Words, program: s
 priv fn marked(home: Home) -> bool needs { std.sys.Fs } { seats().any({ s => body.block_in(held(real("${home.user}/${s.file}")).text) is .Some(_) }) }
 
 priv fn Engine.owed(e: Engine, ledger: Ledger) -> Vec<str> needs { std.sys.Fs } {
-    if !ledger.doubt && (!ledger.wrote.is_empty() || !marked(e.home)) { return ledger.read.clone() }
+    if !ledger.doubt && (ledger.settled || !marked(e.home)) { return ledger.read.clone() }
     let out: Vec<str> = ["me"]
     for l in e.home.config.loads { if l.id != "me" { out.push(l.id.clone()) } }
     out
@@ -344,6 +353,8 @@ pub fn Engine.held_back(mut e: Engine) -> Vec<str> needs { Outside } {
     let stop = e.words(ledger).stop
     if !stop.is_empty() { out.push(stop) }
     if ledger.doubt { out.push(DOUBT.clone()) }
+    let shut = blocked(e.home)
+    if !shut.is_empty() { out.push("Body cannot write in ${e.home.short(shut)}, so it leaves every agent's files as they are.") }
     out.append_move(strays(e.home, ""))
     for title in e.too_long() { out.push("$title always loads but is too long to add to every chat, so agents get a line that points to it. Shorten or split it.") }
     out

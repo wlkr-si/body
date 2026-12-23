@@ -123,7 +123,7 @@ pub fn save_whole(home: Home, path: str, was: Held, next: str, move o: Outer, st
     o.link = link_at(path)
     let at = real(path)
     let done = try {
-        settle_in(home.root)?
+        ready(home)?
         let old = if was.there { bin(home, at, was, o, stem, kind)? } else { "" }
         if write_over(home, at, was, if was.there { at.clone() } else { "" }, std.bytes.of_str(next))? { Option.Some(old) } else { Option<str>.None }
     } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write ${home.short(where)}.", code: "failed" } }
@@ -137,7 +137,7 @@ pub fn set_aside(home: Home, move o: Outer, stem: str, kind: str) -> str needs {
     let was = held(at)
     if !was.there { fail Refused { why: "${home.short(path)}: ${if was.bad.is_empty() { "It is not there." } else { was.bad.clone() }}" } }
     let done = try {
-        settle_in(home.root)?
+        ready(home)?
         let old = bin(home, at, was, o, stem, kind)?
         if o.link.is_empty() { if take(home, at, was)? { Option.Some(old) } else { Option<str>.None } } else {
             std.sys.Fs.remove(path)?
@@ -229,7 +229,7 @@ pub fn restore(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.s
     if dry || !changed { return Kept { id: b.was.clone(), path, replaced: here, changed, dry } }
     if !agent.is_empty() && stamp(above(at)) == 0 { fail Refused { why: "${home.short(above(at))} is not there, and Body does not create it.", code: "not-found" } }
     let done = try {
-        settle_in(home.root)?
+        ready(home)?
         let stem = body.part(id, 0, (id.rfind(if id.contains(".") { "." } else { "-" }) ?? 0) + 1)
         let old = if here { bin(home, at, was, Outer { was: o.was.clone(), title: o.title.clone(), path: path.clone(), link }, stem, kind)? } else { "" }
         if !was.there { std.sys.Fs.make_dir_all(above(at))? }
@@ -241,6 +241,7 @@ pub fn restore(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.s
         if written && same(held(real(path)), back) {
             std.sys.Fs.remove(b.path)?
             std.sys.Fs.remove("${home.root}/trash/$id.from") ?? ()
+            if !agent.is_empty() { Ledger.question(home) }
             Option.Some(old)
         } else { Option<str>.None }
     } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not put ${home.short(where)} back. $safe", code: "failed" } }
