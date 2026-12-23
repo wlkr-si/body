@@ -144,7 +144,7 @@ pub fn Engine.standing_now(e: Engine) -> (str, Vec<str>) needs { std.sys.Fs } {
     for x in e.entries_of("") {
         if x.item.kind == "rule" { known.push(e.home.full(x.item.path)) }
         if !x.item.projects.is_empty() { continue }
-        if x.item.load == "always" && x.item.kind != "part" && (x.item.kind != "me" || !x.text.trim().is_empty()) { always.push(x.item.id.clone()) }
+        if x.item.load == "always" && x.item.kind != "part" && !x.text.trim().is_empty() { always.push(x.item.id.clone()) }
         match x.item.load {
             "always" => if x.item.kind == "me" { out.me = x.text.clone() } else if x.item.kind != "part" { out.always.push(x.piece()) },
             "needed" => if x.item.kind != "memory" && (x.item.kind != "rule" || x.item.editable || x.item.from != "Rules" || e.home.told(x.item.id)) { out.needed.push(x.item.pointed()) },

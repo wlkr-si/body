@@ -233,7 +233,7 @@ pub fn restore(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.s
         let stem = body.part(id, 0, (id.rfind(if id.contains(".") { "." } else { "-" }) ?? 0) + 1)
         let old = if here { bin(home, at, was, Outer { was: o.was.clone(), title: o.title.clone(), path: path.clone(), link }, stem, kind)? } else { "" }
         if !was.there { std.sys.Fs.make_dir_all(above(at))? }
-        let written = same(was, back) || write_over(home, at, was, if was.there { at.clone() } else { b.path.clone() }, back.raw)?
+        let written = same(was, back) || write_over(home, at, was, b.path, back.raw)?
         if written && !here && !o.link.is_empty() {
             std.sys.Fs.make_dir_all(above(path))?
             std.sys.Fs.symlink(o.link, path)?
