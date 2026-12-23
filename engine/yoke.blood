@@ -84,7 +84,7 @@ priv fn listed_in(v: std.json.Value, key: str) -> Vec<std.json.Value> {
     out
 }
 
-priv fn held(v: std.json.Value, key: str, id: str) -> Option<view std.json.Value> {
+priv fn named_in(v: std.json.Value, key: str, id: str) -> Option<view std.json.Value> {
     let .Some(all) = v.get_view(key) else { return .None }
     if !all.is_array() { return .None }
     for i in 0..all.len() {
@@ -217,19 +217,19 @@ priv fn merged(files: Vec<Cached>, saved: std.json.Value, instances: Vec<str>) -
 }
 
 priv fn Catalog.model(c: Catalog, provider: str, id: str) -> Option<view std.json.Value> {
-    let .Some(p) = held(c.models, "providers", provider) else { return .None }
-    held(p, "models", id)
+    let .Some(p) = named_in(c.models, "providers", provider) else { return .None }
+    named_in(p, "models", id)
 }
 
 priv fn Catalog.label(c: Catalog, provider: str, id: str) -> str {
-    let .Some(p) = held(c.models, "providers", provider) else { return "$id ($provider)" }
-    let .Some(m) = held(p, "models", id) else { return "$id ($provider)" }
+    let .Some(p) = named_in(c.models, "providers", provider) else { return "$id ($provider)" }
+    let .Some(m) = named_in(p, "models", id) else { return "$id ($provider)" }
     "${word(m, "label")} (${word(p, "name")})"
 }
 
 priv fn levels(m: Option<view std.json.Value>, option: str) -> Vec<str> {
     let .Some(found) = m else { return [] }
-    let .Some(o) = held(found, "options", option) else { return [] }
+    let .Some(o) = named_in(found, "options", option) else { return [] }
     [std.json.encode(v) for v in listed_in(o, "values")]
 }
 
