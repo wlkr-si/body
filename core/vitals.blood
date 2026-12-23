@@ -79,6 +79,8 @@ priv fn Vitals.strain(v: Vitals) -> Verdict {
         hard.push("load is ${tenth(v.load)} on ${v.cores} cores")
     } else if per_core >= 2.5 {
         soft.push("load was high a moment ago and is settling")
+    } else if per_core >= 1.5 && !settling {
+        soft.push("load is ${tenth(v.load)} on ${v.cores} cores")
     } else if full {
         soft.push("the processor has been ${percent(v.sustained)} busy")
     }
