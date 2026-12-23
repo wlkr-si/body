@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tools/bundle
+target=${BODY_APPLICATIONS:-$HOME/Applications}
+mkdir -p "$target" "$HOME/.local/bin"
+osascript -e 'if application id "si.wlkr.body" is running then tell application id "si.wlkr.body" to quit' >/dev/null 2>&1 || true
+rm -rf "$target/Body.app"
+cp -R build/Body.app "$target/Body.app"
+ln -sfn "$target/Body.app/Contents/Helpers/body" "$HOME/.local/bin/body"
+"$target/Body.app/Contents/Helpers/body" up
+echo "Body is in $target. Open it, or run: body context"

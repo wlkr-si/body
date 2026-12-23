@@ -1,0 +1,15 @@
+.blood/
+.b2-link-*
+/build/
+/app/target/
+.DS_Store
+/examples/home/*
+!/examples/home/.body/
+!/examples/home/.claude/
+!/examples/home/.codex/
+/examples/home/.body/run/
+/examples/home/.body/trash/
+/examples/home/.claude/*
+!/examples/home/.claude/projects/
+/examples/home/.codex/*
+!/examples/home/.codex/memories/

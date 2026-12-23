@@ -1,0 +1,99 @@
+namespace body
+
+@derive(std.Json)
+pub struct Machine {
+    pub name: str
+    pub tailnet: str = ""
+    pub system: str = ""
+    pub role: str = ""
+    pub can: Vec<str> = []
+    pub reach: str = ""
+    pub note: str = ""
+    pub cores: u32 = 0
+    pub memory_gb: u32 = 0
+    pub here: bool = false
+    pub online: Option<bool> = .None
+    pub seen: str = ""
+    pub state: str = "unknown"
+    pub declared: bool = true
+}
+
+@derive(std.Json)
+pub struct Choice {
+    pub name: str
+    pub fits: bool
+    pub why: str
+    pub reach: str
+    pub score: f64
+}
+
+@derive(std.Json)
+pub struct Placement {
+    pub pick: Option<str>
+    pub line: str
+    pub choices: Vec<Choice>
+}
+
+priv fn same(a: str, b: str) -> bool { std.text.eq_ignore_ascii_case(a.trim(), b.trim()) }
+
+pub fn Machine.pocket(m: Machine) -> bool { same(m.system, "ios") || same(m.system, "android") || same(m.system, "tvos") }
+
+pub fn Machine.offers(m: Machine, need: str) -> bool {
+    if same(m.system, need) { return true }
+    for c in m.can { if same(c, need) { return true } }
+    false
+}
+
+pub fn Machine.weigh(m: Machine, needs: Vec<str>, heavy: bool) -> Choice {
+    let missing = [n.clone() for n in needs if !m.offers(n)]
+    if missing.len() > 0 {
+        return Choice { name: m.name.clone(), fits: false, why: "no ${std.text.join(missing, ", ")}", reach: m.reach.clone(), score: 0.0 }
+    }
+    if m.online is .Some(up) && !up {
+        let last = if m.seen.is_empty() { "" } else { ", last seen ${m.seen}" }
+        return Choice { name: m.name.clone(), fits: false, why: "offline$last", reach: m.reach.clone(), score: 0.0 }
+    }
+    let score = 1.0 + m.cores.to_f64() / 64.0 + m.memory_gb.to_f64() / 512.0
+    let why: Vec<str> = []
+    if m.here {
+        match m.state {
+            "strained" => {
+                score *= 0.1
+                why.push("this machine, but it is overloaded")
+            }
+            "busy" => {
+                score *= if heavy { 0.4 } else { 1.6 }
+                why.push("this machine, and it is busy")
+            }
+            _ => {
+                score *= 3.0
+                why.push("this machine, and it has room")
+            }
+        }
+    } else if m.online is .Some(_) {
+        why.push("online, load not known")
+    } else {
+        score *= 0.5
+        why.push("not known to be online")
+    }
+    if needs.len() > 0 { why.push("has ${std.text.join(needs, ", ")}") }
+    if m.cores > 0 { why.push("${m.cores} cores") }
+    if m.memory_gb > 0 { why.push("${m.memory_gb} GB") }
+    if !m.declared {
+        score *= 0.7
+        why.push("nobody has said what it can do")
+    }
+    Choice { name: m.name.clone(), fits: true, why: std.text.join(why, "; "), reach: m.reach.clone(), score }
+}
+
+pub fn place(machines: Vec<Machine>, needs: Vec<str>, heavy: bool) -> Placement {
+    let choices = [m.weigh(needs, heavy) for m in machines if !m.pocket()]
+    choices.sort_by({ a, b => if a.score > b.score { .Less } else if a.score < b.score { .Greater } else { .Equal } })
+    if choices.len() == 0 || !choices[0].fits {
+        let what = if needs.is_empty() { "the job" } else { std.text.join(needs, " and ") }
+        return Placement { pick: .None, line: "No machine that is online can do $what.", choices }
+    }
+    let best = choices[0].name.clone()
+    let line = "Use $best: ${choices[0].why}."
+    Placement { pick: .Some(best), line, choices }
+}

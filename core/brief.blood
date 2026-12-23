@@ -1,0 +1,100 @@
+namespace body
+
+pub struct Brief {
+    pub me: str = ""
+    pub machine: Machine
+    pub about: str
+    pub vitals: Vitals
+    pub jobs: Vec<Job>
+    pub fleet: Vec<Machine>
+    pub tools: Vec<str>
+    pub links: Vec<str>
+    pub pointers: Vec<(str, str)>
+    pub project: str = ""
+    pub near: Vec<Hit>
+    pub general: Vec<Hit>
+    pub counts: str = ""
+}
+
+pub fn Job.line(j: Job) -> str {
+    let out = j.name.clone()
+    if !j.project.is_empty() { out.push(" in ${j.project}") }
+    if !j.via.is_empty() { out.push(", started by ${j.via}") }
+    let parts: Vec<str> = []
+    if j.cores >= 0.05 { parts.push("${tenth(j.cores)} cores") }
+    if j.memory > 0 { parts.push(size(j.memory)) }
+    out.push(": ${std.text.join(parts, ", ")}")
+    out
+}
+
+priv fn section(mut out: str, title: str) {
+    if !out.is_empty() { out.push("\n") }
+    out.push("## $title\n")
+}
+
+pub fn Machine.line(m: Machine) -> str {
+    let out = m.name.clone()
+    let status = if m.online is .Some(up) { if up { "online" } else { if m.seen.is_empty() { "offline" } else { "offline, last seen ${m.seen}" } } } else { "status unknown" }
+    out.push(" ($status)")
+    let facts: Vec<str> = []
+    if !m.system.is_empty() { facts.push(m.system.clone()) }
+    if m.cores > 0 { facts.push("${m.cores} cores") }
+    if m.memory_gb > 0 { facts.push("${m.memory_gb} GB") }
+    if facts.len() > 0 { out.push(" ${std.text.join(facts, ", ")}.") }
+    if !m.role.is_empty() { out.push(" ${m.role}.") }
+    if m.can.len() > 0 { out.push(" Can: ${std.text.join(m.can, ", ")}.") }
+    if !m.reach.is_empty() { out.push(" Reach: ${m.reach}.") }
+    if !m.note.is_empty() { out.push(" ${m.note}") }
+    out
+}
+
+pub fn Brief.write(b: Brief) -> str {
+    let out: str = ""
+    if !b.me.is_empty() {
+        section(mut out, "Who you are working for")
+        out.push(b.me.trim())
+        out.push("\n")
+    }
+    let verdict = b.vitals.judge()
+    section(mut out, "This machine, right now")
+    out.push("${b.machine.name}: ${b.about}.\n")
+    out.push(verdict.line)
+    if verdict.reasons.len() > 0 { out.push(": ${std.text.join(verdict.reasons, "; ")}") }
+    out.push(". ${verdict.advice()}\n")
+    out.push("Processor ${percent(b.vitals.cpu)}, load ${tenth(b.vitals.load)}. Memory ${percent(b.vitals.memory_share())} used of ${size(b.vitals.memory_total)}, pressure ${b.vitals.memory_pressure}. Disk ${size(b.vitals.disk_free)} free (${percent(b.vitals.disk_share())}).\n")
+    if b.jobs.len() > 0 {
+        out.push("Using the most:\n")
+        for j in b.jobs { out.push("- ${j.line()}\n") }
+    }
+    let others = [m.line() for m in b.fleet if !m.here && m.declared]
+    if others.len() > 0 {
+        section(mut out, "Other machines")
+        for line in others { out.push("- $line\n") }
+        out.push("Ask Body where a job should run before starting heavy work.\n")
+    }
+    if b.tools.len() > 0 {
+        section(mut out, "Installed here")
+        out.push("${std.text.join(b.tools, ", ")}\n")
+    }
+    if b.links.len() > 0 {
+        section(mut out, "Connections")
+        for line in b.links { out.push("- $line\n") }
+    }
+    if b.near.len() > 0 {
+        section(mut out, "Remembered about ${b.project}")
+        for h in b.near { out.push("- ${h.title}: ${shorten(if h.about.is_empty() { h.excerpt.clone() } else { h.about.clone() }, 170)} [${h.id}]\n") }
+    }
+    if b.general.len() > 0 {
+        section(mut out, "Remembered everywhere")
+        for h in b.general { out.push("- ${h.title}: ${shorten(if h.about.is_empty() { h.excerpt.clone() } else { h.about.clone() }, 170)} [${h.id}]\n") }
+    }
+    if b.pointers.len() > 0 {
+        section(mut out, "Read when relevant")
+        for p in b.pointers { out.push("- ${p.0}: ${p.1}\n") }
+    }
+    if !b.counts.is_empty() {
+        section(mut out, "Ask Body for more")
+        out.push("${b.counts}\n")
+    }
+    out
+}

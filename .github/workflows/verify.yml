@@ -1,0 +1,48 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install Blood
+        env:
+          VERSION: 0.0.19
+        run: |
+          base="https://github.com/anomalyco/blood/releases/download/v$VERSION"
+          archive="blood-$VERSION-macos-arm64.tar.gz"
+          curl -fsSLO "$base/$archive"
+          curl -fsSL "$base/SHA256SUMS.txt" | grep "  $archive\$" | shasum -a 256 -c -
+          mkdir -p "$HOME/blood" && tar -xzf "$archive" -C "$HOME/blood"
+          echo "$HOME/blood" >> "$GITHUB_PATH"
+      - run: tools/check --core
+      - run: |
+          export HOME="$PWD/examples/home"
+          build/body now
+          build/body recall seam | grep contour-seams
+          build/body place windows android | grep -v 'No machine' | grep thinkpad
+          build/body context | grep 'Robin Vale'
+  app:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            app/target
+          key: app-${{ hashFiles('app/Cargo.lock', 'app/rust-toolchain.toml') }}
+      - run: cargo fmt --check && cargo clippy --locked -- -D warnings
+        working-directory: app

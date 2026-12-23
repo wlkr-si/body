@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+blood check
+blood lint core probe engine cli
+mkdir -p build
+blood build body.cli.main --opt 3 -o build/body
+if [ "${1:-}" != "--core" ]; then
+  (cd app && cargo fmt --check && cargo clippy --locked -j "${BODY_JOBS:-4}" -- -D warnings)
+fi

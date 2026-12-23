@@ -1,0 +1,91 @@
+namespace body.cli
+
+priv const TOOLS: str = """
+{"tools":[
+{"name":"context","title":"Context","description":"Who you are working for, what this machine can take right now, the other machines, installed tools, connections, and what is remembered about this project. Call it once at the start of a task.","inputSchema":{"type":"object","properties":{"folder":{"type":"string","description":"The project folder. Defaults to where this session started."}}},"annotations":{"readOnlyHint":true}},
+{"name":"recall","title":"Recall","description":"Search everything every agent on this machine has remembered, plus skills and rules. Pass id to read one entry in full.","inputSchema":{"type":"object","properties":{"query":{"type":"string","description":"A few words"},"id":{"type":"string","description":"An id from an earlier result"},"kind":{"type":"string","enum":["memory","skill","rule"]},"most":{"type":"integer","minimum":1,"maximum":50,"default":8}}},"annotations":{"readOnlyHint":true}},
+{"name":"remember","title":"Remember","description":"Keep one fact, decision or preference so every agent can find it later. The same title replaces the earlier version. Never store passwords or keys.","inputSchema":{"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string","description":"The fact, why it matters and when to apply it"},"type":{"type":"string","enum":["fact","preference","decision","project","reference"],"default":"fact"},"folder":{"type":"string","description":"The project it belongs to. Leave out if it applies everywhere."}},"required":["title","text"]},"annotations":{"destructiveHint":false,"idempotentHint":true}},
+{"name":"forget","title":"Forget","description":"Move one of Body's own memories to its trash folder. Memories other agents wrote are edited in their own files.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]},"annotations":{"destructiveHint":true,"idempotentHint":true}},
+{"name":"machine","title":"Machine","description":"How busy this machine is right now and which projects and agents are using it. Check before a build, an emulator or a large test run.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}},
+{"name":"where_to_run","title":"Where to run","description":"Which of the user's machines should run a job, given what it needs, what is online and how busy this machine is.","inputSchema":{"type":"object","properties":{"needs":{"type":"array","items":{"type":"string"},"description":"What the job needs, such as windows, android, xcode, docker or linux"},"heavy":{"type":"boolean","default":true}}},"annotations":{"readOnlyHint":true}}
+]}
+"""
+
+priv const HELLO: str = "Body knows the person you work for, what every agent on this machine has remembered, and what the machines can take right now. Call context once at the start of a task. Call recall before asking the user something they may have answered before. Call machine or where_to_run before heavy work."
+
+priv fn answer(id: str, result: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}" }
+
+priv fn objection(id: str, code: i64, message: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${std.json.encode(message)}}}"
+}
+
+priv fn said(id: str, text: str, wrong: bool) -> str {
+    answer(id, "{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(text)}}],\"isError\":$wrong}")
+}
+
+priv fn text_in(args: std.json.Value, key: str) -> str { if args.get_view(key) is .Some(v) { v.as_str() ?? "" } else { "" } }
+
+priv fn request(name: str, args: std.json.Value, folder: str) -> Option<body.engine.Request> {
+    match name {
+        "context" => {
+            let given = text_in(args, "folder")
+            .Some(body.engine.Request { ask: "context", folder: if given.is_empty() { folder.clone() } else { given } })
+        }
+        "recall" => {
+            let id = text_in(args, "id")
+            if !id.is_empty() { return .Some(body.engine.Request { ask: "read", id }) }
+            let most = if args.get_view("most") is .Some(v) { v.as_u64() ?? 8 } else { 8 }
+            .Some(body.engine.Request { ask: "recall", query: text_in(args, "query"), kind: text_in(args, "kind"), folder: folder.clone(), most: std.num.min(most, 50) })
+        }
+        "remember" => .Some(body.engine.Request { ask: "remember", title: text_in(args, "title"), text: text_in(args, "text"), sort: text_in(args, "type"), folder: text_in(args, "folder") }),
+        "forget" => .Some(body.engine.Request { ask: "forget", id: text_in(args, "id") }),
+        "machine" => .Some(body.engine.Request { ask: "now" }),
+        "where_to_run" => {
+            let needs: Vec<str> = []
+            if args.get_view("needs") is .Some(list) { for i in 0..list.len() { if list.at_view(i) is .Some(v) { needs.push(v.as_str() ?? "") } } }
+            let heavy = if args.get_view("heavy") is .Some(v) { v.as_bool() ?? true } else { true }
+            .Some(body.engine.Request { ask: "place", needs, heavy })
+        }
+        _ => .None,
+    }
+}
+
+priv fn handle(line: str, folder: str) -> str needs { World } {
+    let call = std.json.Value.parse(line) ?? std.json.Value.Null
+    if !call.is_object() { return objection("null", -32700, "Send one JSON-RPC 2.0 message on each line") }
+    let .Some(raw) = call.get_view("id") else { return "" }
+    let id = raw.encode()
+    match text_in(call, "method") {
+        "initialize" => {
+            let asked = if call.get_view("params") is .Some(p) { text_in(p, "protocolVersion") } else { "" }
+            let version = if asked.starts_with("20") { asked } else { "2025-06-18" }
+            answer(id, "{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"body\",\"title\":\"Body\",\"version\":\"${body.engine.VERSION}\"},\"instructions\":${std.json.encode(HELLO)}}")
+        }
+        "ping" => answer(id, "{}"),
+        "tools/list" => answer(id, TOOLS.replace("\n", "")),
+        "tools/call" => {
+            let .Some(params) = call.get_view("params") else { return objection(id, -32602, "tools/call needs params") }
+            let args = if params.get_view("arguments") is .Some(a) { a.to_owned() } else { std.json.Value.Null }
+            let .Some(r) = request(text_in(params, "name"), args, folder) else { return objection(id, -32602, "Body has no tool called '${text_in(params, "name")}'") }
+            let reply = ask(std.json.encode(r))
+            let wrong = body.engine.failure(reply)
+            if wrong.is_empty() { said(id, body.engine.tell(r.ask, reply), false) } else { said(id, wrong, true) }
+        }
+        _ => objection(id, -32601, "Unknown method"),
+    }
+}
+
+pub fn mcp() needs { World } fails { std.sys.IoError } {
+    let folder = std.sys.Env.var("PWD") ?? ""
+    let b = std.bytes.Bytes.new()
+    loop {
+        while (for i in 0..b.len() { if b.view_of()[i] == '\n' { break Option.Some(i) } } else { Option<u64>.None }) is .Some(end) {
+            let line = std.text.from_utf8_lossy(b.view_of()[0..end])
+            b.consume(end + 1)
+            if line.trim().is_empty() { continue }
+            let reply = handle(line, folder)
+            if !reply.is_empty() { std.sys.Stdio.write_out("$reply\n")? }
+        }
+        if std.sys.Stdio.read_in(mut b)? == 0 { return }
+    }
+}

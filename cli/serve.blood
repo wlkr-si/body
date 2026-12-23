@@ -1,0 +1,124 @@
+namespace body.cli
+
+priv const TICK: u64 = 5_000_000_000
+priv const PATIENCE: u64 = 400_000_000
+priv const MOST: u64 = 1_048_576
+
+priv fn hear(fd: std.os.Fd) -> str needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Net.set_nonblocking(fd, true)?
+    let b = std.bytes.Bytes.with_capacity(4096)
+    let until = std.sys.Clock.now() + PATIENCE
+    loop {
+        let n = try { std.sys.Net.recv(fd, mut b)? } catch {
+            std.sys.IoError { kind, path } => {
+                if !(kind is .WouldBlock) { fail std.sys.IoError { kind, path } }
+                if std.sys.Clock.now() > until { return "" }
+                std.time.sleep(std.time.millis(1))
+                continue
+            }
+        }
+        if n == 0 || b.len() > MOST { break }
+        if b.view_of()[b.len() - 1] == '\n' { break }
+    }
+    std.sys.Net.set_nonblocking(fd, false)?
+    b.to_str()?.trim()
+}
+
+priv fn greet(mut e: body.engine.Engine, listener: std.os.Fd) needs { World } {
+    try {
+        let fd = std.sys.Unix.accept(listener)?
+        defer std.sys.Net.close_quiet(move fd)
+        let text = hear(fd)?
+        if text.is_empty() { return }
+        std.sys.Net.send(fd, e.answer(text))?
+    } catch {
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("body: a request was dropped: ${std.text.show(kind)}"),
+        std.Malformed { .. } => std.sys.Stdio.eprintln("body: a request was not UTF-8"),
+    }
+}
+
+priv const ROUND: u64 = 60_000_000_000
+
+priv fn lane(home: body.engine.Home, path: str, inbox: std.sync.Channel<bool>, outbox: std.sync.Channel<body.engine.Slow>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net } {
+    let net = body.engine.Net.new()
+    let fresh = false
+    let helper = body.engine.Helper {}
+    let round: u64 = 0
+    loop {
+        net.refresh(path, home.config.tailnet)
+        helper = body.engine.Helper.look(path, round % 10 == 0 || fresh, helper)
+        round += 1
+        if round == 1 && outbox.send(body.engine.Slow { net: net.clone(), tools: body.engine.cached(home), helper: helper.clone() }) is .Err(_) { return }
+        if outbox.send(body.engine.Slow { net: net.clone(), tools: body.engine.probe(home, path, fresh), helper: helper.clone() }) is .Err(_) { return }
+        match inbox.recv_timeout(ROUND) {
+            .Ok(asked) => { fresh = asked }
+            .Err(why) => {
+                if why is .Closed { return }
+                fresh = false
+            }
+        }
+    }
+}
+
+pub fn serve() -> u8 needs { World } fails { std.sys.IoError } {
+    let path = door()
+    if (try call("{\"ask\":\"status\"}")).is_ok() {
+        std.sys.Stdio.eprintln("body is already resident")
+        return 0
+    }
+    body.engine.settle_in(home())?
+    if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+    let listener = std.sys.Unix.listen(path, 64)?
+    defer std.sys.Net.close_quiet(move listener)
+    let signals = std.sys.Signals.open([.Term, .Int])?
+    defer { signals.close() ?? () }
+    let poller = std.sys.Poll.open()?
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut poller, fd, std.sys.Token { raw: 2 }, std.sys.Interest.of(.Readable))? }
+    let e = body.engine.Engine.open(true)
+    let home_now = e.home.clone()
+    let path_now = e.route()
+    let inbox: std.sync.Channel<bool> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move inbox)
+    let outbox: std.sync.Channel<body.engine.Slow> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move outbox)
+    scope {
+        let work = fork { lane(home_now, path_now, inbox, outbox) }
+        let ended = try watch(mut e, listener, signals, mut poller, inbox, outbox)
+        inbox.close()
+        outbox.close()
+        work.join_ok()
+        ended?
+    }
+    e.flush()
+    std.sys.Fs.remove(path) ?? ()
+    std.sys.Poll.close(mut poller) ?? ()
+    0
+}
+
+priv fn watch(mut e: body.engine.Engine, listener: std.os.Fd, signals: std.sys.SignalWatcher, mut poller: std.sys.Poller, inbox: std.sync.Channel<bool>, outbox: std.sync.Channel<body.engine.Slow>) needs { World } fails { std.sys.IoError } {
+    let next = std.sys.Clock.now() + 1_000_000_000
+    let events: Vec<std.sys.PollEvent> = []
+    std.sys.Stdio.eprintln("body is resident at ${door()}")
+    loop {
+        while outbox.try_recv() is .Ok(news) { e.learn(move news) }
+        if e.wants_fresh {
+            e.wants_fresh = false
+            let _ = inbox.try_send(true)
+        }
+        let now = std.sys.Clock.now()
+        if now >= next {
+            e.tick()
+            next = std.sys.Clock.now() + TICK
+            continue
+        }
+        events.clear()
+        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(next - now))?
+        let done = false
+        for event in events {
+            if event.token.raw == 1 { greet(mut e, listener) }
+            if event.token.raw == 2 { done = true }
+        }
+        if done { return }
+    }
+}

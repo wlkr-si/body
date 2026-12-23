@@ -1,0 +1,108 @@
+namespace body
+
+@derive(std.Json)
+pub struct Vitals {
+    pub at: u64 = 0
+    pub cores: u32 = 1
+    pub cpu: f64 = 0.0
+    pub sustained: f64 = 0.0
+    pub load: f64 = 0.0
+    pub load_5: f64 = 0.0
+    pub load_15: f64 = 0.0
+    pub memory_total: u64 = 0
+    pub memory_used: u64 = 0
+    pub memory_pressure: str = "normal"
+    pub swap_used: u64 = 0
+    pub disk_total: u64 = 0
+    pub disk_free: u64 = 0
+    pub heat: str = "normal"
+    pub battery: Option<f64> = .None
+    pub on_battery: bool = false
+    pub booted: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Job {
+    pub name: str
+    pub project: str = ""
+    pub via: str = ""
+    pub cores: f64 = 0.0
+    pub memory: u64 = 0
+    pub count: u32 = 0
+    pub pid: u32 = 0
+}
+
+@derive(std.Json)
+pub struct Verdict {
+    pub state: str
+    pub line: str
+    pub reasons: Vec<str>
+}
+
+pub fn Vitals.memory_share(v: Vitals) -> f64 { if v.memory_total == 0 { 0.0 } else { v.memory_used.to_f64() / v.memory_total.to_f64() } }
+
+pub fn Vitals.disk_share(v: Vitals) -> f64 { if v.disk_total == 0 { 1.0 } else { v.disk_free.to_f64() / v.disk_total.to_f64() } }
+
+pub fn percent(x: f64) -> str { "${(x * 100.0).round().to_u64()}%" }
+
+pub fn size(bytes: u64) -> str {
+    let gb = bytes.to_f64() / 1_073_741_824.0
+    if gb >= 10.0 { return "${gb.round().to_u64()} GB" }
+    let out: str = ""
+    if gb >= 1.0 {
+        out.push_f64(gb, 1)
+        out.push(" GB")
+    } else {
+        out.push_u64((bytes.to_f64() / 1_048_576.0).round().to_u64())
+        out.push(" MB")
+    }
+    out
+}
+
+pub fn tenth(x: f64) -> str {
+    let out: str = ""
+    out.push_f64(x, if x < 10.0 { 1 } else { 0 })
+    out
+}
+
+pub fn Vitals.judge(v: Vitals) -> Verdict {
+    let per_core = v.load / v.cores.to_f64()
+    let hard: Vec<str> = []
+    let soft: Vec<str> = []
+    let full = v.sustained >= 0.8
+    if per_core >= 2.5 && full {
+        hard.push("load is ${tenth(v.load)} on ${v.cores} cores")
+    } else if per_core >= 2.5 {
+        soft.push("load was high a moment ago and is settling")
+    } else if full {
+        soft.push("the processor has been ${percent(v.sustained)} busy")
+    }
+    match v.memory_pressure {
+        "critical" => hard.push("memory is critically short"),
+        "warning" => soft.push("memory is getting short"),
+        _ => {}
+    }
+    match v.heat {
+        "heavy" => hard.push("the machine is slowing down to cool off"),
+        "warm" => soft.push("the machine is running warm"),
+        _ => {}
+    }
+    if v.disk_share() < 0.05 { hard.push("only ${size(v.disk_free)} of disk is free") }
+    if v.on_battery {
+        if v.battery is .Some(left) && left < 0.2 { soft.push("the battery is at ${percent(left)}") }
+    }
+    if hard.len() > 0 {
+        hard.append_move(move soft)
+        return Verdict { state: "strained", line: "Overloaded", reasons: hard }
+    }
+    if soft.len() > 0 { return Verdict { state: "busy", line: "Busy", reasons: soft } }
+    Verdict { state: "calm", line: "Calm", reasons: [] }
+}
+
+pub fn Verdict.advice(v: Verdict) -> str {
+    match v.state {
+        "strained" => "Do not start builds, emulators, browsers or large test runs here. Use another machine, or wait.",
+        "busy" => "Small work is fine here. Put heavy builds and emulators on another machine if one fits.",
+        _ => "There is room for heavy work here.",
+    }
+}

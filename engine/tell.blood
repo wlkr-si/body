@@ -1,0 +1,109 @@
+namespace body.engine
+
+priv fn now_text(n: Now) -> str {
+    let out = "${n.machine}: ${n.about}\n${n.verdict.line}"
+    if n.verdict.reasons.len() > 0 { out.push(": ${std.text.join(n.verdict.reasons, "; ")}") }
+    out.push(". ${n.advice}\n")
+    let v = n.vitals
+    out.push("Processor ${body.percent(v.cpu)}, load ${body.tenth(v.load)} on ${v.cores} cores\n")
+    out.push("Memory ${body.size(v.memory_used)} of ${body.size(v.memory_total)}, pressure ${v.memory_pressure}\n")
+    out.push("Disk ${body.size(v.disk_free)} free, ${body.percent(v.disk_share())}\n")
+    for j in n.jobs { out.push("- ${j.line()}\n") }
+    out
+}
+
+priv fn found_text(f: Found) -> str {
+    if f.hits.len() == 0 { return "Nothing matched in ${f.total} entries.\n" }
+    let out: str = ""
+    for h in f.hits {
+        out.push("${h.title} [${h.id}]\n  ${h.from}")
+        if !h.project.is_empty() { out.push(", ${h.project}") }
+        if h.changed > 0 { out.push(", ${std.time.format_date(std.time.utc(std.time.Timestamp { ns: (h.changed * 1_000_000_000).to_i64() }).date)}") }
+        out.push("\n")
+        if !h.about.is_empty() { out.push("  ${h.about}\n") }
+        if h.excerpt != h.about && !h.excerpt.is_empty() { out.push("  > ${h.excerpt}\n") }
+    }
+    out
+}
+
+priv fn page_text(p: Page) -> str {
+    let out = "${p.title} [${p.id}]\n${p.from}, ${p.path}\n"
+    if !p.about.is_empty() { out.push("${p.about}\n") }
+    out.push("\n${p.text}\n")
+    out
+}
+
+priv fn links_text(l: Links) -> str {
+    let out: str = ""
+    for a in l.agents {
+        let names = [if x.on { x.name.clone() } else { "${x.name} (off)" } for x in a.links]
+        out.push("${a.name}: ${if names.is_empty() { "no MCP servers" } else { std.text.join(names, ", ") }} (${a.config})\n")
+    }
+    out.push("Executor: ${if l.executor.running { "running at ${l.executor.endpoint}${if l.executor.apps.is_empty() { "" } else { " with ${std.text.join(l.executor.apps, ", ")}" }}" } else if l.executor.installed { "installed, not running" } else { "not installed on this machine" }}\n")
+    if !l.yoke.installed { out.push("Yoke: not installed on this machine\n") } else {
+        out.push("Yoke: ${l.yoke.parallel} workers at once\n")
+        for c in l.yoke.orchestrators { out.push("- leads: ${c.label}\n") }
+        for c in l.yoke.workers { out.push("- ${c.tier}: ${c.label}\n") }
+    }
+    out
+}
+
+priv fn trend_text(t: body.Trend) -> str {
+    let marks = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
+    let out = "Processor over ${(t.to - t.from) / 60} minutes\n"
+    for c in t.cpu { out.push(if c is .Some(x) { marks[std.num.min((x * 8.0).to_u64(), 7)] } else { " " }) }
+    out.push("\n")
+    out
+}
+
+pub fn tell(ask: str, reply: str) -> str {
+    try {
+        match ask {
+            "context" => std.json.decode<Context>(reply)?.text,
+            "now" => now_text(std.json.decode(reply)?),
+            "trend" => trend_text(std.json.decode(reply)?),
+            "fleet" => {
+                let f: Fleet = std.json.decode(reply)?
+                std.text.join([m.line() for m in f.machines], "\n")
+            }
+            "place" => {
+                let p: body.Placement = std.json.decode(reply)?
+                let out = "${p.line}\n"
+                for c in p.choices {
+                    out.push("- ${c.name}: ${c.why}")
+                    if c.fits && !c.reach.is_empty() { out.push(". Reach: ${c.reach}") }
+                    out.push("\n")
+                }
+                out
+            }
+            "recall" => found_text(std.json.decode(reply)?),
+            "read" => page_text(std.json.decode(reply)?),
+            "remember" => {
+                let k: Kept = std.json.decode(reply)?
+                "${if k.replaced { "Updated" } else { "Remembered" }} [${k.id}] at ${k.path}\n"
+            }
+            "forget" => {
+                let k: Kept = std.json.decode(reply)?
+                "Forgot [${k.id}]. The file is in Body's trash folder.\n"
+            }
+            "links" => links_text(std.json.decode(reply)?),
+            "stack" => {
+                let s: Stack = std.json.decode(reply)?
+                std.text.join(["${t.name} ${t.version} ${t.path}" for t in s.tools], "\n")
+            }
+            "status" => {
+                let s: Status = std.json.decode(reply)?
+                let out = "Body ${s.version}, ${if s.resident { "resident, process ${s.pid}" } else { "not resident; run body up" }}\nHome ${s.home}\n"
+                for c in s.counts { out.push("- ${c.count} ${c.kind} from ${c.from}\n") }
+                if !s.trouble.is_empty() { out.push("${s.trouble}\n") }
+                out
+            }
+            _ => reply.clone(),
+        }
+    } catch { std.json.Bad { .. } => reply.clone() }
+}
+
+pub fn failure(reply: str) -> str {
+    if !reply.starts_with("{\"error\":") { return "" }
+    try { std.json.decode<Trouble>(reply)?.error } catch { std.json.Bad { .. } => "Body gave an answer that could not be read." }
+}

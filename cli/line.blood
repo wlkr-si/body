@@ -1,0 +1,37 @@
+namespace body.cli
+
+pub bundle World = { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.sys.Poll, std.sys.Signals, std.sys.Env, std.sys.Stdio, body.probe.Kernel, std.tasks.Tasks }
+
+pub struct Gone { pub why: str }
+
+pub fn home() -> str needs { std.sys.Env } {
+    std.sys.Env.var_non_empty("BODY_HOME") ?? "${std.sys.Env.var("HOME") ?? "/"}/.body"
+}
+
+pub fn door() -> str needs { std.sys.Env } { "${home()}/run/body.sock" }
+
+pub fn call(text: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Env } fails { Gone } {
+    try {
+        let fd = std.sys.Unix.connect(door())?
+        defer std.sys.Net.close_quiet(move fd)
+        let line = text.clone()
+        line.push("\n")
+        std.sys.Net.send(fd, line)?
+        let b = std.bytes.Bytes.with_capacity(16384)
+        while std.sys.Net.recv(fd, mut b)? > 0 {}
+        let reply = b.to_str()?
+        if reply.is_empty() { fail Gone { why: "Body closed the connection" } }
+        reply
+    } catch {
+        std.sys.IoError { path, .. } => fail Gone { why: "nothing answers at $path" },
+        std.Malformed { .. } => fail Gone { why: "the reply was not text" },
+        Gone { why } => fail Gone { why },
+    }
+}
+
+pub fn ask(text: str) -> str needs { World } {
+    call(text) ?? {
+        let e = body.engine.Engine.open(false)
+        e.answer(text)
+    }
+}

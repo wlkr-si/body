@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
+identity=${BODY_SIGN_IDENTITY:--}
+jobs=${BODY_JOBS:-4}
+mkdir -p build
+blood build body.cli.main --opt 3 -o build/body
+(cd app && nice -n 10 cargo build --release --locked -j "$jobs")
+app=build/Body.app
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
+cp app/target/release/Body "$app/Contents/MacOS/Body"
+cp build/body "$app/Contents/Helpers/body"
+cp app/assets/Body.icns "$app/Contents/Resources/Body.icns"
+cp LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
+sed "s/@VERSION@/$version/g" app/Info.plist > "$app/Contents/Info.plist"
+plutil -lint -s "$app/Contents/Info.plist"
+sign=(--force --options runtime --sign "$identity")
+if [ "$identity" != "-" ]; then sign+=(--timestamp); fi
+codesign "${sign[@]}" "$app/Contents/Helpers/body"
+codesign "${sign[@]}" "$app"
+codesign --verify --strict --deep "$app"
+echo "$app $version"

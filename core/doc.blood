@@ -1,0 +1,138 @@
+namespace body
+
+@derive(Copy, Eq)
+pub enum Kind { Memory, Skill, Rule }
+
+pub fn Kind.name(k: Kind) -> str { match k { .Memory => "memory", .Skill => "skill", .Rule => "rule" } }
+
+pub fn Kind.parse(s: str) -> Option<Kind> {
+    match s { "memory" => .Some(.Memory), "skill" => .Some(.Skill), "rule" => .Some(.Rule), _ => .None }
+}
+
+pub struct Doc {
+    pub id: str
+    pub kind: Kind
+    pub from: str
+    pub sort: str = ""
+    pub title: str
+    pub about: str = ""
+    pub text: str
+    pub project: str = ""
+    pub folder: str = ""
+    pub path: str
+    pub changed: u64 = 0
+    pub own: bool = false
+    pub low: str = ""
+}
+
+pub struct Front {
+    pub name: str = ""
+    pub about: str = ""
+    pub sort: str = ""
+    pub project: str = ""
+    pub body: str
+}
+
+pub fn part(s: str, from: u64, to: u64) -> str { s[from..to].clone() }
+
+priv fn plain(s: str) -> str {
+    let t = s.trim()
+    if t.len() >= 2 && ((t.starts_with("\"") && t.ends_with("\"")) || (t.starts_with("'") && t.ends_with("'"))) {
+        let quoted = t.starts_with("\"")
+        let inner = part(t, 1, t.len() - 1)
+        return if quoted { inner.replace("\\\"", "\"").replace("\\\\", "\\").clone() } else { inner.replace("''", "'").clone() }
+    }
+    t
+}
+
+pub fn Front.read(text: str) -> Front {
+    if !text.starts_with("---\n") { return Front { body: text.trim() } }
+    let end = text.find_from("\n---", 3) ?? 0
+    if end == 0 { return Front { body: text.trim() } }
+    let out = Front { body: "" }
+    let block = ""
+    for line in text[4..std.num.max(end, 4)].lines() {
+        let inside = line.starts_with(" ") || line.starts_with("\t")
+        let at = line.find(":") ?? line.len()
+        if inside && !block.is_empty() {
+            if out.about.len() > 0 { out.about.push(" ") }
+            out.about.push(line.trim())
+            continue
+        }
+        block = ""
+        if at == line.len() { continue }
+        let key = line[0..at].trim()
+        let value = plain(line[at + 1..])
+        match key {
+            "name" => if !inside { out.name = value },
+            "description" => {
+                if value.starts_with(">") || value.starts_with("|") { block = key } else { out.about = value }
+            }
+            "type" => out.sort = value,
+            "project" => out.project = value,
+            _ => {}
+        }
+    }
+    let rest = text.find_from("\n", end + 1) ?? text.len()
+    out.body = text[rest..].trim()
+    out
+}
+
+pub fn heading(text: str) -> str {
+    for line in text.lines() {
+        if line.starts_with("# ") { return line[2..].trim() }
+    }
+    ""
+}
+
+pub fn first_line(text: str) -> str {
+    for line in text.lines() {
+        let t = line.trim()
+        if !t.is_empty() && !t.starts_with("#") && !t.starts_with("@") && !t.starts_with("---") { return shorten(t, 200) }
+    }
+    ""
+}
+
+pub fn shorten(s: str, most: u64) -> str {
+    if s.len() <= most { return s.clone() }
+    let cut = s.floor_char_boundary(most)
+    let out = s[0..cut].trim_end()
+    out.push("…")
+    out
+}
+
+pub fn slug(s: str) -> str {
+    let out: str = ""
+    let gap = false
+    for i in 0..s.len() {
+        let c = std.text.ascii_lower(s.byte(i))
+        if c < 128 && std.text.is_ascii_alnum(c) {
+            if gap && !out.is_empty() { out.push("-") }
+            gap = false
+            out.push_byte(c)
+            if out.len() >= 60 { break }
+        } else {
+            gap = true
+        }
+    }
+    if out.is_empty() { "note" } else { out }
+}
+
+pub fn Doc.ready(move d: Doc) -> Doc {
+    let low = std.text.ascii_lower_str(d.title)
+    low.push("\n")
+    low.push(std.text.ascii_lower_str(d.id))
+    low.push("\n")
+    low.push(std.text.ascii_lower_str(d.about))
+    low.push("\n")
+    low.push(std.text.ascii_lower_str(d.project))
+    low.push("\n\n")
+    low.push(std.text.ascii_lower_str(d.text))
+    d.low = low
+    d
+}
+
+pub fn within(folder: str, path: str) -> bool {
+    if folder.is_empty() || !path.starts_with(folder) { return false }
+    path.len() == folder.len() || path.byte(folder.len()) == '/' || folder.ends_with("/")
+}

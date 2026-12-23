@@ -1,0 +1,7 @@
+Package {
+    name: "body.engine"
+    deps: [
+        Dep { name: "body", caps: [] }
+        Dep { name: "body.probe", allow_ffi: true }
+    ]
+}

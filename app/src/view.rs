@@ -1,0 +1,80 @@
+use rune::{Cx, El, ScrollSpec, col, el, row, text};
+
+use crate::look::{self, Look};
+use crate::pages;
+use crate::state::{Body, TABS, Tab};
+
+fn bar(s: &Body, k: Look, cx: &Cx<Body>) -> El {
+    let tabs = TABS.iter().enumerate().fold(row().gap(20.0).role("tablist").label("Body"), |r, (i, (tab, name))| {
+        let tab = *tab;
+        r.child(look::choice(k, &format!("tab-{i}"), name, s.tab == tab, move |s, tx| {
+            tx.instant();
+            s.go(tab, tx);
+        }))
+    });
+    let mut right = row().gap(8.0).center_y();
+    if let (Some(now), false) = (&s.now, s.tab == Tab::Now) {
+        right = right.child(look::dot(k.mood(&now.verdict.state))).child(text(now.verdict.line.clone()).font(look::SMALL).color(k.soft));
+    }
+    row()
+        .key("bar")
+        .h(52.0)
+        .w_full()
+        .pl(cx.chrome_insets().leading.max(20.0) + 12.0)
+        .pr(28.0)
+        .center_y()
+        .justify_between()
+        .window_drag()
+        .child(tabs)
+        .child(right)
+}
+
+fn away(s: &Body, k: Look) -> El {
+    let art = if k.dark { &s.art.night } else { &s.art.day };
+    let picture = art.as_ref().map_or_else(el, |art| el().size(280.0, 280.0).pixels_fit(art.pixels(), rune::SurfaceFit::Fit).a11y_hidden());
+    let mut words = col().items_center().gap(10.0).child(text("One body for every agent.").font(look::TITLE).color(k.ink).role("heading")).child(
+        text("Body runs quietly in the background and starts when you log in. Everything stays on this machine.")
+            .font(look::PLAIN)
+            .color(k.soft)
+            .wrap()
+            .align(rune::Align::Center)
+            .max_w(380.0),
+    );
+    if !s.trouble.is_empty() {
+        words = words.child(text(s.trouble.clone()).font(look::PLAIN).color(k.alarm).wrap().max_w(420.0).role("alert"));
+    }
+    let label = if s.starting { "Starting…" } else { "Start Body" };
+    col().key("away").w_full().grow(1.0).center().gap(12.0).child(picture).child(words).child(look::button(k, "start", label, true, |s, _| {
+        if !s.starting {
+            s.start();
+        }
+    }))
+}
+
+pub fn view(s: &Body, cx: &mut Cx<Body>) -> El {
+    let k = look::look(cx.system_dark());
+    cx.focus_ring(2.0, 2.0, k.live);
+    let page = col().key("window").w_full().h_full().fill(k.page).child(bar(s, k, cx));
+    if s.away {
+        return page.child(away(s, k));
+    }
+    if s.tab == Tab::Memory {
+        return page.child(col().w_full().grow(1.0).min_h(0.0).px(28.0).pb(20.0).child(pages::memory::view(s, k, cx)));
+    }
+    let body = match s.tab {
+        Tab::Now => pages::now::view(s, k, cx),
+        Tab::Fleet => pages::fleet::view(s, k, cx),
+        Tab::Tools => pages::tools::view(s, k, cx),
+        _ => pages::context::view(s, k, cx),
+    };
+    page.child(
+        col()
+            .key(format!("scroll-{}", s.tab as u8))
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .scroll_edge_fade(16.0)
+            .child(row().w_full().justify_center().child(col().w_full().max_w(1080.0).px(28.0).child(body))),
+    )
+}

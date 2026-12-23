@@ -1,0 +1,123 @@
+namespace body.engine
+
+@derive(Copy)
+priv struct Spent { started: u64, spent: u64 }
+
+priv struct Named { started: u64, name: str, agent: str, app: str }
+
+pub struct Watch {
+    pub cpu: f64 = 0.0
+    pub jobs: Vec<body.Job> = []
+    priv last: Map<u64, Spent> = Map.new()
+    priv names: Map<u64, Named> = Map.new()
+    priv places: Map<str, str> = Map.new()
+    priv at: u64 = 0
+    priv ticks: body.probe.Ticks = body.probe.Ticks {}
+}
+
+priv const FEWEST_CORES: f64 = 0.03
+priv const FEWEST_BYTES: u64 = 262_144_000
+
+priv fn bundle(path: str) -> str {
+    let at = path.find(".app/") ?? 0
+    if at == 0 { return "" }
+    leaf(body.part(path, 0, at))
+}
+
+priv fn agent(path: str, comm: str) -> str {
+    if path.contains("/claude/versions/") || comm == "claude" { return "Claude Code" }
+    let name = leaf(path)
+    match name {
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        "opencode" => "OpenCode",
+        "gemini" => "Gemini",
+        "agy" | "antigravity" => "Antigravity",
+        "cursor-agent" => "Cursor",
+        "pi" => "Pi",
+        _ => "",
+    }
+}
+
+priv fn Watch.known(mut w: Watch, p: body.probe.Proc) needs { body.probe.Kernel } {
+    let pid = p.pid.to_u64()
+    if w.names.get_view(pid) is .Some(n) && n.started == p.started { return }
+    let path = body.probe.program(p.pid)
+    let app = bundle(path)
+    let who = agent(path, p.comm)
+    let name = if !who.is_empty() { who.clone() } else if p.comm.starts_with("com.apple.Virtualization") { "Virtual machine" } else if !app.is_empty() { app.clone() } else if path.is_empty() { p.comm.clone() } else { leaf(path) }
+    w.names.insert(pid, Named { started: p.started, name, agent: who, app })
+}
+
+priv fn Watch.place(mut w: Watch, home: Home, pid: u32) -> str needs { std.sys.Fs, body.probe.Kernel } {
+    let folder = body.probe.folder(pid)
+    if folder.len() < 2 || folder == home.user || !body.within(home.user, folder) { return "" }
+    let inside = body.part(folder, home.user.len() + 1, folder.len())
+    if inside.starts_with("Library") || (inside.starts_with(".") && !inside.contains("/worktrees/")) { return "" }
+    if w.places.get_view(folder) is .Some(p) { return p.to_owned() }
+    let name = project_of(home, folder)
+    w.places.insert(folder, name.clone())
+    name
+}
+
+pub fn Watch.look(mut w: Watch, home: Home, fixed: body.probe.Fixed, most: u64) needs { std.sys.Fs, std.sys.Clock, body.probe.Kernel } {
+    let now = std.sys.Clock.now()
+    let ticks = body.probe.ticks()
+    let first = w.at == 0
+    let elapsed = std.num.max(now.saturating_sub(w.at), 1).to_f64()
+    let began = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000 - elapsed.to_u64() / 1_000_000_000
+    w.cpu = body.probe.share(w.ticks, ticks)
+    let list = body.probe.procs(fixed)
+    let spent: Map<u64, Spent> = Map.new()
+    let spots: Map<u64, u64> = Map.new()
+    let jobs: Vec<body.Job> = []
+    let slots: Map<str, u64> = Map.new()
+    let known = 0.0
+    for i in 0..list.len() { spots.insert(list[i].pid.to_u64(), i) }
+    for p in list {
+        let pid = p.pid.to_u64()
+        spent.insert(pid, Spent { started: p.started, spent: p.spent })
+        if first { continue }
+        let used: u64 = if w.last.get_view(pid) is .Some(old) && old.started == p.started { p.spent.saturating_sub(old.spent) } else if p.started >= began { p.spent } else { 0 }
+        let cores = std.num.min(used.to_f64() / elapsed, fixed.cores.to_f64())
+        known += cores
+        if cores < FEWEST_CORES && p.resident < FEWEST_BYTES { continue }
+        w.known(p)
+        let name = if w.names.get_view(pid) is .Some(n) { n.name.clone() } else { p.comm.clone() }
+        let app = if w.names.get_view(pid) is .Some(n) { n.app.clone() } else { "" }
+        let project = w.place(home, p.pid)
+        let via: str = ""
+        let at = p.parent.to_u64()
+        for _step in 0..24u64 {
+            if at <= 1 || (!project.is_empty() && !via.is_empty()) { break }
+            let spot: u64 = if spots.get_view(at) is .Some(i) { i.to_owned() } else { break }
+            w.known(list[spot])
+            if w.names.get_view(at) is .Some(n) {
+                if via.is_empty() && !n.agent.is_empty() && n.agent != name { via = n.agent.clone() }
+                if via.is_empty() && app.is_empty() && !n.app.is_empty() && !n.app.starts_with("Python") { via = n.app.clone() }
+            }
+            if project.is_empty() { project = w.place(home, at.to_u32()) }
+            at = list[spot].parent.to_u64()
+        }
+        let key = "$name|$project|$via"
+        let slot: u64 = if slots.get_view(key) is .Some(i) { i.to_owned() } else { jobs.len() }
+        if slot == jobs.len() {
+            slots.insert(key, slot)
+            jobs.push(body.Job { name, project, via, pid: p.pid })
+        }
+        jobs[slot].cores += cores
+        jobs[slot].memory += body.probe.footprint(p)
+        jobs[slot].count += 1
+    }
+    let rest = w.cpu * fixed.cores.to_f64() - known
+    if !first && rest > 0.1 { jobs.push(body.Job { name: "macOS and other users", cores: rest }) }
+    jobs.sort_by({ a, b => if weight(a) > weight(b) { .Less } else if weight(a) < weight(b) { .Greater } else { .Equal } })
+    jobs.truncate(most)
+    w.names.retain({ pid, _ => spots.contains(pid) })
+    w.last = spent
+    w.ticks = ticks
+    w.at = now
+    w.jobs = jobs
+}
+
+priv fn weight(j: body.Job) -> f64 { j.cores + j.memory.to_f64() / 17_179_869_184.0 }

@@ -1,0 +1,351 @@
+namespace body.engine
+
+pub const VERSION: str = "0.1.0"
+
+pub struct Engine {
+    pub home: Home
+    pub shelf: Shelf
+    pub net: Net
+    pub watch: Watch
+    pub samples: std.VecDeque<body.Sample>
+    pub resident: bool = false
+    pub tools: Stack
+    pub helper: Helper = Helper {}
+    priv mark: str = ""
+    priv kept: Option<Links> = .None
+    pub wants_fresh: bool = false
+    priv fixed: body.probe.Fixed
+    priv host: str
+    priv path: str
+    priv vitals: body.Vitals = body.Vitals {}
+    priv saved: std.bytes.Bytes
+    priv started: u64 = 0
+}
+
+priv const MOST_SAMPLES: u64 = 17_280
+
+@derive(std.Json)
+pub struct Request {
+    pub ask: str
+    pub query: str = ""
+    pub kind: str = ""
+    pub id: str = ""
+    pub folder: str = ""
+    pub text: str = ""
+    pub title: str = ""
+    pub about: str = ""
+    pub sort: str = ""
+    pub needs: Vec<str> = []
+    pub heavy: bool = false
+    pub fresh: bool = false
+    pub most: u64 = 0
+    pub minutes: u64 = 60
+    pub points: u64 = 60
+}
+
+@derive(std.Json)
+pub struct Trouble { pub error: str }
+
+@derive(std.Json)
+pub struct Now {
+    pub machine: str
+    pub about: str
+    pub vitals: body.Vitals
+    pub verdict: body.Verdict
+    pub advice: str
+    pub jobs: Vec<body.Job>
+    pub resident: bool
+}
+
+@derive(std.Json)
+pub struct Context {
+    pub text: str
+    pub project: str
+    pub tokens: u64
+}
+
+@derive(std.Json)
+pub struct Found {
+    pub hits: Vec<body.Hit>
+    pub total: u64
+    pub micros: u64
+}
+
+@derive(std.Json)
+pub struct Page {
+    pub id: str
+    pub kind: str
+    pub from: str
+    pub sort: str
+    pub title: str
+    pub about: str
+    pub text: str
+    pub project: str
+    pub path: str
+    pub changed: u64
+    pub own: bool
+}
+
+@derive(std.Json)
+pub struct Fleet {
+    pub machines: Vec<body.Machine>
+    pub tailnet: bool
+}
+
+@derive(std.Json)
+pub struct Count { pub from: str, pub kind: str, pub count: u64 }
+
+@derive(std.Json)
+pub struct Status {
+    pub version: str
+    pub resident: bool
+    pub pid: u32
+    pub since: u64
+    pub home: str
+    pub counts: Vec<Count>
+    pub samples: u64
+    pub trouble: str
+}
+
+bundle Outside = { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Net, body.probe.Kernel }
+
+pub fn Engine.open(resident: bool) -> Engine needs { Outside } {
+    let fixed = body.probe.fixed()
+    let host = std.sys.Env.hostname() ?? "this-mac"
+    let cut = host.find(".") ?? host.len()
+    let home = Home.open()
+    let tools = cached(home)
+    let e = Engine {
+        home, tools, shelf: Shelf {}, net: Net {}, watch: Watch {}, samples: std.VecDeque.new(), resident, fixed,
+        host: body.part(host, 0, cut), path: std.sys.Env.var("PATH") ?? "/usr/bin:/bin", saved: std.bytes.Bytes.new(), started: std.sys.Clock.wall().ns.to_u64() / 1_000_000_000,
+    }
+    e.recall_samples()
+    e.look()
+    e
+}
+
+priv fn Engine.recall_samples(mut e: Engine) needs { std.sys.Fs } {
+    let old = std.sys.Fs.read("${e.home.root}/run/pulse") ?? []
+    let whole = old.len() / body.SAMPLE
+    for i in whole.saturating_sub(MOST_SAMPLES)..whole { e.samples.push_back(body.Sample.read(old, i * body.SAMPLE)) }
+}
+
+pub struct Slow { pub net: Net, pub tools: Stack, pub helper: Helper }
+
+pub fn Engine.learn(mut e: Engine, move s: Slow) {
+    e.net = s.net
+    e.tools = s.tools
+    e.helper = s.helper
+}
+
+pub fn Engine.route(e: Engine) -> str { e.path.clone() }
+
+pub fn Engine.look(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, body.probe.Kernel } {
+    e.watch.look(e.home, e.fixed, 12)
+    e.vitals = body.probe.vitals(e.fixed, e.watch.cpu, std.sys.Clock.wall().ns.to_u64() / 1_000_000_000)
+    let sum = e.vitals.cpu
+    let n: u64 = 1
+    let i = e.samples.len()
+    while i > 0 && n < 12 {
+        i -= 1
+        let .Some(s) = e.samples.get(i) else { break }
+        if s.at.to_u64() + 90 < e.vitals.at { break }
+        sum += s.cpu.to_f64() / 1000.0
+        n += 1
+    }
+    e.vitals.sustained = sum / n.to_f64()
+}
+
+pub fn Engine.tick(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, body.probe.Kernel } {
+    e.look()
+    let s = e.vitals.sample()
+    if e.samples.len() >= MOST_SAMPLES { let _ = e.samples.pop_front() }
+    e.samples.push_back(s)
+    s.write(mut e.saved)
+    if e.saved.len() >= 60 * body.SAMPLE { e.flush() }
+}
+
+pub fn Engine.flush(mut e: Engine) needs { std.sys.Fs } {
+    if e.saved.len() == 0 { return }
+    let path = "${e.home.root}/run/pulse"
+    try {
+        let size: u64 = try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+        if size > 2 * MOST_SAMPLES * body.SAMPLE {
+            let all = std.bytes.Bytes.with_capacity(e.samples.len() * body.SAMPLE)
+            for i in 0..e.samples.len() { if e.samples.get(i) is .Some(s) { s.write(mut all) } }
+            std.sys.Fs.write_atomic(path, all)?
+        } else {
+            let fd = std.sys.Fs.open(path, .Append)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, e.saved)?
+        }
+        e.saved.clear()
+    } catch { std.sys.IoError { .. } => if e.saved.len() > 4096 * body.SAMPLE { e.saved.clear() } }
+}
+
+priv fn Engine.settle(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, body.probe.Kernel } {
+    if e.resident || e.vitals.cpu > 0.0 { return }
+    std.time.sleep(std.time.millis(120))
+    e.look()
+}
+
+priv fn Engine.linked(mut e: Engine) -> Links needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
+    if !e.resident { e.helper = Helper.look(e.path, true, e.helper) }
+    let mark = links_mark(e.home, e.helper)
+    if e.mark == mark { if e.kept is .Some(l) { return l.clone() } }
+    let fresh = links(e.home, e.path, e.helper)
+    e.mark = mark
+    e.kept = .Some(fresh.clone())
+    fresh
+}
+
+priv fn Engine.about(e: Engine) -> str { "${e.fixed.chip}, ${e.fixed.cores} cores, ${body.size(e.fixed.memory)}, macOS ${e.fixed.system}" }
+
+priv fn Engine.machines(mut e: Engine) -> Vec<body.Machine> needs { Outside } {
+    if !e.resident {
+        e.net.refresh(e.path, e.home.config.tailnet)
+        if e.tools.tools.is_empty() { e.tools = probe(e.home, e.path, false) }
+    }
+    fleet(e.home, e.net, e.host, e.fixed, e.tools.offers(), e.vitals.judge().state)
+}
+
+priv fn Engine.now(e: Engine) -> Now {
+    let verdict = e.vitals.judge()
+    Now { machine: if e.home.config.name.is_empty() { e.host.clone() } else { e.home.config.name.clone() }, about: e.about(), vitals: e.vitals.clone(), advice: verdict.advice(), verdict, jobs: e.watch.jobs.clone(), resident: e.resident }
+}
+
+priv fn listed(tools: Stack, group: str) -> Vec<str> {
+    [if t.version.is_empty() { t.name.clone() } else { "${t.name} ${t.version}" } for t in tools.tools if t.group == group]
+}
+
+priv fn Engine.context(mut e: Engine, r: Request) -> Context needs { Outside } {
+    e.settle()
+    e.shelf.refresh(e.home, false)
+    let machines = e.machines()
+    let folder = if r.folder.is_empty() { "" } else { e.home.full(r.folder) }
+    let real = origin(folder)
+    let spot = if real.is_empty() { folder.clone() } else { real }
+    let project = project_of(e.home, folder)
+    let near = if spot.is_empty() || spot == e.home.user { [] } else {
+        [h.clone() for h in body.search(e.shelf.docs, body.Ask { kind: .Some(.Memory), folder: spot, most: 10 }) if h.project != "home"]
+    }
+    let wide: Vec<body.Doc> = []
+    for d in e.shelf.docs {
+        if !(d.kind is .Memory) { continue }
+        let everywhere = d.own && d.folder.is_empty()
+        for g in e.home.config.general { if d.folder == e.home.full(g) && (d.sort == "user" || d.sort == "feedback") { everywhere = true } }
+        if everywhere && !near.any({ h => h.id == d.id }) { wide.push(d.clone()) }
+    }
+    let l = e.linked()
+    let lines: Vec<str> = []
+    if l.executor.running {
+        let apps = if l.executor.apps.is_empty() { "no apps yet" } else { "apps ${std.text.join(l.executor.apps, ", ")}" }
+        lines.push("Executor is running at ${l.executor.endpoint} with $apps; it calls connected accounts without showing you a credential")
+    } else if l.executor.installed {
+        lines.push("Executor is installed but not running; start it with `executor`")
+    }
+    if l.yoke.installed { lines.push("Yoke runs a job through a team of models: run `yoke` for the current team (${l.yoke.orchestrators.len()} orchestrators, ${l.yoke.workers.len()} workers, ${l.yoke.parallel} at once)") }
+    let installed = listed(e.tools, "languages")
+    installed.append_move(listed(e.tools, "build"))
+    installed.append_move(listed(e.tools, "agents"))
+    let memories = e.shelf.docs.count({ d => d.kind is .Memory })
+    let skills = e.shelf.docs.count({ d => d.kind is .Skill })
+    let here = body.Machine { name: e.host.clone(), here: true }
+    for m in machines { if m.here { here = m.clone() } }
+    let text = body.Brief {
+        me: text_of("${e.home.root}/me.md"), machine: here, about: e.about(), vitals: e.vitals.clone(),
+        jobs: [j.clone() for j in e.watch.jobs.slice(0, std.num.min(e.watch.jobs.len(), 4)) if j.cores >= 0.3],
+        fleet: machines, tools: installed, links: lines, pointers: [(p.title.clone(), p.path.clone()) for p in e.home.config.pointers],
+        project: project.clone(), near, general: body.search(wide, body.Ask { most: 8 }),
+        counts: "$memories memories and $skills skills from every agent on this machine are searchable. Use recall with a few words, and remember to keep a fact that will matter again.",
+    }.write()
+    Context { tokens: text.len() / 4, text, project }
+}
+
+priv fn Engine.status(e: Engine) -> Status needs { std.sys.Process } {
+    let counts: Vec<Count> = []
+    for d in e.shelf.docs {
+        let seen = false
+        for c in mut counts {
+            if c.from == d.from && c.kind == d.kind.name() {
+                c.count += 1
+                seen = true
+            }
+        }
+        if !seen { counts.push(Count { from: d.from.clone(), kind: d.kind.name(), count: 1 }) }
+    }
+    Status { version: VERSION, resident: e.resident, pid: std.sys.Process.pid(), since: e.started, home: e.home.short(e.home.root), counts, samples: e.samples.len(), trouble: e.home.trouble.clone() }
+}
+
+priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {
+    match r.ask {
+        "context" => std.json.encode(e.context(r)),
+        "now" => {
+            e.settle()
+            std.json.encode(e.now())
+        }
+        "trend" => std.json.encode(body.trend(e.samples, std.sys.Clock.wall().ns.to_u64() / 1_000_000_000, r.minutes, r.points)),
+        "fleet" => {
+            e.settle()
+            let machines = e.machines()
+            std.json.encode(Fleet { machines, tailnet: e.net.found })
+        }
+        "place" => {
+            e.settle()
+            std.json.encode(body.place(e.machines(), [n.trim() for n in r.needs if !n.trim().is_empty()], r.heavy))
+        }
+        "recall" => {
+            let kind = body.Kind.parse(r.kind)
+            if !r.kind.is_empty() && kind is .None { fail Refused { why: "kind is memory, skill or rule, not '${r.kind}'." } }
+            e.shelf.refresh(e.home, r.fresh)
+            let began = std.sys.Clock.now()
+            let spot = if r.folder.is_empty() { "" } else { e.home.full(r.folder) }
+            let real = origin(spot)
+            let hits = body.search(e.shelf.docs, body.Ask { query: r.query.clone(), kind, folder: if real.is_empty() { spot } else { real }, most: if r.most == 0 { 8 } else { std.num.min(r.most, 1000) } })
+            std.json.encode(Found { total: e.shelf.docs.len(), hits, micros: (std.sys.Clock.now() - began) / 1000 })
+        }
+        "read" => {
+            e.shelf.refresh(e.home, false)
+            for d in e.shelf.docs {
+                if d.id != r.id { continue }
+                return std.json.encode(Page {
+                    id: d.id.clone(), kind: d.kind.name(), from: d.from.clone(), sort: d.sort.clone(), title: d.title.clone(), about: body.veil(d.about),
+                    text: body.veil(d.text), project: d.project.clone(), path: d.path.clone(), changed: d.changed, own: d.own,
+                })
+            }
+            fail Refused { why: "Nothing is stored as '${r.id}'. Use recall to find an id." }
+        }
+        "remember" => {
+            let folder = if r.folder.is_empty() { "" } else { e.home.full(r.folder) }
+            let kept = remember(e.home, Note { text: r.text.clone(), title: r.title.clone(), about: r.about.clone(), sort: r.sort.clone(), folder })?
+            e.shelf.refresh(e.home, true)
+            std.json.encode(kept)
+        }
+        "forget" => {
+            let kept = forget(e.home, r.id)?
+            e.shelf.refresh(e.home, true)
+            std.json.encode(kept)
+        }
+        "links" => std.json.encode(e.linked()),
+        "stack" => {
+            if e.resident { e.wants_fresh = r.fresh } else { e.tools = probe(e.home, e.path, r.fresh) }
+            std.json.encode(e.tools)
+        }
+        "status" => {
+            e.home.reload()
+            e.shelf.refresh(e.home, false)
+            std.json.encode(e.status())
+        }
+        _ => fail Refused { why: "Body does not know how to '${r.ask}'. Ask for context, now, trend, fleet, place, recall, read, remember, forget, links, stack or status." },
+    }
+}
+
+pub fn Engine.answer(mut e: Engine, text: str) -> str needs { Outside } {
+    try {
+        let r: Request = std.json.decode(text)?
+        e.reply(r)?
+    } catch {
+        std.json.Bad { .. } => std.json.encode(Trouble { error: "Send one JSON object with an ask field." }),
+        Refused { why } => std.json.encode(Trouble { error: why }),
+    }
+}

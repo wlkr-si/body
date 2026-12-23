@@ -1,0 +1,189 @@
+use std::sync::OnceLock;
+
+use rune::tok::TextStyle;
+use rune::{Color, El, Family, LineCap, OpticalSize, Shape, Tx, canvas_with, col, el, row, text};
+
+use crate::state::Body;
+
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub dark: bool,
+    pub page: Color,
+    pub ink: Color,
+    pub soft: Color,
+    pub faint: Color,
+    pub fill: Color,
+    pub live: Color,
+    pub warn: Color,
+    pub alarm: Color,
+}
+
+fn shade(code: &str) -> Color {
+    rune::hex(code).unwrap_or(Color::BLACK)
+}
+
+pub fn look(dark: bool) -> Look {
+    static BOTH: OnceLock<[Look; 2]> = OnceLock::new();
+    BOTH.get_or_init(|| {
+        [
+            Look {
+                dark: false,
+                page: shade("#ffffff"),
+                ink: shade("#010101"),
+                soft: shade("#696969"),
+                faint: shade("#757575"),
+                fill: shade("#f3f3f3"),
+                live: shade("#12c464"),
+                warn: shade("#dc6803"),
+                alarm: shade("#d92d20"),
+            },
+            Look {
+                dark: true,
+                page: shade("#010101"),
+                ink: shade("#f7f7f7"),
+                soft: shade("#a0a0a0"),
+                faint: shade("#8a8a8a"),
+                fill: shade("#141414"),
+                live: shade("#33f282"),
+                warn: shade("#fdb022"),
+                alarm: shade("#f97066"),
+            },
+        ]
+    })[dark as usize]
+}
+
+impl Look {
+    pub fn mood(&self, state: &str) -> Color {
+        match state {
+            "strained" => self.alarm,
+            "busy" => self.warn,
+            _ => self.live,
+        }
+    }
+}
+
+const fn style(size: f32, weight: f32, line_height: f32, tracking: f32, family: Family) -> TextStyle {
+    TextStyle { size, weight, family, line_height, tracking, variations: "", features: "'tnum' 1", optical_size: OpticalSize::Auto, italic: false }
+}
+
+pub const HERO: TextStyle = style(48.0, 600.0, 52.0, -2.0, Family::Sans);
+pub const TITLE: TextStyle = style(24.0, 600.0, 30.0, -0.6, Family::Sans);
+pub const FIGURE: TextStyle = style(24.0, 500.0, 30.0, -0.5, Family::Sans);
+pub const LEAD: TextStyle = style(16.0, 400.0, 24.0, 0.0, Family::Sans);
+pub const STRONG: TextStyle = style(14.0, 500.0, 20.0, 0.0, Family::Sans);
+pub const PLAIN: TextStyle = style(14.0, 400.0, 20.0, 0.0, Family::Sans);
+pub const SMALL: TextStyle = style(13.0, 400.0, 18.0, 0.0, Family::Sans);
+pub const CODE: TextStyle = style(12.5, 400.0, 19.0, 0.0, Family::Mono);
+
+pub fn dot(color: Color) -> El {
+    el().size(8.0, 8.0).radius(4.0).fill(color).self_center()
+}
+
+pub fn button(k: Look, key: &str, label: &str, strong: bool, act: impl Fn(&mut Body, &mut Tx) + 'static) -> El {
+    let (back, ink) = if strong { (k.ink, k.page) } else { (k.fill, k.ink) };
+    row()
+        .key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .focusable(true)
+        .focus_ring(2.0, 2.0, k.live)
+        .h(32.0)
+        .px(12.0)
+        .center()
+        .radius(4.0)
+        .fill(back)
+        .hover(ink.alpha(if strong { 0.12 } else { 0.06 }))
+        .press_scale(0.97)
+        .on_press(act)
+        .child(text(label.to_owned()).font(STRONG).color(ink).a11y_hidden())
+}
+
+pub fn choice(k: Look, key: &str, label: &str, on: bool, act: impl Fn(&mut Body, &mut Tx) + 'static) -> El {
+    row()
+        .key(key.to_owned())
+        .role("tab")
+        .label(label.to_owned())
+        .a11y_selected(on)
+        .focusable(true)
+        .focus_ring(2.0, 2.0, k.live)
+        .h(28.0)
+        .px(2.0)
+        .center()
+        .press_scale(0.97)
+        .radius(4.0)
+        .on_press(act)
+        .child(text(label.to_owned()).font(STRONG).color(if on { k.ink } else { k.faint }).a11y_hidden())
+}
+
+pub fn heading(k: Look, label: &str) -> El {
+    text(label.to_owned()).font(STRONG).color(k.ink).role("heading")
+}
+
+pub fn field(k: Look, inner: El) -> El {
+    row().h(40.0).w_full().px(12.0).center_y().radius(4.0).fill(k.fill).child(inner)
+}
+
+pub fn quiet(k: Look, title: &str, line: &str) -> El {
+    col()
+        .key("quiet")
+        .gap(6.0)
+        .child(text(title.to_owned()).font(TITLE).color(k.ink))
+        .child(text(line.to_owned()).font(PLAIN).color(k.soft).wrap().max_w(420.0))
+}
+
+pub fn trace(points: Vec<Option<f64>>, top: f64, line: Color, wash: Color) -> El {
+    canvas_with(move |[w, h], _| {
+        let mut shape = Shape::new().line([0.0, h - 0.5], [w, h - 0.5], 1.0, LineCap::Butt, wash);
+        let last = points.len().saturating_sub(1).max(1) as f32;
+        let place = |i: usize, v: f64| [i as f32 * w / last, h - 1.5 - (v / top).clamp(0.0, 1.0) as f32 * (h - 3.0)];
+        let mut run: Vec<[f32; 2]> = Vec::new();
+        let mut runs: Vec<Vec<[f32; 2]>> = Vec::new();
+        for (i, point) in points.iter().enumerate() {
+            match point {
+                Some(v) => run.push(place(i, *v)),
+                None if !run.is_empty() => runs.push(std::mem::take(&mut run)),
+                None => {}
+            }
+        }
+        if !run.is_empty() {
+            runs.push(run);
+        }
+        for run in runs {
+            if let [only] = run[..] {
+                shape = shape.line([only[0] - 0.75, only[1]], [only[0] + 0.75, only[1]], 1.5, LineCap::Round, line);
+                continue;
+            }
+            let mut area = run.clone();
+            area.push([run[run.len() - 1][0], h]);
+            area.push([run[0][0], h]);
+            shape = shape.fill(area, wash).stroke(run, 1.5, line);
+        }
+        shape
+    })
+}
+
+pub fn percent(x: f64) -> String {
+    format!("{:.0}%", x * 100.0)
+}
+
+pub fn size(bytes: u64) -> String {
+    let gb = bytes as f64 / 1_073_741_824.0;
+    if gb >= 10.0 {
+        format!("{gb:.0} GB")
+    } else if gb >= 1.0 {
+        format!("{gb:.1} GB")
+    } else {
+        format!("{:.0} MB", bytes as f64 / 1_048_576.0)
+    }
+}
+
+pub fn ago(then: u64) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let gone = now.saturating_sub(then);
+    match gone {
+        0..3600 => format!("{} min ago", (gone / 60).max(1)),
+        3600..86400 => format!("{} h ago", gone / 3600),
+        86400..172_800 => "yesterday".to_owned(),
+        _ => format!("{} days ago", gone / 86400),
+    }
+}

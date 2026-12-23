@@ -1,0 +1,32 @@
+{
+  "machines": [
+    {
+      "name": "studio-mac",
+      "role": "Daily driver"
+    },
+    {
+      "name": "thinkpad",
+      "system": "windows",
+      "cores": 16,
+      "memory_gb": 24,
+      "role": "Windows laptop",
+      "can": [
+        "android",
+        "docker"
+      ],
+      "reach": "ssh thinkpad"
+    },
+    {
+      "name": "attic",
+      "system": "linux",
+      "cores": 16,
+      "memory_gb": 96,
+      "role": "Server in the attic, always on",
+      "can": [
+        "docker",
+        "always-on"
+      ],
+      "reach": "ssh attic"
+    }
+  ]
+}

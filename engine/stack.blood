@@ -1,0 +1,114 @@
+namespace body.engine
+
+@derive(std.Json)
+pub struct Tool {
+    pub name: str
+    pub version: str = ""
+    pub path: str
+    pub group: str = ""
+    pub stamp: u64 = 0
+    pub tried: bool = false
+}
+
+@derive(std.Json)
+pub struct Stack { pub tools: Vec<Tool> = [], pub saved: bool = true }
+
+priv struct Spec { name: str, group: str, args: str = "--version" }
+
+priv fn specs() -> Vec<Spec> {
+    [
+        Spec { name: "claude", group: "agents" }, Spec { name: "codex", group: "agents" }, Spec { name: "opencode", group: "agents" },
+        Spec { name: "gemini", group: "agents" }, Spec { name: "agy", group: "agents" }, Spec { name: "pi", group: "agents" },
+        Spec { name: "node", group: "languages" }, Spec { name: "bun", group: "languages" }, Spec { name: "deno", group: "languages" },
+        Spec { name: "python3", group: "languages" }, Spec { name: "go", group: "languages", args: "version" }, Spec { name: "rustc", group: "languages" },
+        Spec { name: "swift", group: "languages" }, Spec { name: "blood", group: "languages" }, Spec { name: "java", group: "languages", args: "-version" }, Spec { name: "zig", group: "languages", args: "version" },
+        Spec { name: "dotnet", group: "languages" },
+        Spec { name: "xcodebuild", group: "build", args: "-version" }, Spec { name: "clang", group: "build" }, Spec { name: "cargo", group: "build" }, Spec { name: "pnpm", group: "build" }, Spec { name: "uv", group: "build" },
+        Spec { name: "docker", group: "build" }, Spec { name: "adb", group: "build" }, Spec { name: "emulator", group: "build", args: "-version" }, Spec { name: "ffmpeg", group: "build", args: "-version" },
+        Spec { name: "git", group: "services" }, Spec { name: "gh", group: "services" }, Spec { name: "op", group: "services" }, Spec { name: "tailscale", group: "services", args: "version" },
+        Spec { name: "wrangler", group: "services" }, Spec { name: "vercel", group: "services" }, Spec { name: "sst", group: "services", args: "version" }, Spec { name: "ollama", group: "services" },
+        Spec { name: "executor", group: "services" }, Spec { name: "yoke", group: "services", args: "" },
+    ]
+}
+
+pub fn version(text: str) -> str {
+    let i: u64 = text.find("Swift version ") ?? 0
+    while i < text.len() {
+        if !std.text.is_ascii_digit(text.byte(i)) {
+            i += 1
+            continue
+        }
+        let from = i
+        let dots: u64 = 0
+        while i < text.len() && (std.text.is_ascii_alnum(text.byte(i)) || text.byte(i) == '.' || text.byte(i) == '-') {
+            if text.byte(i) == '.' { dots += 1 }
+            i += 1
+        }
+        if dots > 0 { return body.shorten(body.part(text, from, i), 24) }
+    }
+    ""
+}
+
+priv fn Stack.kept(s: Stack, path: str, mark: u64) -> Option<str> {
+    for t in s.tools { if t.path == path && t.stamp == mark && t.tried { return .Some(t.version.clone()) } }
+    .None
+}
+
+pub fn cached(home: Home) -> Stack needs { std.sys.Fs } {
+    std.json.decode<Stack>(text_of("${home.root}/run/stack.json")) ?? Stack {}
+}
+
+pub fn probe(home: Home, given: str, fresh: bool) -> Stack needs { std.sys.Fs, std.sys.Process } {
+    let path = "$given:${home.user}/Library/Android/sdk/platform-tools:${home.user}/Library/Android/sdk/emulator"
+    let old = if fresh { Stack {} } else { cached(home) }
+    let out = Stack {}
+    let asks: Vec<std.sys.Command> = []
+    let slots: Vec<u64> = []
+    for spec in specs() {
+        let at = find(path, spec.name)
+        if at.is_empty() { continue }
+        let mark = stamp(at)
+        let tool = Tool { name: spec.name.clone(), path: at.clone(), group: spec.group.clone(), stamp: mark }
+        if old.kept(at, mark) is .Some(v) {
+            tool.version = v
+            tool.tried = true
+        } else if !spec.args.is_empty() {
+            asks.push(std.sys.Command { program: at, args: [spec.args.clone()], cwd: "/", stdout: .Capture, stderr: .MergeStdout, timeout_ns: 15_000_000_000 })
+            slots.push(out.tools.len())
+        }
+        out.tools.push(tool)
+    }
+    if asks.len() > 0 {
+        let answers: Vec<std.sys.Output> = []
+        let progress = std.sys.BatchProgress { total: 0, completed: 0, failed: 0, last_index: 0, stopped_early: false, order: [] }
+        let _ = std.sys.run_batch_each(asks, 3, mut answers, mut progress, { _, _ => true })
+        for i in 0..answers.len() {
+            out.tools[slots[i]].version = version(answers[i].stdout)
+            out.tools[slots[i]].tried = !answers[i].timed_out && !(answers[i].status is .Unknown)
+        }
+    }
+    if asks.len() > 0 || old.tools.len() != out.tools.len() { out.saved = save(home, "run/stack.json", std.json.encode(out)) }
+    out
+}
+
+pub fn save(home: Home, name: str, text: str) -> bool needs { std.sys.Fs } {
+    let path = "${home.root}/$name"
+    try {
+        settle_in(home.root)?
+        std.sys.Fs.write_atomic(path, text)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn Stack.has(s: Stack, name: str) -> bool {
+    for t in s.tools { if t.name == name { return true } }
+    false
+}
+
+pub fn Stack.offers(s: Stack) -> Vec<str> {
+    let out: Vec<str> = ["macos"]
+    if s.has("xcodebuild") { out.append_move(["xcode", "ios"]) }
+    if s.has("docker") { out.push("docker") }
+    if s.has("emulator") { out.push("android") }
+    out
+}

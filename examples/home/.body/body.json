@@ -1,0 +1,13 @@
+{
+  "name": "studio-mac",
+  "tailnet": false,
+  "general": [
+    "~"
+  ],
+  "pointers": [
+    {
+      "title": "Preferred languages and tools",
+      "path": "~/dev/handbook/stack.md"
+    }
+  ]
+}

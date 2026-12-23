@@ -1,0 +1,116 @@
+namespace body.engine
+
+@derive(std.Json)
+pub struct Source {
+    pub kind: str
+    pub path: str
+    pub from: str = ""
+}
+
+@derive(std.Json)
+pub struct Pointer {
+    pub title: str
+    pub path: str
+}
+
+@derive(std.Json)
+pub struct Config {
+    pub name: str = ""
+    pub sources: Vec<Source> = []
+    pub general: Vec<str> = []
+    pub pointers: Vec<Pointer> = []
+    pub tailnet: bool = true
+}
+
+pub struct Home {
+    pub user: str
+    pub root: str
+    pub config: Config
+    pub trouble: str = ""
+}
+
+pub fn text_of(path: str) -> str needs { std.sys.Fs } {
+    std.text.from_utf8_lossy(std.sys.Fs.read(path) ?? [])
+}
+
+pub fn stamp(path: str) -> u64 needs { std.sys.Fs } {
+    try {
+        let s = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
+        std.num.max(s.modified.ns.to_u64().wrapping_mul(31).wrapping_add(s.len), 1)
+    } catch { std.sys.IoError { .. } => 0 }
+}
+
+pub fn changed(path: str) -> u64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.modified.ns.to_u64() / 1_000_000_000 } catch { std.sys.IoError { .. } => 0 }
+}
+
+pub fn entries(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } { std.sys.Fs.list(dir) ?? [] }
+
+priv const PRIVATE: u32 = 448
+
+pub fn settle_in(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(root)? { std.sys.Fs.create_dir_mode(root, PRIVATE)? }
+    for name in ["run", "memory"] {
+        if !std.sys.Fs.exists("$root/$name")? { std.sys.Fs.create_dir_mode("$root/$name", PRIVATE)? }
+    }
+}
+
+pub fn Home.open() -> Home needs { std.sys.Fs, std.sys.Env } {
+    let user = std.sys.Env.var("HOME") ?? "/"
+    let root = std.sys.Env.var_non_empty("BODY_HOME") ?? "$user/.body"
+    let home = Home { user, root, config: Config {} }
+    home.reload()
+    home
+}
+
+pub fn Home.reload(mut h: Home) needs { std.sys.Fs } {
+    let text = text_of("${h.root}/body.json")
+    if text.trim().is_empty() { return }
+    try {
+        h.config = std.json.decode(text)?
+        h.trouble = ""
+    } catch { bad => { h.trouble = "body.json could not be read: ${bad.format()}" } }
+}
+
+pub fn Home.full(h: Home, path: str) -> str {
+    if path == "~" { return h.user.clone() }
+    if path.starts_with("~/") { return "${h.user}${body.part(path, 1, path.len())}" }
+    path.clone()
+}
+
+pub fn Home.short(h: Home, path: str) -> str {
+    if body.within(h.user, path) { return "~${body.part(path, h.user.len(), path.len())}" }
+    path.clone()
+}
+
+pub fn leaf(path: str) -> str {
+    let at = path.rfind("/") ?? 0
+    if path.is_empty() { return "" }
+    body.part(path, if path.byte(at) == '/' { at + 1 } else { at }, path.len())
+}
+
+pub fn above(path: str) -> str {
+    let at = path.rfind("/") ?? 0
+    if at == 0 { "/" } else { body.part(path, 0, at) }
+}
+
+pub fn origin(path: str) -> str needs { std.sys.Fs } {
+    let at = path.clone()
+    for _step in 0..24u64 {
+        if at.len() <= 1 { return "" }
+        let git = "$at/.git"
+        let kind = try { Option.Some(std.sys.Fs.lstat(git)?.kind) } catch { std.sys.IoError { .. } => Option<std.sys.FileKind>.None }
+        if kind is .Some(k) {
+            if k is .Dir { return at }
+            let link = text_of(git).trim()
+            if link.starts_with("gitdir:") {
+                let target = body.part(link, 7, link.len()).trim()
+                let mark = target.find("/.git/") ?? 0
+                if mark > 0 { return body.part(target, 0, mark) }
+            }
+            return at
+        }
+        at = above(at)
+    }
+    ""
+}

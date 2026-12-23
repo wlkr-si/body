@@ -1,0 +1,94 @@
+namespace body.cli
+
+priv const LABEL: str = "si.wlkr.body"
+
+priv fn plist(program: str, home_dir: str, path: str) -> str {
+    let clean = path.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    """
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>$program</string><string>serve</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$clean</string><key>BODY_HOME</key><string>$home_dir</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardErrorPath</key><string>$home_dir/run/body.log</string>
+</dict>
+</plist>
+"""
+}
+
+priv fn launch(program: str, move args: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Process.run_status(std.sys.Command { program: program.clone(), args, cwd: "/", stdout: .Capture, stderr: .MergeStdout, timeout_ns: 30_000_000_000 })?
+}
+
+priv fn spot() -> str needs { std.sys.Env } { "${std.sys.Env.var("HOME") ?? ""}/Library/LaunchAgents/$LABEL.plist" }
+
+priv fn domain() -> str needs { std.sys.Process } fails { std.sys.IoError } { "gui/${launch("/usr/bin/id", ["-u"])?.stdout.trim()}" }
+
+priv fn waiting(up: bool) -> bool needs { std.sys.Unix, std.sys.Net, std.sys.Env, std.sys.Clock } {
+    for _try in 0..600u64 {
+        if (try call("{\"ask\":\"status\"}")).is_ok() == up { return true }
+        std.time.sleep(std.time.millis(50))
+    }
+    false
+}
+
+pub fn up() -> u8 needs { World } fails { std.sys.IoError } {
+    let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?
+    let root = home()
+    body.engine.settle_in(root)?
+    std.sys.Fs.make_dir_all("${std.sys.Env.var("HOME") ?? ""}/Library/LaunchAgents")?
+    let text = plist(program, root, std.sys.Env.var("PATH") ?? "/usr/bin:/bin")
+    let _ = launch("/bin/launchctl", ["bootout", "${domain()?}/$LABEL"])?
+    let _ = waiting(false)
+    std.sys.Fs.write_atomic(spot(), text)?
+    for _try in 0..20u64 {
+        let done = launch("/bin/launchctl", ["bootstrap", domain()?, spot()])?
+        if done.status is .Code { code } && code == 0 { break }
+        std.time.sleep(std.time.millis(250))
+    }
+    if waiting(true) {
+        std.sys.Stdio.write_out("Body is resident and starts when you log in.\n")?
+        return 0
+    }
+    std.sys.Stdio.eprintln("body: the resident did not start; see $root/run/body.log")
+    1
+}
+
+pub fn down() -> u8 needs { World } fails { std.sys.IoError } {
+    let _ = launch("/bin/launchctl", ["bootout", "${domain()?}/$LABEL"])?
+    if std.sys.Fs.exists(spot())? { std.sys.Fs.remove(spot())? }
+    let _ = waiting(false)
+    std.sys.Stdio.write_out("Body is no longer resident. Your memories stay in ${home()}.\n")?
+    0
+}
+
+pub fn connect(agent: str, dry: bool) -> u8 needs { World } fails { std.sys.IoError } {
+    let me = std.sys.Process.self_path()?
+    let args: Vec<str> = match agent {
+        "claude" => ["mcp", "add", "--scope", "user", "body", "--", me.clone(), "mcp"],
+        "codex" => ["mcp", "add", "body", "--", me.clone(), "mcp"],
+        "gemini" => ["mcp", "add", "--scope", "user", "body", me.clone(), "mcp"],
+        _ => {
+            std.sys.Stdio.write_out("Add this MCP server to $agent:\n{\"mcpServers\":{\"body\":{\"command\":${std.json.encode(me)},\"args\":[\"mcp\"]}}}\n")?
+            return 0
+        }
+    }
+    if dry {
+        std.sys.Stdio.write_out("$agent ${std.text.join(args, " ")}\n")?
+        return 0
+    }
+    let program = body.engine.find(std.sys.Env.var("PATH") ?? "", agent)
+    if program.is_empty() {
+        std.sys.Stdio.eprintln("body: $agent is not on your PATH")
+        return 3
+    }
+    let done = launch(program, move args)?
+    std.sys.Stdio.write_out(done.stdout)?
+    if done.status is .Code { code } { code } else { 1 }
+}

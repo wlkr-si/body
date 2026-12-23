@@ -1,0 +1,9 @@
+Package {
+    name: "body.cli"
+    entry: "body.cli.main"
+    deps: [
+        Dep { name: "body", caps: [] }
+        Dep { name: "body.probe", allow_ffi: true }
+        Dep { name: "body.engine", allow_ffi: true }
+    ]
+}

@@ -1,0 +1,106 @@
+namespace body.engine
+
+@derive(std.Json)
+pub struct Declared { pub machines: Vec<body.Machine> = [] }
+
+pub struct Net {
+    pub peers: Vec<body.Machine> = []
+    pub found: bool = false
+    priv at: u64 = 0
+}
+
+pub fn Net.new() -> Net { Net {} }
+
+priv const KEEP: u64 = 20_000_000_000
+
+priv fn since(text: str, now: u64) -> str {
+    let then = try { std.time.parse_rfc3339(text)?.ns.to_u64() / 1_000_000_000 } catch { std.Malformed { .. } => 0 }
+    if then == 0 || then > now { return "" }
+    let days = (now - then) / 86400
+    if days > 1 { return "$days days ago" }
+    let hours = (now - then) / 3600
+    if hours > 1 { return "$hours hours ago" }
+    "${std.num.max((now - then) / 60, 1)} minutes ago"
+}
+
+priv fn peer(v: std.json.Value, here: bool, now: u64) -> body.Machine {
+    let dns = word(v, "DNSName")
+    let cut = dns.find(".") ?? dns.len()
+    let name = if cut == 0 { word(v, "HostName") } else { body.part(dns, 0, cut) }
+    let online = here || (if v.get_view("Online") is .Some(o) { o.as_bool() ?? false } else { false })
+    body.Machine {
+        name: name.clone(), tailnet: name, system: std.text.ascii_lower_str(word(v, "OS")), here, online: .Some(online),
+        seen: if online { "" } else { since(word(v, "LastSeen"), now) }, declared: false,
+    }
+}
+
+pub fn Net.refresh(mut n: Net, path: str, wanted: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if !wanted {
+        n = Net {}
+        return
+    }
+    let now = std.sys.Clock.now()
+    if n.at > 0 && now.saturating_sub(n.at) < KEEP { return }
+    n.at = now
+    let program = find("$path:/usr/local/bin:/opt/homebrew/bin:/Applications/Tailscale.app/Contents/MacOS", "tailscale")
+    if program.is_empty() { return }
+    let text = try {
+        std.sys.Process.run(std.sys.Command { program, args: ["status", "--json"], cwd: "/", stdout: .Capture, stderr: .Null, timeout_ns: 3_000_000_000 })?.stdout
+    } catch {
+        std.sys.IoError { .. } => return,
+        std.sys.Nonzero { .. } => return,
+    }
+    let v = std.json.Value.parse(text) ?? std.json.Value.Null
+    let wall = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
+    let peers: Vec<body.Machine> = []
+    if v.get_view("Self") is .Some(me) { peers.push(peer(me, true, wall)) }
+    if v.get_view("Peer") is .Some(all) && all is .Object { keys, values } {
+        for i in 0..keys.len() { peers.push(peer(values.get(i), false, wall)) }
+    }
+    n.found = peers.len() > 0
+    n.peers = peers
+}
+
+pub fn fleet(home: Home, net: Net, host: str, fixed: body.probe.Fixed, offers: Vec<str>, state: str) -> Vec<body.Machine> needs { std.sys.Fs } {
+    let declared = std.json.decode<Declared>(text_of("${home.root}/fleet.json")) ?? Declared {}
+    let out: Vec<body.Machine> = []
+    let taken: Vec<str> = []
+    let self_name = if home.config.name.is_empty() { host.clone() } else { home.config.name.clone() }
+    for p in net.peers { if p.here { self_name = p.name.clone() } }
+    for m in declared.machines {
+        let one = m.clone()
+        let key = if one.tailnet.is_empty() { one.name.clone() } else { one.tailnet.clone() }
+        one.here = std.text.eq_ignore_ascii_case(key, self_name) || std.text.eq_ignore_ascii_case(key, host)
+        one.online = if one.here { .Some(true) } else { .None }
+        one.seen = ""
+        for p in net.peers {
+            if !std.text.eq_ignore_ascii_case(p.name, key) { continue }
+            taken.push(p.name.clone())
+            one.online = p.online
+            one.seen = p.seen.clone()
+            if one.system.is_empty() { one.system = p.system.clone() }
+        }
+        out.push(one)
+    }
+    if !out.any({ m => m.here }) { out.insert(0, body.Machine { name: self_name.clone(), here: true, online: .Some(true) }) ?? () }
+    for m in mut out {
+        if !m.here { continue }
+        m.system = "macos"
+        m.cores = fixed.cores
+        m.memory_gb = (fixed.memory / 1_073_741_824).to_u32()
+        m.state = state.clone()
+        for o in offers { if !m.can.contains(o) { m.can.push(o.clone()) } }
+    }
+    for p in net.peers {
+        if p.here || taken.contains(p.name) { continue }
+        out.push(p.clone())
+    }
+    out.sort_by({ a, b => if standing(a) < standing(b) { .Less } else if standing(a) > standing(b) { .Greater } else { .Equal } })
+    out
+}
+
+priv fn standing(m: body.Machine) -> u64 {
+    if m.here { return 0 }
+    let up = if m.online is .Some(on) { on } else { false }
+    (if m.pocket() { 8 } else { 0 }) + (if up { 0 } else { 4 }) + (if m.declared { 1 } else { 2 })
+}

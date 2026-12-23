@@ -1,0 +1,66 @@
+namespace body.engine
+
+pub struct Refused { pub why: str }
+
+@derive(std.Json)
+pub struct Kept {
+    pub id: str
+    pub path: str
+    pub replaced: bool = false
+}
+
+pub struct Note {
+    pub text: str
+    pub title: str = ""
+    pub about: str = ""
+    pub sort: str = ""
+    pub folder: str = ""
+}
+
+priv fn flat(s: str) -> str { s.replace("\n", " ").replace("\r", " ").trim() }
+
+priv fn retire(home: Home, path: str, name: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let dir = "${home.root}/trash"
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.rename(path, "$dir/$name-${std.sys.Clock.wall().ns.to_u64() / 1_000_000}.md")?
+}
+
+pub fn remember(home: Home, note: Note) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let text = note.text.trim()
+    if text.is_empty() { fail Refused { why: "There is nothing to remember. Pass text." } }
+    if text.len() > 65536 { fail Refused { why: "A memory holds up to 64 KB. Keep one fact in each." } }
+    if body.veil(text) != text || body.veil(note.title) != note.title || body.veil(note.about) != note.about {
+        fail Refused { why: "This looks like it contains a password or key. Body does not store secrets. Keep it in a password manager and remember where it is." }
+    }
+    let title = if note.title.trim().is_empty() { body.shorten(flat(body.first_line(text)), 72) } else { body.shorten(flat(note.title), 120) }
+    if title.is_empty() { fail Refused { why: "Give this memory a title." } }
+    let about = if note.about.trim().is_empty() { body.shorten(flat(body.first_line(text)), 200) } else { body.shorten(flat(note.about), 300) }
+    let sort = if note.sort.is_empty() { "fact" } else { flat(note.sort) }
+    let name = body.slug(title)
+    let path = "${home.root}/memory/$name.md"
+    let out = "---\nname: ${std.json.encode(title)}\ndescription: ${std.json.encode(about)}\ntype: $sort\n"
+    if !note.folder.is_empty() { out.push("project: ${std.json.encode(note.folder)}\n") }
+    out.push("---\n\n$text\n")
+    try {
+        settle_in(home.root)?
+        let replaced = std.sys.Fs.exists(path)?
+        if replaced {
+            if text_of(path) == out { return Kept { id: "body/$name", path, replaced: false } }
+            retire(home, path, name)?
+        }
+        std.sys.Fs.write_atomic(path, out)?
+        Kept { id: "body/$name", path, replaced }
+    } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where." } }
+}
+
+pub fn forget(home: Home, id: str) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    if !id.starts_with("body/") { fail Refused { why: "Body only forgets what it was told to remember. '$id' belongs to another app; edit its file instead." } }
+    let name = body.part(id, 5, id.len())
+    if name != body.slug(name) { fail Refused { why: "'$id' is not a memory id." } }
+    let path = "${home.root}/memory/$name.md"
+    if stamp(path) == 0 { fail Refused { why: "There is no memory called '$id'." } }
+    try {
+        retire(home, path, name)?
+        Kept { id: id.clone(), path }
+    } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not move $where." } }
+}

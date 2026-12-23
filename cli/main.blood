@@ -1,0 +1,191 @@
+namespace body.cli
+
+@derive(cli.Command)
+@cli.Command(name: "body", version: "0.1.0", about: "One understanding of you and your machines, for every agent")
+pub enum Command {
+    @cli.Command(help: "Everything an agent should know before it starts")
+    Context {
+        @cli.Command(short: "C", help: "Project folder; defaults to the current one", default: "")
+        folder: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "How busy this machine is and what is using it")
+    Now {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Processor, load and memory over time")
+    Trend {
+        @cli.Command(help: "How far back", default: "60")
+        minutes: u64,
+        @cli.Command(help: "How many points", default: "60")
+        points: u64,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Your machines and what they can do")
+    Fleet {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Which machine should run a job, such as: body place android windows")
+    Place {
+        @cli.Command(positional: true, help: "What the job needs")
+        needs: Vec<str> = [],
+        @cli.Command(help: "The job is small")
+        light: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Search memories, skills and rules from every agent")
+    Recall {
+        @cli.Command(positional: true, help: "A few words")
+        query: Vec<str> = [],
+        @cli.Command(short: "k", help: "memory, skill or rule", default: "")
+        kind: str,
+        @cli.Command(short: "C", help: "Favour this project folder", default: "")
+        folder: str,
+        @cli.Command(short: "n", help: "Most results", default: "8")
+        most: u64,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Read one entry in full")
+    Read {
+        @cli.Command(positional: true, help: "An id from recall")
+        id: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Keep a fact every agent can find. Use - to read it from standard input")
+    Remember {
+        @cli.Command(positional: true, help: "The fact")
+        text: str,
+        @cli.Command(short: "t", help: "Title; the same title replaces the earlier version", default: "")
+        title: str,
+        @cli.Command(help: "One line about it", default: "")
+        about: str,
+        @cli.Command(help: "fact, preference, decision, project or reference", default: "fact")
+        sort: str,
+        @cli.Command(short: "C", help: "The project it belongs to", default: "")
+        folder: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Move one of Body's own memories to its trash")
+    Forget {
+        @cli.Command(positional: true, help: "An id that starts with body/")
+        id: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Which MCP servers each agent has, plus Executor and Yoke")
+    Links {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Installed tools and versions")
+    Stack {
+        @cli.Command(help: "Check every version again")
+        fresh: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "What Body has loaded and whether it is resident")
+    Status {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Send one raw JSON request")
+    Ask {
+        @cli.Command(positional: true, help: "Such as {\"ask\":\"now\"}")
+        request: str,
+    },
+    @cli.Command(help: "Give an agent Body's MCP server: claude, codex or gemini")
+    Connect {
+        @cli.Command(positional: true, help: "The agent")
+        agent: str,
+        @cli.Command(help: "Print the command without running it")
+        dry_run: bool = false,
+    },
+    @cli.Command(help: "Speak MCP on standard input and output")
+    Mcp,
+    @cli.Command(help: "Stay resident in the foreground")
+    Serve,
+    @cli.Command(help: "Start the resident now and at every login")
+    Up,
+    @cli.Command(help: "Stop the resident and remove it from login")
+    Down,
+}
+
+priv fn show(r: body.engine.Request, json: bool) -> u8 needs { World } fails { std.sys.IoError } {
+    let reply = ask(std.json.encode(r))
+    let wrong = body.engine.failure(reply)
+    if !wrong.is_empty() {
+        if json { std.sys.Stdio.write_out("$reply\n")? }
+        std.sys.Stdio.eprintln("body: $wrong")
+        return 2
+    }
+    let text = if json { reply } else { body.engine.tell(r.ask, reply).trim_end() }
+    std.sys.Stdio.write_out("$text\n")?
+    0
+}
+
+priv fn here(folder: str) -> str needs { std.sys.Env } {
+    if folder.starts_with("/") || folder.starts_with("~") { return folder.clone() }
+    let now = std.sys.Env.var("PWD") ?? ""
+    if folder.is_empty() || folder == "." { now } else { std.path.normalize("$now/$folder") }
+}
+
+priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std.Malformed } {
+    match command {
+        .Context { folder, json } => show(body.engine.Request { ask: "context", folder: here(folder) }, json)?,
+        .Now { json } => show(body.engine.Request { ask: "now" }, json)?,
+        .Trend { minutes, points, json } => show(body.engine.Request { ask: "trend", minutes, points }, json)?,
+        .Fleet { json } => show(body.engine.Request { ask: "fleet" }, json)?,
+        .Place { needs, light, json } => show(body.engine.Request { ask: "place", needs: needs.clone(), heavy: !light }, json)?,
+        .Recall { query, kind, folder, most, json } => show(body.engine.Request { ask: "recall", query: std.text.join(query, " "), kind: kind.clone(), folder: if folder.is_empty() { "" } else { here(folder) }, most }, json)?,
+        .Read { id, json } => show(body.engine.Request { ask: "read", id: id.clone() }, json)?,
+        .Remember { text, title, about, sort, folder, json } => {
+            let words = text.clone()
+            if text == "-" { words = std.sys.Stdio.read_all_bytes(1_048_576)?.to_str()? }
+            show(body.engine.Request { ask: "remember", text: words, title: title.clone(), about: about.clone(), sort: sort.clone(), folder: if folder.is_empty() { "" } else { here(folder) } }, json)?
+        }
+        .Forget { id, json } => show(body.engine.Request { ask: "forget", id: id.clone() }, json)?,
+        .Links { json } => show(body.engine.Request { ask: "links" }, json)?,
+        .Stack { fresh, json } => show(body.engine.Request { ask: "stack", fresh }, json)?,
+        .Status { json } => show(body.engine.Request { ask: "status" }, json)?,
+        .Ask { request } => {
+            std.sys.Stdio.write_out("${ask(request)}\n")?
+            0
+        }
+        .Connect { agent, dry_run } => connect(agent, dry_run)?,
+        .Mcp => {
+            mcp()?
+            0
+        }
+        .Serve => serve()?,
+        .Up => up()?,
+        .Down => down()?,
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, body.probe.Kernel, std.tasks.PoolTasks } {
+        std.sys.Process.ignore_sigpipe()
+        try {
+            run(cli.parse<Command>(std.os.args())?)?
+        } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("body: ${std.text.show(kind)} $path")
+                1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("body: the text is not UTF-8")
+                2
+            }
+            usage => cli.report(usage),
+        }
+    }
+}

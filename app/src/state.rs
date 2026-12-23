@@ -1,0 +1,334 @@
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use rune::{AppHandle, Image, TextEdit, Tx};
+use serde_json::json;
+
+use crate::line::{self, Context, Failed, Fleet, Found, Kept, Links, Now, Page, Placement, Stack, Trend};
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Now,
+    Memory,
+    Fleet,
+    Tools,
+    Context,
+}
+
+pub const TABS: [(Tab, &str); 5] =
+    [(Tab::Now, "Now"), (Tab::Memory, "Memory"), (Tab::Fleet, "Fleet"), (Tab::Tools, "Tools"), (Tab::Context, "Context")];
+
+pub const SPANS: [(&str, u64); 3] = [("1 hour", 60), ("6 hours", 360), ("24 hours", 1440)];
+
+pub const KINDS: [(&str, &str); 4] = [("Everything", ""), ("Memories", "memory"), ("Skills", "skill"), ("Rules", "rule")];
+
+pub struct Signal {
+    pub shown: AtomicBool,
+    pub minutes: AtomicU64,
+    nudge: (Mutex<bool>, Condvar),
+}
+
+impl Signal {
+    pub fn new() -> Arc<Signal> {
+        Arc::new(Signal { shown: AtomicBool::new(true), minutes: AtomicU64::new(60), nudge: (Mutex::new(false), Condvar::new()) })
+    }
+
+    pub fn wake(&self) {
+        *self.nudge.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.nudge.1.notify_all();
+    }
+
+    pub fn rest(&self) {
+        let wait = if self.shown.load(Ordering::Relaxed) { Duration::from_millis(2500) } else { Duration::from_secs(20) };
+        let gate = self.nudge.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut gate, _) = self.nudge.1.wait_timeout_while(gate, wait, |woken| !*woken).unwrap_or_else(|e| e.into_inner());
+        *gate = false;
+    }
+}
+
+#[derive(Default)]
+pub struct Art {
+    pub day: Option<Image>,
+    pub night: Option<Image>,
+}
+
+#[derive(Default)]
+pub struct Draft {
+    pub title: TextEdit,
+    pub text: TextEdit,
+    pub trouble: String,
+}
+
+pub struct Body {
+    pub handle: Option<AppHandle<Body>>,
+    pub signal: Arc<Signal>,
+    pub tab: Tab,
+    pub away: bool,
+    pub starting: bool,
+    pub trouble: String,
+    pub now: Option<Now>,
+    pub trend: Trend,
+    pub span: usize,
+    pub query: TextEdit,
+    pub kind: usize,
+    pub found: Found,
+    pub picked: Option<String>,
+    pub page: Option<Page>,
+    pub draft: Option<Draft>,
+    pub copied: bool,
+    pub needs: TextEdit,
+    pub fleet: Fleet,
+    pub placed: Option<Placement>,
+    pub links: Links,
+    pub stack: Stack,
+    pub folder: String,
+    pub context: Option<Context>,
+    pub art: Art,
+    searches: u64,
+    places: u64,
+}
+
+impl Body {
+    pub fn new(signal: Arc<Signal>) -> Body {
+        Body {
+            handle: None,
+            signal,
+            tab: Tab::Now,
+            away: false,
+            starting: false,
+            trouble: String::new(),
+            now: None,
+            trend: Trend::default(),
+            span: 0,
+            query: TextEdit::new(""),
+            kind: 0,
+            found: Found::default(),
+            picked: None,
+            page: None,
+            draft: None,
+            copied: false,
+            needs: TextEdit::new(""),
+            fleet: Fleet::default(),
+            placed: None,
+            links: Links::default(),
+            stack: Stack::default(),
+            folder: String::new(),
+            context: None,
+            art: Art::default(),
+            searches: 0,
+            places: 0,
+        }
+    }
+
+    fn later<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> Result<T, Failed> + Send + 'static,
+        land: impl FnOnce(&mut Body, Result<T, Failed>, &mut Tx) + Send + 'static,
+    ) {
+        let Some(handle) = self.handle.clone() else { return };
+        rune::task::spawn("body request", move || {
+            let result = work();
+            handle.update(move |s, tx| {
+                if matches!(result, Err(Failed::Away)) {
+                    s.away = true;
+                }
+                land(s, result, tx);
+            });
+        })
+        .ok();
+    }
+
+    pub fn go(&mut self, tab: Tab, tx: &mut Tx) {
+        self.tab = tab;
+        self.copied = false;
+        match tab {
+            Tab::Now => self.signal.wake(),
+            Tab::Memory => {
+                self.search();
+                tx.focus("search", false);
+            }
+            Tab::Fleet => {
+                self.later(
+                    || line::simple::<Fleet>("fleet"),
+                    |s, r, _| {
+                        if let Ok(v) = r {
+                            s.fleet = v
+                        }
+                    },
+                );
+                self.place();
+            }
+            Tab::Tools => {
+                self.later(
+                    || line::simple::<Links>("links"),
+                    |s, r, _| {
+                        if let Ok(v) = r {
+                            s.links = v
+                        }
+                    },
+                );
+                self.later(
+                    || line::simple::<Stack>("stack"),
+                    |s, r, _| {
+                        if let Ok(v) = r {
+                            s.stack = v
+                        }
+                    },
+                );
+            }
+            Tab::Context => self.brief(),
+        }
+    }
+
+    pub fn search(&mut self) {
+        self.searches += 1;
+        let turn = self.searches;
+        let request = json!({ "ask": "recall", "query": self.query.text, "kind": KINDS[self.kind].1, "most": 1000 });
+        self.later(
+            move || line::ask::<Found>(request),
+            move |s, r, _| {
+                if s.searches != turn {
+                    return;
+                }
+                if let Ok(found) = r {
+                    let kept = s.picked.as_ref().is_some_and(|id| found.hits.iter().any(|h| &h.id == id));
+                    s.found = found;
+                    if !kept && s.draft.is_none() {
+                        s.pick(s.found.hits.first().map(|h| h.id.clone()));
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn pick(&mut self, id: Option<String>) {
+        self.draft = None;
+        self.picked = id.clone();
+        let Some(id) = id else {
+            self.page = None;
+            return;
+        };
+        let wanted = id.clone();
+        self.later(
+            move || line::ask::<Page>(json!({ "ask": "read", "id": id })),
+            move |s, r, _| {
+                if s.picked.as_deref() == Some(wanted.as_str()) {
+                    s.page = r.ok();
+                }
+            },
+        );
+    }
+
+    pub fn step(&mut self, by: isize, tx: &mut Tx) {
+        if self.found.hits.is_empty() {
+            return;
+        }
+        let at = self.picked.as_ref().and_then(|id| self.found.hits.iter().position(|h| &h.id == id));
+        let next = at.map_or(0, |i| (i as isize + by).clamp(0, self.found.hits.len() as isize - 1) as usize);
+        let id = self.found.hits[next].id.clone();
+        tx.instant();
+        tx.scroll_into_view(id.clone());
+        self.pick(Some(id));
+    }
+
+    pub fn compose(&mut self, tx: &mut Tx) {
+        self.tab = Tab::Memory;
+        self.draft = Some(Draft::default());
+        tx.focus("draft-title", false);
+    }
+
+    pub fn keep(&mut self) {
+        let Some(draft) = &self.draft else { return };
+        let request = json!({ "ask": "remember", "title": draft.title.text, "text": draft.text.text });
+        self.later(
+            move || line::ask::<Kept>(request),
+            |s, r, _| match r {
+                Ok(kept) => {
+                    s.draft = None;
+                    s.query.clear();
+                    s.pick(Some(kept.id));
+                    s.search();
+                }
+                Err(Failed::Said(why)) => {
+                    if let Some(draft) = &mut s.draft {
+                        draft.trouble = why;
+                    }
+                }
+                Err(Failed::Away) => {}
+            },
+        );
+    }
+
+    pub fn forget(&mut self) {
+        let Some(page) = self.page.take() else { return };
+        self.picked = None;
+        self.later(move || line::ask::<Kept>(json!({ "ask": "forget", "id": page.id })), |s, _, _| s.search());
+    }
+
+    pub fn place(&mut self) {
+        self.places += 1;
+        let turn = self.places;
+        let needs: Vec<String> = self.needs.text.split([',', ' ']).map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty() && n != "and").collect();
+        self.later(
+            move || line::ask::<Placement>(json!({ "ask": "place", "needs": needs, "heavy": true })),
+            move |s, r, _| {
+                if s.places == turn
+                    && let Ok(v) = r
+                {
+                    s.placed = Some(v)
+                }
+            },
+        );
+    }
+
+    pub fn brief(&mut self) {
+        let folder = self.folder.clone();
+        self.later(
+            move || line::ask::<Context>(json!({ "ask": "context", "folder": folder })),
+            |s, r, _| {
+                if let Ok(v) = r {
+                    s.context = Some(v)
+                }
+            },
+        );
+    }
+
+    pub fn start(&mut self) {
+        self.starting = true;
+        self.trouble.clear();
+        let Some(handle) = self.handle.clone() else { return };
+        rune::task::spawn("start body", move || {
+            let done = line::start();
+            handle.update(move |s, tx| {
+                s.starting = false;
+                match done {
+                    Ok(()) => {
+                        s.away = false;
+                        s.go(s.tab, tx);
+                    }
+                    Err(why) => s.trouble = why,
+                }
+                s.signal.wake();
+            });
+        })
+        .ok();
+    }
+
+    pub fn fill(&mut self) {
+        self.now = line::simple("now").ok();
+        self.away = self.now.is_none();
+        self.trend = line::ask(json!({ "ask": "trend", "minutes": 60, "points": 120 })).unwrap_or_default();
+        self.found = line::ask(json!({ "ask": "recall", "query": self.query.text, "most": 1000 })).unwrap_or_default();
+        if let Some(first) = self.found.hits.first() {
+            self.picked = Some(first.id.clone());
+            self.page = line::ask(json!({ "ask": "read", "id": first.id })).ok();
+        }
+        self.fleet = line::simple("fleet").unwrap_or_default();
+        self.placed = line::ask(json!({ "ask": "place", "needs": ["windows"], "heavy": true })).ok();
+        self.links = line::simple("links").unwrap_or_default();
+        self.stack = line::simple("stack").unwrap_or_default();
+        self.context = line::ask(json!({ "ask": "context", "folder": self.folder })).ok();
+    }
+}

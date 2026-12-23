@@ -1,0 +1,117 @@
+# Body
+
+One understanding of you and your machines, for every agent.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/now-dark.png">
+  <img src="docs/now-light.png" alt="Body showing how busy this Mac is, with an hour of processor, load and memory, and which projects and agents are using it">
+</picture>
+
+Claude Code remembers one thing, Codex another, and none of them know your Mac is already on its knees. Body is a small native resident that reads what is already on your machine and answers for all of them:
+
+- **Who you are** and how you like to work.
+- **What has been remembered**, by any agent, in any project. One search across all of it.
+- **What this machine can take right now**, and which project and agent is using it.
+- **Your other machines**, what they can do, and which one should run a job.
+- **What is connected**: MCP servers by agent, installed tools, [Executor](https://executor.sh) and its apps, and Yoke.
+
+Body is not an agent and has no model in it. You keep working in T3 Code, Claude Code, Codex or whatever you like.
+
+```console
+$ body now
+studio-mac: Apple M1 Max, 10 cores, 64 GB, macOS 27.3
+Overloaded: load is 40 on 10 cores. Do not start builds, emulators, browsers or large test runs here. Use another machine, or wait.
+- Google Chrome, started by Claude Code: 2.7 cores, 281 MB
+- rustc in lighthouse, started by Claude Code: 1.1 cores, 726 MB
+
+$ body place windows
+Use thinkpad: not known to be online; has windows; 16 cores; 24 GB.
+```
+
+## Install
+
+Body needs an Apple silicon Mac with macOS 15 or later. It is made and tested on macOS 27. There is no download yet, so you build it. You need [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), Clang 16 or later and [rustup](https://rustup.rs). The first build takes about ten minutes.
+
+```sh
+git clone https://github.com/wlkr-si/body && cd body
+tools/install
+```
+
+That puts Body in `~/Applications`, links the `body` command into `~/.local/bin` and starts the resident, now and at every login. `body down` undoes the last part. The app also lives in the menu bar.
+
+Then give it to your agents:
+
+```sh
+body connect claude
+body connect codex
+```
+
+For anything else that speaks MCP, including T3 Code, the server is `body mcp`.
+
+## What agents get
+
+| MCP tool | Command | What it answers |
+| --- | --- | --- |
+| `context` | `body context` | Everything worth knowing before starting, kept short, with what is remembered about the project |
+| `recall` | `body recall deploy worker`, `body read ID` | Memories, skills and rules from every agent |
+| `remember` | `body remember "…" --title "…"` | Keeps a fact for all of them |
+| `forget` | `body forget ID` | Moves one of Body's own memories to its trash folder |
+| `machine` | `body now` | How busy this machine is, and with what |
+| `where_to_run` | `body place android windows` | Which machine fits a job, and why the others don't |
+
+`body trend`, `body fleet`, `body links`, `body stack` and `body status` cover the rest of what the app shows. Every command takes `--json`. The app has no private door: it sends the same requests.
+
+## What it reads
+
+Body never copies your files. It reads them where they are and notices when they change.
+
+| Source | Where |
+| --- | --- |
+| Claude Code memories | `~/.claude/projects/*/memory` |
+| Codex memories | `~/.codex/memories` |
+| Skills | `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, `~/.config/opencode/skills`, `~/.gemini/skills` |
+| Rules | Each agent's own instructions file |
+| MCP server names | Claude Code, Codex, OpenCode, Cursor, Gemini, Antigravity and T3 Code settings |
+| Other machines | `tailscale status`, if you use Tailscale |
+
+Its own folder is `~/.body`, plain files you can edit:
+
+| File | What it is |
+| --- | --- |
+| `me.md` | Who you are and how to work with you. Agents get it word for word. |
+| `fleet.json` | What each machine is for, what it can do and how to reach it |
+| `body.json` | More folders to read, projects whose preferences apply everywhere, and files to point agents at |
+| `memory/` | What was remembered through Body, one Markdown file for each fact |
+
+[examples/home](examples/home) has one of each.
+
+## Private by default
+
+- Nothing leaves the machine. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open.
+- From agent settings Body reads server names and whether they are on. Commands, addresses, headers and keys are never passed on.
+- Body refuses to remember anything that looks like a key, and hides anything that looks like one in what it reads. That is a safety net, not a vault: it knows common key shapes and will miss others.
+- Any agent you connect can read every memory Body can. Connect the ones you trust with that.
+
+## Fast
+
+Measured on an M1 Max with 383 memories and 136 skills. [How these were measured](docs/performance.md).
+
+| | |
+| --- | --- |
+| Full briefing for an agent | 0.16 ms |
+| Search across everything | 2.3 ms |
+| `body now`, start to finish | 6.7 ms |
+| Resident memory | 12 MB |
+| Resident processor use at rest | 0.15% of one core |
+
+## Limits
+
+- Body runs on one machine. It knows whether your other machines are online and what you said they can do. It does not know how busy they are, and it does not run anything on them.
+- Processor use by processes that belong to macOS or another user shows as one line.
+- [Blood](https://blood-lang.org) and [Rune](https://github.com/anomalyco/rune) are both pre-release. Body uses neither Blood's cryptography nor its TLS.
+
+## Inside
+
+The engine, command line, MCP server and resident are one Blood program. The window is Rust, drawn by Rune. [How it fits together](docs/architecture.md).
+
+Found something wrong? [Open an issue](https://github.com/wlkr-si/body/issues). MIT licensed.

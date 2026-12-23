@@ -1,0 +1,87 @@
+namespace body
+
+pub const SAMPLE: u64 = 16
+
+@derive(Copy)
+pub struct Sample {
+    pub at: u32
+    pub cpu: u16
+    pub load: u16
+    pub memory: u16
+    pub disk_gb: u16
+    pub state: u8
+}
+
+@derive(std.Json)
+pub struct Trend {
+    pub from: u64
+    pub to: u64
+    pub step: u64
+    pub cpu: Vec<Option<f64>>
+    pub load: Vec<Option<f64>>
+    pub memory: Vec<Option<f64>>
+}
+
+priv fn permille(x: f64) -> u16 { (x.clamp(0.0, 1.0) * 1000.0).round().to_u16() }
+
+pub fn Vitals.sample(v: Vitals) -> Sample {
+    Sample {
+        at: v.at.to_u32(), cpu: permille(v.cpu), load: (std.num.min(v.load, 6000.0) * 10.0).round().to_u16(), memory: permille(v.memory_share()),
+        disk_gb: std.num.min(v.disk_free / 1_073_741_824, 65535).to_u16(), state: match v.judge().state { "strained" => 2, "busy" => 1, _ => 0 },
+    }
+}
+
+pub fn Sample.write(s: Sample, mut out: std.bytes.Bytes) {
+    out.push_u32_le(s.at)
+    out.push_u16_le(s.cpu)
+    out.push_u16_le(s.load)
+    out.push_u16_le(s.memory)
+    out.push_u16_le(s.disk_gb)
+    out.push_byte(s.state)
+    out.push_byte(0)
+    out.push_u16_le(0)
+}
+
+priv fn le16(b: [u8], at: u64) -> u16 { b[at].to_u16() | (b[at + 1].to_u16() << 8) }
+
+pub fn Sample.read(b: [u8], at: u64) -> Sample {
+    Sample {
+        at: le16(b, at).to_u32() | (le16(b, at + 2).to_u32() << 16), cpu: le16(b, at + 4), load: le16(b, at + 6), memory: le16(b, at + 8),
+        disk_gb: le16(b, at + 10), state: b[at + 12],
+    }
+}
+
+@derive(Copy)
+priv struct Sum { n: u64 = 0, cpu: u64 = 0, load: u64 = 0, memory: u64 = 0 }
+
+pub fn trend(samples: std.VecDeque<Sample>, now: u64, minutes: u64, points: u64) -> Trend {
+    let n = std.num.clamp(points, 2, 600)
+    let step = std.num.max(std.num.clamp(minutes, 1, 2880) * 60 / n, 5)
+    let to = (now / step + 1) * step
+    let from = to - n * step
+    let sums: Vec<Sum> = Vec.filled(n, Sum {})
+    let i = samples.len()
+    while i > 0 {
+        i -= 1
+        let .Some(s) = samples.get(i) else { break }
+        let at = s.at.to_u64()
+        if at < from { break }
+        if at >= to { continue }
+        let k = (at - from) / step
+        sums[k] = Sum { n: sums[k].n + 1, cpu: sums[k].cpu + s.cpu.to_u64(), load: sums[k].load + s.load.to_u64(), memory: sums[k].memory + s.memory.to_u64() }
+    }
+    let out = Trend { from, to, step, cpu: [], load: [], memory: [] }
+    for s in sums {
+        if s.n == 0 {
+            out.cpu.push(.None)
+            out.load.push(.None)
+            out.memory.push(.None)
+        } else {
+            let d = s.n.to_f64()
+            out.cpu.push(.Some(s.cpu.to_f64() / d / 1000.0))
+            out.load.push(.Some(s.load.to_f64() / d / 10.0))
+            out.memory.push(.Some(s.memory.to_f64() / d / 1000.0))
+        }
+    }
+    out
+}

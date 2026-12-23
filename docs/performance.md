@@ -1,0 +1,41 @@
+# Performance
+
+Measured on 23 December 2026 on an M1 Max with 64 GB, macOS 27.3, Body 0.1.0. The home held 383 memories, 136 skills and 10 rules. The Mac was busy with other work at the time, with a load average of 28 on 10 cores.
+
+## Asking the resident
+
+200 requests of each kind over the socket, one after another, connection included.
+
+| Request | Median | 95th percentile |
+| --- | --- | --- |
+| `now` | 0.07 ms | 0.47 ms |
+| `context` | 0.16 ms | 0.29 ms |
+| `place` | 0.05 ms | 0.09 ms |
+| `fleet` | 0.05 ms | 0.10 ms |
+| `links` | 0.04 ms | 0.10 ms |
+| `recall`, three words | 2.25 ms | 3.03 ms |
+
+## Running the command
+
+100 runs of each, including starting the process.
+
+| Command | Median | 95th percentile |
+| --- | --- | --- |
+| `body now` | 6.7 ms | 8.8 ms |
+| `body context` | 7.9 ms | 12.4 ms |
+| `body recall deploy worker` | 12.8 ms | 22.7 ms |
+
+400 searches from 20 processes at once finished in 0.84 seconds.
+
+## At rest
+
+| | |
+| --- | --- |
+| Resident memory footprint | 12 MB |
+| Resident processor time | 0.18 seconds in 2 minutes, 0.15% of one core |
+| App memory footprint, window open | 51 MB |
+| App processor time, window open and hidden behind others | 0.01 seconds in 30 seconds |
+| `body` on disk | 1.8 MB |
+| Body.app on disk | 36 MB |
+
+Memory is `phys_footprint` from `footprint`. Processor time is the difference between two readings of `ps -o time`.
