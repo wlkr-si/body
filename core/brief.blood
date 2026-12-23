@@ -141,7 +141,7 @@ priv fn Brief.sections(b: Brief) -> Vec<Section> {
         out.push(Section { title: "", lines: [text], gives: 9 })
     }
     out.push(Section { title: "Read these before you start", lead: "They apply to this project and are too long to add here.", gives: 8, lines: few(move long) })
-    out.push(Section { title: "Read when relevant to this project", gives: 5, lines: few([p.line() for p in b.needed]) })
+    out.push(Section { title: "Read when relevant to this project", gives: 8, lines: few([p.line() for p in b.needed]) })
     out
 }
 

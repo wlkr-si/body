@@ -49,7 +49,7 @@ pub fn yoke_folder(home: Home) -> str needs { std.sys.Fs } {
     let program = find(home.path, "yoke")
     if program.is_empty() { return own }
     let dir = above(std.sys.Fs.resolve(program) ?? program.clone())
-    if !body.guarded(dir) && (stamp("$dir/team.json") != 0 || stamp("$dir/models.json") != 0) { dir } else { own }
+    if body.within(home.user, dir) && !body.guarded(dir) && (stamp("$dir/team.json") != 0 || stamp("$dir/models.json") != 0) { dir } else { own }
 }
 
 pub fn yoke_file(home: Home, name: str) -> str needs { std.sys.Fs } {
@@ -321,7 +321,8 @@ priv fn Catalog.save(c: Catalog, home: Home, text: str, dry: bool) -> SavedTeam 
     if count < 1 || count > 8 { fail Refused { why: "Workers at once must be a whole number from 1 to 8.", code: "usage" } }
     let current = stored(home)?
     if given.get_view("orchestrators") is .None && listed_in(current, "orchestrators").len() > 1 { fail Refused { why: "The team has more than one orchestrator now. Read it again before saving.", code: "conflict" } }
-    if team.get_view("updated") is .Some(_) && raw_in(team, "updated", "null") != raw_in(current, "updated", "null") { fail Refused { why: "The team changed since you read it. Read it again before saving.", code: "conflict" } }
+    if team.get_view("updated") is .None && current.get_view("updated") is .Some(_) { fail Refused { why: "Send updated as you read it, so a change made meanwhile is not lost. Read the team first.", code: "usage" } }
+    if raw_in(team, "updated", "null") != raw_in(current, "updated", "null") { fail Refused { why: "The team changed since you read it. Read it again before saving.", code: "conflict" } }
     let folder = yoke_folder(home)
     let own = folder == "${home.root}/yoke"
     if !own && stamp(folder) == 0 { fail Refused { why: "There is no folder at $folder. Make it, or change the yoke setting.", code: "not-found" } }

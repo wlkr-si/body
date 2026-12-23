@@ -2,7 +2,7 @@ namespace body.cli
 
 pub bundle World = { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.sys.Poll, std.sys.Signals, std.sys.Env, std.sys.Stdio, body.probe.Kernel, std.tasks.Tasks }
 
-pub struct Gone { pub why: str }
+pub struct Gone { pub why: str, pub late: bool = false }
 
 pub fn home() -> str needs { std.sys.Env } {
     std.sys.Env.var_non_empty("BODY_HOME") ?? "${std.sys.Env.var("HOME") ?? "/"}/.body"
@@ -11,20 +11,23 @@ pub fn home() -> str needs { std.sys.Env } {
 pub fn door() -> str needs { std.sys.Env } { "${home()}/run/body.sock" }
 
 priv const PATIENCE_FOR_REPLY: u64 = 60_000_000_000
+priv const PATIENCE_FOR_READING: u64 = 3_000_000_000
 
-pub fn talk(door: str, text: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Clock } fails { Gone } {
+pub fn talk(door: str, text: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Clock } fails { Gone } { talk_within(door, text, PATIENCE_FOR_REPLY)? }
+
+priv fn talk_within(door: str, text: str, patience: u64) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Clock } fails { Gone } {
     try {
         let fd = std.sys.Unix.connect(door)?
         defer std.sys.Net.close_quiet(move fd)
         std.sys.Net.send(fd, "$text\n")?
         std.sys.Net.set_nonblocking(fd, true)?
         let b = std.bytes.Bytes.with_capacity(16384)
-        let until = std.sys.Clock.now() + PATIENCE_FOR_REPLY
+        let until = std.sys.Clock.now() + patience
         loop {
             let n = try { std.sys.Net.recv(fd, mut b)? } catch {
                 std.sys.IoError { kind, path } => {
                     if !(kind is .WouldBlock) { fail std.sys.IoError { kind, path } }
-                    if std.sys.Clock.now() > until { fail Gone { why: "no reply came from $door" } }
+                    if std.sys.Clock.now() > until { fail Gone { why: "no reply came from $door", late: true } }
                     std.time.sleep(std.time.nanos(200_000))
                     continue
                 }
@@ -37,15 +40,20 @@ pub fn talk(door: str, text: str) -> str needs { std.sys.Unix, std.sys.Net, std.
     } catch {
         std.sys.IoError { path, .. } => fail Gone { why: "nothing answers at $path" },
         std.Malformed { .. } => fail Gone { why: "the reply was not text" },
-        Gone { why } => fail Gone { why },
+        Gone { why, late } => fail Gone { why, late },
     }
 }
 
-pub fn call(text: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Env, std.sys.Clock } fails { Gone } { talk(door(), text)? }
+pub fn call(text: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Env, std.sys.Clock } fails { Gone } { talk_within(door(), text, PATIENCE_FOR_READING)? }
 
 pub fn ask(text: str) -> str needs { World } {
-    call(text) ?? {
-        let e = body.engine.Engine.open(false)
-        e.answer(text)
+    let what = (std.json.decode<body.engine.Request>(text) ?? body.engine.Request { ask: "" }).ask
+    let writes = what == "ran" || body.engine.changes_files(what)
+    try { talk_within(door(), text, if writes { PATIENCE_FOR_REPLY } else { PATIENCE_FOR_READING })? } catch {
+        Gone { late, .. } => {
+            if late && writes { return std.json.encode(body.engine.Trouble { error: "Body took this but did not answer, so it may or may not have happened. Look before trying again." }) }
+            let e = body.engine.Engine.open(false)
+            e.answer(text)
+        }
     }
 }
