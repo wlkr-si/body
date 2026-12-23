@@ -46,6 +46,21 @@ pub struct Now {
 }
 
 #[derive(Clone, Default, Deserialize)]
+pub struct Row {
+    pub key: String,
+    pub text: String,
+    pub page: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+pub struct Glance {
+    pub state: String,
+    pub line: String,
+    pub keep: bool,
+    pub groups: Vec<Vec<Row>>,
+}
+
+#[derive(Clone, Default, Deserialize)]
 pub struct Trend {
     pub cpu: Vec<Option<f64>>,
     pub load: Vec<Option<f64>>,
@@ -200,8 +215,12 @@ pub fn user() -> PathBuf {
 }
 
 pub fn send(request: &Value) -> std::io::Result<String> {
+    send_within(request, Duration::from_secs(10))
+}
+
+fn send_within(request: &Value, patience: Duration) -> std::io::Result<String> {
     let mut line = system::Line::connect(home().join("run/body.sock"))?;
-    line.set_read_timeout(Some(Duration::from_secs(10)))?;
+    line.set_read_timeout(Some(patience))?;
     line.set_write_timeout(Some(Duration::from_secs(2)))?;
     line.write_all(format!("{request}\n").as_bytes())?;
     let mut reply = String::new();
@@ -212,6 +231,11 @@ pub fn send(request: &Value) -> std::io::Result<String> {
 pub fn tell(request: &Value) -> Result<Value, Failed> {
     let reply = send(request).map_err(|_| Failed::Away)?;
     serde_json::from_str(&reply).map_err(|_| Failed::Away)
+}
+
+pub fn glance() -> Option<Glance> {
+    let reply = send_within(&json!({ "ask": "glance" }), Duration::from_millis(300)).ok()?;
+    serde_json::from_str(&reply).ok()
 }
 
 pub fn ask<T: DeserializeOwned>(request: Value) -> Result<T, Failed> {

@@ -46,7 +46,9 @@ That links the `body` command into `~/.local/bin` and starts the resident, now a
 | Mac | `~/Applications/Body.app` | `~/Library/LaunchAgents/si.wlkr.body.plist` |
 | Omarchy | `~/.local/share/body`, with an entry in the launcher | `~/.config/systemd/user/si.wlkr.body.service` |
 
-A figure in the menu bar, or in Omarchy's bar, lights one bar when the machine is calm, two when it is busy and three when it is overloaded. It is there from login, with no window, and no Dock icon on a Mac until you open one. Click it for the window, or right-click it for what is using the most. Closing the window leaves it there, and if something quits the app, Body brings the figure back within seconds. **Quit** in its menu hides it until the next login, and `body settings set menu_bar off` keeps it away.
+A figure in the menu bar, or in Omarchy's bar, lights one bar when the machine is calm, two when it is busy and three when it is overloaded. It is there from login, with no window, and no Dock icon on a Mac until you open one. Click it for a small dropdown: how this machine is doing, what is using the most and which of your other machines are online. Pick a line to open the window on that page. `body glance` prints the same words.
+
+Closing the window leaves the figure there, and if something quits the app, Body brings it back within seconds. **Quit** in the dropdown hides it until the next login, and `body settings set menu_bar off` takes it away for good.
 
 It can still sit out of sight. When a Mac's menu bar is full, macOS keeps some icons behind its « arrow, and this can be one of them. Omarchy puts new figures behind the arrow in its bar until you pin them.
 
@@ -119,7 +121,7 @@ A script gets only the programs and folders listed for it, and Body turns it off
 | `machine` | `body now` | How busy this machine is, and with what |
 | `where_to_run` | `body place android windows` | Which machine fits a job, and why the others don't |
 
-`body trend`, `body fleet`, `body links`, `body stack`, `body me`, `body rules`, `body agents`, `body yoke`, `body scripts`, `body trash` and `body status` cover the rest of what the app shows.
+`body trend`, `body glance`, `body fleet`, `body links`, `body stack`, `body me`, `body rules`, `body agents`, `body yoke`, `body scripts`, `body trash` and `body status` cover the rest of what the app shows.
 
 ## Everything works from a terminal
 

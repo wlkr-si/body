@@ -67,9 +67,13 @@ fn arguments(headless: bool) -> Vec<String> {
 fn pulse(signal: Arc<Signal>, app: AppHandle<Body>, slot: tray::Slot) {
     let mut bars = 0;
     loop {
-        let now = line::simple::<line::Now>("now").ok();
-        tray::tell(&slot, now.as_ref(), &mut bars);
+        let glance = line::glance();
+        if glance.as_ref().is_some_and(|g| !g.keep) && signal.closed.load(Ordering::Relaxed) {
+            app.quit();
+        }
+        tray::tell(&slot, glance.as_ref(), &mut bars);
         if signal.shown.load(Ordering::Relaxed) {
+            let now = line::simple::<line::Now>("now").ok();
             let minutes = signal.minutes.load(Ordering::Relaxed);
             let trend = line::ask::<line::Trend>(json!({ "ask": "trend", "minutes": minutes, "points": 120 })).ok();
             app.update(move |s, _| {
@@ -134,6 +138,7 @@ fn main() {
         .on_visibility(|s: &mut Body, shown, _| {
             s.signal.shown.store(shown, Ordering::Relaxed);
             if shown {
+                s.signal.closed.store(false, Ordering::Relaxed);
                 s.signal.wake();
                 s.back();
             }
@@ -145,6 +150,7 @@ fn main() {
             !shown
         })
         .on_close(|s: &mut Body, _| {
+            s.signal.closed.store(true, Ordering::Relaxed);
             if let Some(app) = &s.handle {
                 app.set_dock_icon(false);
             }

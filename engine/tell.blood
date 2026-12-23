@@ -75,6 +75,10 @@ pub fn tell(ask: str, reply: str) -> str {
                 let f: Fleet = std.json.decode(reply)?
                 std.text.join([m.line() for m in f.machines], "\n")
             }
+            "glance" => {
+                let g: body.Glance = std.json.decode(reply)?
+                std.text.join([std.text.join([r.text.clone() for r in group], "\n") for group in g.groups], "\n\n")
+            }
             "place" => {
                 let p: body.Placement = std.json.decode(reply)?
                 let out = "${p.line}\n"

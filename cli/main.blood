@@ -31,6 +31,11 @@ pub enum Command {
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
+    @cli.Command(help: "What the menu bar dropdown shows")
+    Glance {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
     @cli.Command(help: "Which machine should run a job, such as: body place android windows")
     Place {
         @cli.Command(positional: true, help: "What the job needs")
@@ -714,6 +719,7 @@ priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std
         .Now { json } => show(body.engine.Request { ask: "now" }, json)?,
         .Trend { minutes, points, json } => show(body.engine.Request { ask: "trend", minutes, points }, json)?,
         .Fleet { json } => show(body.engine.Request { ask: "fleet" }, json)?,
+        .Glance { json } => show(body.engine.Request { ask: "glance" }, json)?,
         .Place { needs, light, json } => show(body.engine.Request { ask: "place", needs: needs.clone(), heavy: !light }, json)?,
         .Recall { query, kind, folder, most, json } => show(body.engine.Request { ask: "recall", query: std.text.join(query, " "), kind: kind.clone(), folder: if folder.is_empty() { "" } else { here(folder) }, most }, json)?,
         .Read { id, json } => show(body.engine.Request { ask: "read", id: id.clone() }, json)?,

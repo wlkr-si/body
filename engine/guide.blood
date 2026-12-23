@@ -28,6 +28,7 @@ pub fn abilities() -> Vec<Ability> {
         Ability { ask: "now", about: "How busy this machine is and what is using it" },
         Ability { ask: "trend", about: "Processor, load, memory and disk over time", takes: ["minutes", "points"] },
         Ability { ask: "fleet", about: "Your machines and what they can do" },
+        Ability { ask: "glance", about: "What the menu bar dropdown shows" },
         Ability { ask: "place", about: "Which machine should run a job", takes: ["needs", "heavy"] },
         Ability { ask: "recall", about: "Search memories, skills and rules", takes: ["query", "kind", "folder", "most", "fresh"] },
         Ability { ask: "read", about: "One entry in full", takes: ["id"] },

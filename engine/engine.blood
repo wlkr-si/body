@@ -292,6 +292,10 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
             let machines = e.machines()
             std.json.encode(Fleet { machines, tailnet: e.net.found })
         }
+        "glance" => {
+            e.settle()
+            std.json.encode(body.glance(e.vitals, e.watch.jobs, e.machines(), e.home.config.menu_bar))
+        }
         "place" => {
             e.settle()
             std.json.encode(body.place(e.machines(), [n.trim() for n in r.needs if !n.trim().is_empty()], r.heavy))

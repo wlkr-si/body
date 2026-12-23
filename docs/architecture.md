@@ -34,7 +34,9 @@ The window has no powers of its own: whatever it can do, a request can do. A req
 
 Rune can describe and drive a window over a socket, so Body uses that and adds no protocol of its own. The app listens at `~/.body/run/window.sock`, which only you can open. `body window tree` reads the elements, and `press` clicks one by its key through Rune, so the pointer never moves and the window never comes forward.
 
-The resident started at login also keeps the figure in the bar. It opens the app with `--quiet`, which means no window, no Dock icon and nothing brought to the front, and every five seconds it checks that something still answers on that socket. `body window quit` and **Quit** in the figure's menu leave a note in `~/.body/run`, so it stays away until the next login. A resident run by hand with `body serve` leaves the app alone.
+The resident started at login also keeps the figure in the bar. It opens the app with `--quiet`, which means no window, no Dock icon and nothing brought to the front, and every five seconds it checks that something still answers on that socket. `body window quit` and **Quit** in the figure's menu leave a note in `~/.body/run`, so it stays away until the next login. A resident run by hand with `body serve` leaves the app alone. With `menu_bar` off the app quits once its window is closed, so the figure goes too.
+
+The dropdown under the figure is a native menu. Its lines come from the `glance` request, asked again at the moment it opens, so they are current. A line without a page is a heading.
 
 On Linux the resident can start before anyone logs in and carry on after they log out, if systemd is set to let their services linger. So it first looks in Hyprland's folder in `$XDG_RUNTIME_DIR` for a desktop that is running, and without one it starts nothing. The note holds that desktop's name, which is what makes it end at the next login. Hyprland starts the app, so the app ends with the desktop and not with the resident.
 

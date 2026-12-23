@@ -1,0 +1,43 @@
+namespace body
+
+@derive(std.Json)
+pub struct Row { pub key: str, pub text: str, pub page: str = "" }
+
+@derive(std.Json)
+pub struct Glance {
+    pub state: str
+    pub line: str
+    pub keep: bool = true
+    pub groups: Vec<Vec<Row>>
+}
+
+priv const MOST_JOBS: u64 = 4
+
+priv fn Machine.standing_text(m: Machine) -> str {
+    match m.online {
+        .Some(true) => "${m.name}, online",
+        .Some(false) => if m.seen.is_empty() { "${m.name}, offline" } else { "${m.name}, seen ${m.seen}" },
+        .None => "${m.name}, not known",
+    }
+}
+
+pub fn glance(v: Vitals, jobs: Vec<Job>, machines: Vec<Machine>, keep: bool) -> Glance {
+    let verdict = v.judge()
+    let line = if verdict.reasons.is_empty() { verdict.line.clone() } else { "${verdict.line}: ${verdict.reasons[0]}" }
+    let groups: Vec<Vec<Row>> = [[
+        Row { key: "state", text: line.clone(), page: "now" },
+        Row { key: "load", text: "Processor ${percent(v.cpu)}, memory ${percent(v.memory_share())}", page: "now" },
+        Row { key: "disk", text: "${size(v.disk_free)} of disk free", page: "now" },
+    ]]
+    let busy: Vec<Row> = [Row { key: "busy", text: "Using the most" }]
+    for j in jobs {
+        if j.cores < 0.3 || busy.len() > MOST_JOBS { continue }
+        let place = if j.project.is_empty() { "" } else { " in ${j.project}" }
+        busy.push(Row { key: "job-${busy.len()}", text: "${j.name}$place, ${tenth(j.cores)} cores", page: "now" })
+    }
+    if busy.len() > 1 { groups.push(busy) }
+    let others: Vec<Row> = [Row { key: "machines", text: "Other machines" }]
+    for m in machines { if !m.here && m.declared { others.push(Row { key: "machine-${m.name}", text: m.standing_text(), page: "fleet" }) } }
+    if others.len() > 1 { groups.push(others) }
+    Glance { state: verdict.state, line, keep, groups }
+}

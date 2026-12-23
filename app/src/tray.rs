@@ -2,8 +2,8 @@ use std::sync::{Arc, Mutex};
 
 use rune::{AppHandle, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
-use crate::line::{self, Now};
-use crate::state::Body;
+use crate::line::{self, Glance};
+use crate::state::{Body, TABS};
 use crate::system;
 
 const SIDE: u32 = 44;
@@ -31,8 +31,8 @@ fn icon(lit: usize) -> TrayIcon {
     TrayIcon::rgba(SIDE, SIDE, pixels).template(true)
 }
 
-fn lit(now: Option<&Now>) -> usize {
-    match now.map(|n| n.verdict.state.as_str()) {
+fn lit(glance: Option<&Glance>) -> usize {
+    match glance.map(|g| g.state.as_str()) {
         Some("strained") => 3,
         Some("busy") => 2,
         Some(_) => 1,
@@ -40,27 +40,26 @@ fn lit(now: Option<&Now>) -> usize {
     }
 }
 
-fn menu(now: Option<&Now>) -> Vec<TrayItem> {
+fn menu(glance: Option<&Glance>) -> Vec<TrayItem> {
     let mut items = Vec::new();
-    match now {
-        Some(now) => {
-            let why = now.verdict.reasons.first().map(|r| format!(": {r}")).unwrap_or_default();
-            items.push(TrayItem::action("now", format!("{}{why}", now.verdict.line)));
-            items.push(TrayItem::Separator);
-            let above = items.len();
-            for (i, job) in now.jobs.iter().filter(|j| j.cores >= 0.3).take(4).enumerate() {
-                let place = if job.project.is_empty() { String::new() } else { format!(" in {}", job.project) };
-                items.push(TrayItem::action(format!("job-{i}"), format!("{}{place}, {:.1} cores", job.name, job.cores)));
-            }
-            if items.len() > above {
-                items.push(TrayItem::Separator);
-            }
-        }
-        None => items.push(TrayItem::action("now", "Body is not running")),
+    for group in glance.map(|g| g.groups.as_slice()).unwrap_or_default() {
+        items.extend(group.iter().map(|r| TrayItem::action(format!("{}:{}", r.page, r.key), r.text.clone()).enabled(!r.page.is_empty())));
+        items.push(TrayItem::Separator);
     }
-    items.push(TrayItem::action("open", "Open Body"));
-    items.push(TrayItem::action("quit", "Quit"));
+    if items.is_empty() {
+        items.extend([TrayItem::action("now:away", "Body is not running"), TrayItem::Separator]);
+    }
+    items.extend([TrayItem::action("open", "Open Body"), TrayItem::action("quit", "Quit")]);
     items
+}
+
+fn turn(app: &AppHandle<Body>, id: &str) {
+    let page = id.split(':').next().unwrap_or_default();
+    if let Some((tab, _)) = TABS.iter().find(|(_, name)| name.eq_ignore_ascii_case(page)) {
+        let tab = *tab;
+        app.update(move |s, tx| s.go(tab, tx));
+    }
+    present(app);
 }
 
 pub fn present(app: &AppHandle<Body>) {
@@ -69,8 +68,16 @@ pub fn present(app: &AppHandle<Body>) {
 }
 
 pub fn put(slot: &Slot, app: AppHandle<Body>) {
-    let spec = TraySpec::new("si.wlkr.body", "Body", icon(0)).icon_name(system::figure(0)).tooltip("Body").menu(menu(None));
+    let spec =
+        TraySpec::new("si.wlkr.body", "Body", icon(0)).icon_name(system::figure(0)).tooltip("Body").menu(menu(None)).menu_on_primary_click(true);
+    let held = Arc::clone(slot);
     let made = Tray::new(spec, move |event| match event {
+        TrayEvent::MenuOpened => {
+            let glance = line::glance();
+            if let Some(tray) = held.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                tray.set_menu(menu(glance.as_ref()));
+            }
+        }
         TrayEvent::Activate { token: Some(token) } => {
             app.set_dock_icon(true);
             app.activate(token);
@@ -80,7 +87,8 @@ pub fn put(slot: &Slot, app: AppHandle<Body>) {
                 app.quit();
             }
         }
-        TrayEvent::Activate { .. } | TrayEvent::Menu(_) => present(&app),
+        TrayEvent::Menu(id) => turn(&app, &id),
+        TrayEvent::Activate { .. } => present(&app),
         _ => {}
     });
     if let Ok(tray) = made {
@@ -88,13 +96,13 @@ pub fn put(slot: &Slot, app: AppHandle<Body>) {
     }
 }
 
-pub fn tell(slot: &Slot, now: Option<&Now>, shown: &mut usize) {
+pub fn tell(slot: &Slot, glance: Option<&Glance>, shown: &mut usize) {
     if let Some(tray) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        tray.set_menu(menu(now));
-        let bars = lit(now);
+        tray.set_menu(menu(glance));
+        let bars = lit(glance);
         if *shown != bars && tray.set_icon(icon(bars)).is_ok() {
             tray.set_icon_name(system::figure(bars));
-            tray.set_tooltip(now.map_or("Body is not running", |n| n.verdict.line.as_str()));
+            tray.set_tooltip(glance.map_or("Body is not running", |g| g.line.as_str()));
             *shown = bars;
         }
     }

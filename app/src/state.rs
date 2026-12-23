@@ -28,13 +28,19 @@ pub const KINDS: [(&str, &str, &str); 4] =
 
 pub struct Signal {
     pub shown: AtomicBool,
+    pub closed: AtomicBool,
     pub minutes: AtomicU64,
     nudge: (Mutex<bool>, Condvar),
 }
 
 impl Signal {
     pub fn new(shown: bool) -> Arc<Signal> {
-        Arc::new(Signal { shown: AtomicBool::new(shown), minutes: AtomicU64::new(60), nudge: (Mutex::new(false), Condvar::new()) })
+        Arc::new(Signal {
+            shown: AtomicBool::new(shown),
+            closed: AtomicBool::new(!shown),
+            minutes: AtomicU64::new(60),
+            nudge: (Mutex::new(false), Condvar::new()),
+        })
     }
 
     pub fn wake(&self) {
