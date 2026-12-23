@@ -9,7 +9,7 @@ priv struct Timebase { numer: u32, denom: u32 }
 priv struct Small { b: [u8; 64] }
 
 @target(os: "macos")
-pub shareable extern service Kernel {
+pub shareable extern service Mach {
     priv fn list_pids(@ptr mut pids: [i32], bytes: i32) -> i32 = "proc_listallpids";
     priv fn pid_info(pid: i32, flavor: i32, arg: u64, mut buf: [u8]) -> i32 = "proc_pidinfo";
     priv fn pid_usage(pid: i32, flavor: i32, @ptr mut buf: [u8]) -> i32 = "proc_pid_rusage";
@@ -26,41 +26,26 @@ pub shareable extern service Kernel {
     priv fn power_time() -> f64 = "IOPSGetTimeRemainingEstimate";
 }
 
-priv fn le32(b: [u8], at: u64) -> u32 {
-    if at + 4 > b.len() { return 0 }
-    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
-}
-
-priv fn le64(b: [u8], at: u64) -> u64 { le32(b, at).to_u64() | (le32(b, at + 4).to_u64() << 32) }
-
-priv fn cstr(b: [u8], from: u64, most: u64) -> str {
-    let last = std.num.min(from + most, b.len())
-    let end: u64 = from
-    while end < last && b[end] != 0 { end += 1 }
-    std.text.from_utf8_lossy(b[from..end])
-}
-
-priv fn ask(name: std.ffi.CStr) -> std.bytes.Bytes needs { Kernel } {
+priv fn ask(name: std.ffi.CStr) -> std.bytes.Bytes needs { Mach } {
+    if !(std.os.target() is .MacOs) { return std.bytes.Bytes.new() }
     let small = Small { b: [0u8; 64] }
     let len: u64 = 64
     let out = std.bytes.Bytes.new()
-    if Kernel.sysctl(name, mut small, mut len, 0, 0) == 0 { out.push_bytes(small.b[0..std.num.min(len, 64)]) }
+    if Mach.sysctl(name, mut small, mut len, 0, 0) == 0 { out.push_bytes(small.b[0..std.num.min(len, 64)]) }
     out
 }
 
-priv fn number(name: std.ffi.CStr) -> u64 needs { Kernel } {
+priv fn number(name: std.ffi.CStr) -> u64 needs { Mach } {
     let v = ask(name)
     if v.len() >= 8 { le64(v, 0) } else { le32(v, 0).to_u64() }
 }
 
-@derive(Copy)
-pub struct Ticks { pub busy: u64 = 0, pub total: u64 = 0 }
-
-pub fn ticks() -> Ticks needs { Kernel } {
+priv fn mac_ticks() -> Ticks needs { Mach } {
+    if !(std.os.target() is .MacOs) { return Ticks {} }
     let b = std.bytes.Bytes.zeroed(16)
     let count: u32 = 4
     let room = b.slice_mut(0, 16)
-    if Kernel.host_ticks(Kernel.host_self(), 3, mut room, mut count) != 0 { return Ticks {} }
+    if Mach.host_ticks(Mach.host_self(), 3, mut room, mut count) != 0 { return Ticks {} }
     let user = le32(b, 0).to_u64()
     let system = le32(b, 4).to_u64()
     let idle = le32(b, 8).to_u64()
@@ -68,16 +53,12 @@ pub fn ticks() -> Ticks needs { Kernel } {
     Ticks { busy: user + system + nice, total: user + system + nice + idle }
 }
 
-pub fn share(before: Ticks, after: Ticks) -> f64 {
-    if after.total <= before.total || after.busy < before.busy { return 0.0 }
-    (after.busy - before.busy).to_f64() / (after.total - before.total).to_f64()
-}
-
-priv fn memory_used(page: u64) -> u64 needs { Kernel } {
+priv fn memory_used(page: u64) -> u64 needs { Mach } {
+    if !(std.os.target() is .MacOs) { return 0 }
     let b = std.bytes.Bytes.zeroed(160)
     let count: u32 = 38
     let room = b.slice_mut(0, 160)
-    if Kernel.host_memory(Kernel.host_self(), 4, mut room, mut count) != 0 { return 0 }
+    if Mach.host_memory(Mach.host_self(), 4, mut room, mut count) != 0 { return 0 }
     let wired = le32(b, 12).to_u64()
     let purgeable = le32(b, 88).to_u64()
     let squeezed = le32(b, 128).to_u64()
@@ -85,29 +66,18 @@ priv fn memory_used(page: u64) -> u64 needs { Kernel } {
     (owned.saturating_sub(purgeable) + wired + squeezed) * page
 }
 
-priv fn heat() -> str needs { Kernel } {
+priv fn mac_heat() -> str needs { Mach } {
+    if !(std.os.target() is .MacOs) { return "unknown" }
     let token: i32 = 0
     let state: u64 = 0
-    if Kernel.notify_check(c"com.apple.system.thermalpressurelevel", mut token) != 0 { return "unknown" }
-    if Kernel.notify_state(token, mut state) != 0 { return "unknown" }
+    if Mach.notify_check(c"com.apple.system.thermalpressurelevel", mut token) != 0 { return "unknown" }
+    if Mach.notify_state(token, mut state) != 0 { return "unknown" }
     if state == 0 { "normal" } else if state == 1 { "warm" } else { "heavy" }
 }
 
-pub struct Fixed {
-    pub cores: u32
-    pub memory: u64
-    pub page: u64
-    pub booted: u64
-    pub model: str
-    pub chip: str
-    pub system: str
-    pub numer: u64
-    pub denom: u64
-}
-
-pub fn fixed() -> Fixed needs { Kernel } {
+priv fn mac_fixed() -> Fixed needs { Mach } {
     let t = Timebase { numer: 1, denom: 1 }
-    let _ = Kernel.timebase(mut t)
+    if std.os.target() is .MacOs { let _ = Mach.timebase(mut t) }
     let boot = ask(c"kern.boottime")
     let model = ask(c"hw.model")
     let chip = ask(c"machdep.cpu.brand_string")
@@ -119,24 +89,26 @@ pub fn fixed() -> Fixed needs { Kernel } {
         booted: le64(boot, 0),
         model: cstr(model, 0, 64),
         chip: cstr(chip, 0, 64),
-        system: cstr(system, 0, 64),
+        kind: "macos",
+        system: "macOS ${cstr(system, 0, 64)}",
         numer: t.numer.to_u64(),
         denom: std.num.max(t.denom.to_u64(), 1),
     }
 }
 
-pub fn vitals(f: Fixed, cpu: f64, at: u64) -> body.Vitals needs { Kernel } {
+priv fn mac_vitals(f: Fixed, cpu: f64, at: u64) -> body.Vitals needs { Mach } {
+    if !(std.os.target() is .MacOs) { return body.Vitals {} }
     let load = ask(c"vm.loadavg")
     let scale = std.num.max(le64(load, 16), 1).to_f64()
     let swap = ask(c"vm.swapusage")
     let disk = std.bytes.Bytes.zeroed(2168)
     let room = disk.slice_mut(0, 2168)
-    let has_disk = Kernel.statfs(c"/System/Volumes/Data", mut room) == 0
+    let has_disk = Mach.statfs(c"/System/Volumes/Data", mut room) == 0
     let block = le32(disk, 0).to_u64()
     let left: i32 = 0
     let charging = false
     let full = false
-    let powered = Kernel.power_left(mut left, mut charging, mut full) == 0
+    let powered = Mach.power_left(mut left, mut charging, mut full) == 0
     body.Vitals {
         at,
         cores: f.cores,
@@ -151,9 +123,64 @@ pub fn vitals(f: Fixed, cpu: f64, at: u64) -> body.Vitals needs { Kernel } {
         swap_used: le64(swap, 16),
         disk_total: if has_disk { le64(disk, 8) * block } else { 0 },
         disk_free: if has_disk { le64(disk, 24) * block } else { 0 },
-        heat: heat(),
+        heat: mac_heat(),
         battery: if powered { .Some(left.to_f64() / 100.0) } else { .None },
-        on_battery: powered && Kernel.power_time() != -2.0,
+        on_battery: powered && Mach.power_time() != -2.0,
         booted: f.booted,
     }
+}
+
+priv const TASK_ALL: i32 = 2
+priv const TASK_ALL_SIZE: u64 = 232
+priv const CWD: i32 = 9
+priv const CWD_SIZE: u64 = 2352
+priv const PIDS: u64 = 16384
+
+priv fn mac_procs(f: Fixed) -> Vec<Proc> needs { Mach } {
+    if !(std.os.target() is .MacOs) { return [] }
+    let pids: Vec<i32> = Vec.filled(PIDS, 0)
+    let n = Mach.list_pids(mut pids, (PIDS * 4).to_i32())
+    if n <= 0 { return [] }
+    pids.truncate(std.num.min(n.to_u64(), PIDS))
+    let out: Vec<Proc> = Vec.with_capacity(pids.len())
+    let b = std.bytes.Bytes.zeroed(TASK_ALL_SIZE)
+    for pid in pids {
+        if pid <= 0 { continue }
+        let room = b.slice_mut(0, TASK_ALL_SIZE)
+        if Mach.pid_info(pid, TASK_ALL, 0, mut room) != TASK_ALL_SIZE.to_i32() { continue }
+        let long = cstr(b, 64, 32)
+        out.push(Proc {
+            pid: pid.to_u32(),
+            parent: le32(b, 16),
+            started: le64(b, 120),
+            comm: if long.is_empty() { cstr(b, 48, 16) } else { long },
+            spent: (le64(b, 152) + le64(b, 160)) * f.numer / f.denom,
+            resident: le64(b, 144),
+        })
+    }
+    out
+}
+
+priv fn mac_footprint(p: Proc) -> u64 needs { Mach } {
+    if !(std.os.target() is .MacOs) { return p.resident }
+    let b = std.bytes.Bytes.zeroed(96)
+    let room = b.slice_mut(0, 96)
+    if Mach.pid_usage(p.pid.to_i32(), 0, mut room) != 0 { return p.resident }
+    le64(b, 72)
+}
+
+priv fn mac_program(pid: u32) -> str needs { Mach } {
+    if !(std.os.target() is .MacOs) { return "" }
+    let b = std.bytes.Bytes.zeroed(4096)
+    let room = b.slice_mut(0, 4096)
+    if Mach.pid_path(pid.to_i32(), mut room, 4096) <= 0 { return "" }
+    cstr(b, 0, 4096)
+}
+
+priv fn mac_folder(pid: u32) -> str needs { Mach } {
+    if !(std.os.target() is .MacOs) { return "" }
+    let b = std.bytes.Bytes.zeroed(CWD_SIZE)
+    let room = b.slice_mut(0, CWD_SIZE)
+    if Mach.pid_info(pid.to_i32(), CWD, 0, mut room) != CWD_SIZE.to_i32() { return "" }
+    cstr(b, 152, 1024)
 }

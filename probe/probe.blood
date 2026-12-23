@@ -1,0 +1,99 @@
+namespace body.probe
+
+pub bundle Kernel = { Mach, Linux }
+
+@derive(Copy)
+pub struct Ticks { pub busy: u64 = 0, pub total: u64 = 0 }
+
+pub fn share(before: Ticks, after: Ticks) -> f64 {
+    if before.total == 0 || after.total <= before.total || after.busy < before.busy { return 0.0 }
+    (after.busy - before.busy).to_f64() / (after.total - before.total).to_f64()
+}
+
+pub struct Fixed {
+    pub cores: u32
+    pub memory: u64
+    pub page: u64
+    pub booted: u64
+    pub model: str
+    pub chip: str
+    pub kind: str
+    pub system: str
+    pub numer: u64
+    pub denom: u64
+    pub sensor: str = ""
+    pub limit: u64 = 0
+    pub cells: Vec<str> = []
+}
+
+pub struct Proc {
+    pub pid: u32
+    pub parent: u32
+    pub started: u64
+    pub comm: str
+    pub spent: u64
+    pub resident: u64
+}
+
+pub fn ticks() -> Ticks needs { Kernel, std.sys.Fs } {
+    match std.os.target() {
+        .Linux => linux_ticks(),
+        _ => mac_ticks(),
+    }
+}
+
+pub fn fixed() -> Fixed needs { Kernel, std.sys.Fs } {
+    match std.os.target() {
+        .Linux => linux_fixed(),
+        _ => mac_fixed(),
+    }
+}
+
+pub fn vitals(f: Fixed, cpu: f64, at: u64) -> body.Vitals needs { Kernel, std.sys.Fs } {
+    match std.os.target() {
+        .Linux => linux_vitals(f, cpu, at),
+        _ => mac_vitals(f, cpu, at),
+    }
+}
+
+pub fn procs(f: Fixed) -> Vec<Proc> needs { Kernel, std.sys.Fs } {
+    match std.os.target() {
+        .Linux => linux_procs(f),
+        _ => mac_procs(f),
+    }
+}
+
+pub fn footprint(p: Proc) -> u64 needs { Kernel, std.sys.Fs } {
+    match std.os.target() {
+        .Linux => linux_footprint(p),
+        _ => mac_footprint(p),
+    }
+}
+
+pub fn program(pid: u32) -> str needs { Kernel, std.sys.Fs } {
+    match std.os.target() {
+        .Linux => linux_program(pid),
+        _ => mac_program(pid),
+    }
+}
+
+pub fn folder(pid: u32) -> str needs { Kernel, std.sys.Fs } {
+    match std.os.target() {
+        .Linux => linux_folder(pid),
+        _ => mac_folder(pid),
+    }
+}
+
+priv fn le32(b: [u8], at: u64) -> u32 {
+    if at + 4 > b.len() { return 0 }
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+priv fn le64(b: [u8], at: u64) -> u64 { le32(b, at).to_u64() | (le32(b, at + 4).to_u64() << 32) }
+
+priv fn cstr(b: [u8], from: u64, most: u64) -> str {
+    let last = std.num.min(from + most, b.len())
+    let end: u64 = from
+    while end < last && b[end] != 0 { end += 1 }
+    std.text.from_utf8_lossy(b[from..end])
+}

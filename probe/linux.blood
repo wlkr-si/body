@@ -1,0 +1,230 @@
+namespace body.probe
+
+@target(os: "linux")
+pub shareable extern service Linux {
+    priv fn space(path: std.ffi.CStr, @ptr mut out: [u8]) -> i32 = "statfs";
+}
+
+priv const SPACE: u64 = 120
+priv const PAGE_SIZE: u64 = 6
+priv const TICKS_A_SECOND: u64 = 17
+priv const KERNEL_THREAD: u64 = 2_097_152
+priv const HOTTEST: u64 = 100_000
+priv const NEAR: u64 = 5000
+
+priv fn bytes(path: str) -> Vec<u8> needs { std.sys.Fs } { std.sys.Fs.read(path) ?? [] }
+
+priv fn words(path: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy(bytes(path)) }
+
+priv fn line(path: str) -> str needs { std.sys.Fs } { words(path).trim() }
+
+priv fn digits(b: [u8], from: u64) -> u64 {
+    let i = from
+    while i < b.len() && (b[i] == ' ' || b[i] == '\t') { i += 1 }
+    let n: u64 = 0
+    while i < b.len() && std.text.is_ascii_digit(b[i]) {
+        n = n * 10 + (b[i] - '0').to_u64()
+        i += 1
+    }
+    n
+}
+
+priv fn after(text: str, name: str) -> u64 {
+    let at = if text.starts_with(name) { 0 } else { (text.find("\n$name") ?? { return 0 }) + 1 }
+    digits(std.bytes.of_str(text), at + name.len())
+}
+
+priv fn number_in(path: str) -> u64 needs { std.sys.Fs } { digits(bytes(path), 0) }
+
+priv fn decimal(word: str) -> f64 { std.num.parse_f64(word) ?? 0.0 }
+
+priv fn linux_ticks() -> Ticks needs { std.sys.Fs } {
+    let first = words("/proc/stat").lines()
+    if first.is_empty() { return Ticks {} }
+    let n = [std.num.parse_u64(w) ?? 0 for w in first[0].split(" ") if !w.is_empty() && w != "cpu"]
+    if n.len() < 8 { return Ticks {} }
+    let busy = n[0] + n[1] + n[2] + n[5] + n[6] + n[7]
+    Ticks { busy, total: busy + n[3] + n[4] }
+}
+
+priv fn started_with(key: u64, otherwise: u64) -> u64 needs { std.sys.Fs } {
+    let b = bytes("/proc/self/auxv")
+    let at: u64 = 0
+    while at + 16 <= b.len() {
+        if le64(b, at) == key { return std.num.max(le64(b, at + 8), 1) }
+        at += 16
+    }
+    otherwise
+}
+
+priv fn released(name: str) -> str needs { std.sys.Fs } {
+    for l in words("/etc/os-release").lines() { if l.starts_with("$name=") { return body.part(l, name.len() + 1, l.len()).replace("\"", "").trim() } }
+    ""
+}
+
+priv fn chip_name(text: str) -> str {
+    let name = text.replace("(R)", "").replace("(TM)", "")
+    for mark in [" w/", " with ", " @ ", " CPU", " Processor"] {
+        let at = name.find(mark) ?? 0
+        if at > 0 { name = body.part(name, 0, at) }
+    }
+    name.trim()
+}
+
+priv fn field(text: str, name: str) -> str {
+    for l in text.lines() { if l.starts_with(name) { return body.part(l, (l.find(":") ?? name.len()) + 1, l.len()).trim() } }
+    ""
+}
+
+priv fn parts(root: str) -> Vec<str> needs { std.sys.Fs } { ["$root/${e.name}" for e in std.sys.Fs.list(root) ?? []] }
+
+priv fn sensor_of() -> (str, u64) needs { std.sys.Fs } {
+    for spot in parts("/sys/class/hwmon") {
+        let name = line("$spot/name")
+        if name != "k10temp" && name != "zenpower" && name != "coretemp" { continue }
+        let limit = number_in("$spot/temp1_crit")
+        return ("$spot/temp1_input", if limit == 0 { HOTTEST } else { limit })
+    }
+    ("", 0)
+}
+
+priv fn linux_heat(f: Fixed) -> str needs { std.sys.Fs } {
+    let now = if f.sensor.is_empty() { 0 } else { number_in(f.sensor) }
+    if now == 0 { return "unknown" }
+    if now + NEAR < f.limit { return "normal" }
+    for spot in parts("/sys/class/thermal") {
+        if line("$spot/type") == "Processor" && number_in("$spot/cur_state") > 0 { return "heavy" }
+    }
+    "warm"
+}
+
+priv fn linux_fixed() -> Fixed needs { std.sys.Fs } {
+    let stat = words("/proc/stat")
+    let cores: u32 = 0
+    for l in stat.lines() { if l.starts_with("cpu") && !l.starts_with("cpu ") { cores += 1 } }
+    let family = line("/sys/devices/virtual/dmi/id/product_family")
+    let model = if family.is_empty() { line("/sys/devices/virtual/dmi/id/product_name") } else { family }
+    let chip = chip_name(field(words("/proc/cpuinfo"), "model name"))
+    let name = released("NAME")
+    let (sensor, limit) = sensor_of()
+    Fixed {
+        cores: std.num.max(cores, 1),
+        memory: after(words("/proc/meminfo"), "MemTotal:") * 1024,
+        page: started_with(PAGE_SIZE, 4096),
+        booted: after(stat, "btime"),
+        chip: if chip.is_empty() { model.clone() } else { chip },
+        model,
+        kind: "linux",
+        system: "${if name.is_empty() { "Linux" } else { name }} ${released("VERSION_ID")}".trim(),
+        numer: 1_000_000_000,
+        denom: started_with(TICKS_A_SECOND, 100),
+        sensor,
+        limit,
+        cells: [p.clone() for p in parts("/sys/class/power_supply") if line("$p/type") == "Battery" && line("$p/scope") != "Device"],
+    }
+}
+
+priv fn stalled(text: str, who: str) -> f64 {
+    for l in text.lines() {
+        if !l.starts_with(who) { continue }
+        let at = (l.find("avg10=") ?? { return 0.0 }) + 6
+        return decimal(body.part(l, at, l.find_from(" ", at) ?? l.len()))
+    }
+    0.0
+}
+
+priv fn shortage(left: u64, total: u64) -> str needs { std.sys.Fs } {
+    let waits = words("/proc/pressure/memory")
+    let share = left.to_f64() / std.num.max(total, 1).to_f64()
+    if share < 0.03 || stalled(waits, "full") >= 10.0 { return "critical" }
+    if share < 0.1 || stalled(waits, "some") >= 10.0 { return "warning" }
+    "normal"
+}
+
+priv fn space() -> (u64, u64) needs { Linux } {
+    if !(std.os.target() is .Linux) { return (0, 0) }
+    let b = std.bytes.Bytes.zeroed(SPACE)
+    let room = b.slice_mut(0, SPACE)
+    if Linux.space(c"/home", mut room) != 0 && Linux.space(c"/", mut room) != 0 { return (0, 0) }
+    let block = if le64(b, 72) == 0 { le64(b, 8) } else { le64(b, 72) }
+    (le64(b, 16) * block, le64(b, 32) * block)
+}
+
+priv fn linux_vitals(f: Fixed, cpu: f64, at: u64) -> body.Vitals needs { Linux, std.sys.Fs } {
+    let loads = line("/proc/loadavg").split(" ")
+    let memory = words("/proc/meminfo")
+    let left = std.num.min(after(memory, "MemAvailable:") * 1024, f.memory)
+    let (disk_total, disk_free) = space()
+    let charge: u64 = 0
+    let draining = false
+    for cell in f.cells {
+        charge += number_in("$cell/capacity")
+        if line("$cell/status") == "Discharging" { draining = true }
+    }
+    body.Vitals {
+        at,
+        cores: f.cores,
+        cpu,
+        sustained: cpu,
+        load: decimal(loads.get_view(0) ?? ""),
+        load_5: decimal(loads.get_view(1) ?? ""),
+        load_15: decimal(loads.get_view(2) ?? ""),
+        memory_total: f.memory,
+        memory_used: f.memory - left,
+        memory_pressure: shortage(left, f.memory),
+        swap_used: after(memory, "SwapTotal:").saturating_sub(after(memory, "SwapFree:")) * 1024,
+        disk_total,
+        disk_free,
+        heat: linux_heat(f),
+        battery: if f.cells.is_empty() { .None } else { .Some(charge.to_f64() / f.cells.len().to_f64() / 100.0) },
+        on_battery: draining,
+        booted: f.booted,
+    }
+}
+
+priv fn figures(b: [u8], from: u64) -> Vec<u64> {
+    let out: Vec<u64> = Vec.with_capacity(52)
+    let i = from
+    while i < b.len() {
+        out.push(digits(b, i))
+        while i < b.len() && b[i] != ' ' { i += 1 }
+        i += 1
+    }
+    out
+}
+
+priv fn linux_procs(f: Fixed) -> Vec<Proc> needs { std.sys.Fs } {
+    let out: Vec<Proc> = Vec.with_capacity(512)
+    for e in std.sys.Fs.list("/proc") ?? [] {
+        if !std.text.is_ascii_digit(e.name.byte(0)) { continue }
+        let text = words("/proc/${e.name}/stat")
+        let open = text.find("(") ?? { continue }
+        let close = text.rfind(")") ?? { continue }
+        let n = figures(std.bytes.of_str(text), close + 2)
+        if n.len() < 22 || n[6] & KERNEL_THREAD != 0 { continue }
+        out.push(Proc {
+            pid: digits(std.bytes.of_str(e.name), 0).to_u32(),
+            parent: n[1].to_u32(),
+            started: f.booted + n[19] / f.denom,
+            comm: body.part(text, open + 1, close),
+            spent: (n[11] + n[12]) * (f.numer / f.denom),
+            resident: n[21] * f.page,
+        })
+    }
+    out
+}
+
+priv fn linux_footprint(p: Proc) -> u64 needs { std.sys.Fs } {
+    let text = words("/proc/${p.pid}/status")
+    let own = (after(text, "RssAnon:") + after(text, "VmSwap:")) * 1024
+    if own == 0 { p.resident } else { own }
+}
+
+priv fn linked(path: str) -> str needs { std.sys.Fs } {
+    let to = std.sys.Fs.read_link(path) ?? ""
+    if to.ends_with(" (deleted)") { body.part(to, 0, to.len() - 10) } else { to }
+}
+
+priv fn linux_program(pid: u32) -> str needs { std.sys.Fs } { linked("/proc/$pid/exe") }
+
+priv fn linux_folder(pid: u32) -> str needs { std.sys.Fs } { linked("/proc/$pid/cwd") }

@@ -559,7 +559,7 @@ priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, body.probe.Kernel, std.tasks.PoolTasks } {
+    provide { std.sys.Host, body.probe.Mach, body.probe.Linux, std.tasks.PoolTasks } {
         std.sys.Process.ignore_sigpipe()
         let json = std.os.args().any({ a => a == "--json" })
         try {

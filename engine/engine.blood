@@ -209,7 +209,7 @@ priv fn Engine.linked(mut e: Engine) -> Links needs { std.sys.Fs, std.sys.Net, s
     fresh
 }
 
-priv fn Engine.about(e: Engine) -> str { "${e.fixed.chip}, ${e.fixed.cores} cores, ${body.size(e.fixed.memory)}, macOS ${e.fixed.system}" }
+priv fn Engine.about(e: Engine) -> str { "${e.fixed.chip}, ${e.fixed.cores} cores, ${body.size(e.fixed.memory)}, ${e.fixed.system}" }
 
 priv fn Engine.machines(mut e: Engine) -> Vec<body.Machine> needs { Outside } {
     if !e.resident {

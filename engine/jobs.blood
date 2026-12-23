@@ -39,7 +39,7 @@ priv fn agent(path: str, comm: str) -> str {
     }
 }
 
-priv fn Watch.known(mut w: Watch, p: body.probe.Proc) needs { body.probe.Kernel } {
+priv fn Watch.known(mut w: Watch, p: body.probe.Proc) needs { std.sys.Fs, body.probe.Kernel } {
     let pid = p.pid.to_u64()
     if w.names.get_view(pid) is .Some(n) && n.started == p.started { return }
     let path = body.probe.program(p.pid)
