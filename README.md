@@ -44,7 +44,7 @@ That links the `body` command into `~/.local/bin` and starts the resident, now a
 | Mac | `~/Applications/Body.app` | `~/Library/LaunchAgents/si.wlkr.body.plist` |
 | Omarchy | `~/.local/share/body`, with an entry in the launcher | `~/.config/systemd/user/si.wlkr.body.service` |
 
-While the app is open it also has a figure in the menu bar, or in Omarchy's bar, that lights one bar when the machine is calm, two when it is busy and three when it is overloaded. Closing the window leaves the figure there. If you use a Mac utility that quits apps when their last window closes, the figure goes too. The resident keeps running.
+While the app is open it also has a figure in the menu bar, or in Omarchy's bar, that lights one bar when the machine is calm, two when it is busy and three when it is overloaded. Closing the window leaves the figure there. Omarchy puts new figures behind the arrow in its bar until you pin them. If you use a Mac utility that quits apps when their last window closes, the figure goes too. The resident keeps running.
 
 Then give it to your agents:
 
