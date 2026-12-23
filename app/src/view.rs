@@ -38,7 +38,7 @@ fn bar(s: &Body, k: Look, cx: &Cx<Body>) -> El {
 
 fn away(s: &Body, k: Look) -> El {
     let mut words = col().items_center().gap(10.0).child(text("One body for every agent.").font(look::TITLE).color(k.ink).role("heading")).child(
-        text("Body runs quietly in the background and starts when you log in. Everything stays on this machine.")
+        text("Body runs quietly in the background and starts when you log in.")
             .font(look::PLAIN)
             .color(k.soft)
             .wrap()

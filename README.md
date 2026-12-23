@@ -136,8 +136,7 @@ An agent can set Body up, use it, look at it and fix it without touching the mou
 
 Nothing takes the mouse or keyboard, and only `body window show --front` takes the front. No command stops to ask a question. What Body replaces or removes of yours goes to its trash, so there is no `--yes`. Commands that answer take `--json`, errors included, and each kind of error has its own exit code, such as 6 when something changed since you read it. Asking for something that is already so succeeds and says `"changed":false`.
 
-Steps press the real buttons and change your real files. To practise, set both `HOME` and `BODY_HOME` to another folder and run `body serve` there. If you use Yoke, also set the `yoke` setting to a folder inside it, or Body still finds your real team.
-
+Steps press the real buttons and change your real files. To practise, set both `HOME` and `BODY_HOME` to another folder and run `body serve` there.
 ## What it reads
 
 Body reads your files where they are and notices when they change. It copies one only to keep the earlier version before changing it.
@@ -213,7 +212,7 @@ Measured on an M1 Max with a made-up home of 383 memories, 136 skills and 10 rul
 - Body runs on one machine. It knows whether your other machines are online and what you said they can do. It does not know how busy they are, and it does not run anything on them.
 - Processor use by processes that belong to macOS or another user shows as one line.
 - Gemini, Antigravity, OpenCode and Pi get the global file only: no live facts, warnings or chat scripts.
-- [Blood](https://blood-lang.org) and [Rune](https://github.com/anomalyco/rune) are both pre-release. Body uses neither Blood's cryptography nor its TLS.
+- [Blood](https://blood-lang.org) and [Rune](https://github.com/anomalyco/rune) are both pre-release. From Blood's cryptography, which nobody has audited, Body uses only SHA-256, to notice when a file has changed and whether Codex has approved its hook. It uses none of its TLS.
 
 ## Inside
 
