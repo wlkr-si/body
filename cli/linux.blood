@@ -1,0 +1,51 @@
+namespace body.cli
+
+priv fn quoted(text: str) -> str { "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("%", "%%")}\"" }
+
+priv fn linux_home(root: str) -> str { quoted("BODY_HOME=$root") }
+
+priv fn linux_program(program: str) -> str { quoted(program.replace("$", "$$")) }
+
+priv fn linux_wording(program: str, root: str, path: str) -> str {
+    """
+[Unit]
+Description=Body, one understanding of you and your machines for every agent
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=${linux_program(program)} serve
+Environment=${linux_home(root)}
+Environment=${quoted("PATH=$path")}
+StandardError=append:${root.replace("%", "%%")}/run/body.log
+Restart=on-failure
+RestartSec=1
+RestartSteps=4
+RestartMaxDelaySec=10
+UMask=0077
+
+[Install]
+WantedBy=default.target
+"""
+}
+
+priv fn linux_spot() -> str needs { std.sys.Env } {
+    "${std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.config"}/systemd/user/$LABEL.service"
+}
+
+priv fn systemd(move words: Vec<str>) -> bool needs { std.sys.Process } fails { std.sys.IoError } {
+    let args: Vec<str> = ["--user", "--quiet"]
+    args.append_move(move words)
+    launch("/usr/bin/systemctl", args)?.status is .Code { code: 0 }
+}
+
+priv fn linux_begin() needs { World } fails { std.sys.IoError } {
+    let _ = systemd(["daemon-reload"])?
+    let _ = systemd(["enable", "--now", "$LABEL.service"])?
+}
+
+priv fn linux_end() needs { World } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(linux_spot())? { return }
+    let _ = systemd(["disable", "--now", "$LABEL.service"])?
+    std.sys.Fs.remove(linux_spot())?
+    let _ = systemd(["daemon-reload"])?
+}

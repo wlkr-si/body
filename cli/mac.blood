@@ -1,0 +1,39 @@
+namespace body.cli
+
+priv fn mac_wording(program: str, home_dir: str, path: str) -> str {
+    let clean = path.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    """
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>$program</string><string>serve</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$clean</string><key>BODY_HOME</key><string>$home_dir</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardErrorPath</key><string>$home_dir/run/body.log</string>
+</dict>
+</plist>
+"""
+}
+
+priv fn mac_home(root: str) -> str { "<key>BODY_HOME</key><string>$root</string>" }
+
+priv fn mac_program(program: str) -> str { "<string>$program</string>" }
+
+priv fn mac_spot() -> str needs { std.sys.Env } { "${std.sys.Env.var("HOME") ?? ""}/Library/LaunchAgents/$LABEL.plist" }
+
+priv fn domain() -> str needs { std.sys.Process } fails { std.sys.IoError } { "gui/${launch("/usr/bin/id", ["-u"])?.stdout.trim()}" }
+
+priv fn mac_begin() needs { World } fails { std.sys.IoError } {
+    for _try in 0..20u64 {
+        let done = launch("/bin/launchctl", ["bootstrap", domain()?, mac_spot()])?
+        if done.status is .Code { code } && code == 0 { break }
+        std.time.sleep(std.time.millis(250))
+    }
+}
+
+priv fn mac_end() needs { World } fails { std.sys.IoError } { let _ = launch("/bin/launchctl", ["bootout", "${domain()?}/$LABEL"])? }

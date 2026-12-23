@@ -2,33 +2,21 @@ namespace body.cli
 
 priv const LABEL: str = "si.wlkr.body"
 
-priv fn plist(program: str, home_dir: str, path: str) -> str {
-    let clean = path.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    """
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>$program</string><string>serve</string></array>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$clean</string><key>BODY_HOME</key><string>$home_dir</string></dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-  <key>ProcessType</key><string>Interactive</string>
-  <key>ThrottleInterval</key><integer>10</integer>
-  <key>StandardErrorPath</key><string>$home_dir/run/body.log</string>
-</dict>
-</plist>
-"""
-}
-
 pub fn launch(program: str, move args: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
     std.sys.Process.run_status(std.sys.Command { program: program.clone(), args, cwd: "/", stdout: .Capture, stderr: .MergeStdout, timeout_ns: 30_000_000_000 })?
 }
 
-priv fn spot() -> str needs { std.sys.Env } { "${std.sys.Env.var("HOME") ?? ""}/Library/LaunchAgents/$LABEL.plist" }
+priv fn spot() -> str needs { std.sys.Env } { if std.os.target() is .Linux { linux_spot() } else { mac_spot() } }
 
-priv fn domain() -> str needs { std.sys.Process } fails { std.sys.IoError } { "gui/${launch("/usr/bin/id", ["-u"])?.stdout.trim()}" }
+priv fn wording(program: str, root: str, path: str) -> str { if std.os.target() is .Linux { linux_wording(program, root, path) } else { mac_wording(program, root, path) } }
+
+priv fn says_home(root: str) -> str { if std.os.target() is .Linux { linux_home(root) } else { mac_home(root) } }
+
+priv fn says_program(program: str) -> str { if std.os.target() is .Linux { linux_program(program) } else { mac_program(program) } }
+
+priv fn begin() needs { World } fails { std.sys.IoError } { if std.os.target() is .Linux { linux_begin()? } else { mac_begin()? } }
+
+priv fn end() needs { World } fails { std.sys.IoError } { if std.os.target() is .Linux { linux_end()? } else { mac_end()? } }
 
 priv fn waiting(up: bool) -> bool needs { std.sys.Unix, std.sys.Net, std.sys.Env, std.sys.Clock } {
     for _try in 0..600u64 {
@@ -52,7 +40,7 @@ pub struct Manner { pub dry: bool, pub json: bool }
 
 priv fn elsewhere() -> bool needs { std.sys.Fs, std.sys.Env } {
     let text = body.engine.text_of(spot())
-    !text.is_empty() && !text.contains("<key>BODY_HOME</key><string>${home()}</string>")
+    !text.is_empty() && !text.contains(says_home(home()))
 }
 
 priv const TAKEN: str = "Body already starts at login for another home. Leave out BODY_HOME to manage that one, or use body serve to run this one by hand."
@@ -60,7 +48,7 @@ priv const TAKEN: str = "Body already starts at login for another home. Leave ou
 pub fn up(how: Manner) -> u8 needs { World } fails { std.sys.IoError } {
     if elsewhere() { return sorry(TAKEN, "refused", how.json) }
     let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?
-    if answers() && body.engine.text_of(spot()).contains("<string>$program</string>") {
+    if answers() && body.engine.text_of(spot()).contains(says_program(program)) {
         told(how.json, Standing { resident: true, login: spot(), home: home(), changed: false, dry: how.dry }, "Body is already resident and starts when you log in.")?
         return 0
     }
@@ -79,16 +67,12 @@ priv fn start(program: str, how: Manner) -> u8 needs { World } fails { std.sys.I
         return 0
     }
     body.engine.settle_in(root)?
-    std.sys.Fs.make_dir_all("${std.sys.Env.var("HOME") ?? ""}/Library/LaunchAgents")?
-    let text = plist(program, root, std.sys.Env.var("PATH") ?? "/usr/bin:/bin")
-    let _ = launch("/bin/launchctl", ["bootout", "${domain()?}/$LABEL"])?
+    std.sys.Fs.make_dir_all(body.engine.above(spot()))?
+    let text = wording(program, root, std.sys.Env.var("PATH") ?? "/usr/bin:/bin")
+    end()?
     let _ = waiting(false)
     std.sys.Fs.write_atomic(spot(), text)?
-    for _try in 0..20u64 {
-        let done = launch("/bin/launchctl", ["bootstrap", domain()?, spot()])?
-        if done.status is .Code { code } && code == 0 { break }
-        std.time.sleep(std.time.millis(250))
-    }
+    begin()?
     if waiting(true) {
         told(how.json, Standing { resident: true, login: spot(), home: root.clone() }, "Body is resident and starts when you log in.")?
         return 0
@@ -106,7 +90,7 @@ pub fn down(how: Manner) -> u8 needs { World } fails { std.sys.IoError } {
         told(how.json, Standing { resident: answers(), login: spot(), home: home(), dry: true }, "Would stop the resident and remove ${spot()}. Your memories stay in ${home()}.")?
         return 0
     }
-    let _ = launch("/bin/launchctl", ["bootout", "${domain()?}/$LABEL"])?
+    end()?
     if std.sys.Fs.exists(spot())? { std.sys.Fs.remove(spot())? }
     let _ = waiting(false)
     told(how.json, Standing { resident: false, login: "", home: home() }, "Body is no longer resident. Your memories stay in ${home()}.")?
