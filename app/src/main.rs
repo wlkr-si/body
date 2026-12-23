@@ -39,11 +39,11 @@ fn keys(s: &mut Body, event: &KeyEvent, tx: &mut Tx) -> bool {
             s.go(Tab::Memory, tx);
         }
         Key::Command('n') => s.compose(tx),
+        Key::Command('s') if s.tab == Tab::Context && s.rules.sheet.is_some() => rules::save(s, tx),
         Key::Command('w') => tx.close_window(),
         Key::Down if s.tab == Tab::Memory && s.draft.is_none() => s.step(1, tx),
         Key::Up if s.tab == Tab::Memory && s.draft.is_none() => s.step(-1, tx),
         Key::Escape if s.draft.is_some() => s.draft = None,
-        Key::Escape if s.me.is_some() => s.me = None,
         Key::Escape if s.notice.is_some() => s.notice = None,
         _ => return false,
     }
@@ -113,7 +113,7 @@ fn main() {
             }),
             ("me", |s| {
                 s.tab = Tab::Context;
-                s.open_me();
+                rules::begin(s, rules::ME);
             }),
         ],
         ..AppSpec::without_init("Body", (1080.0, 760.0), view::view)

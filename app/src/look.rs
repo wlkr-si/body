@@ -169,6 +169,7 @@ pub fn segmented(
     let mut kit = kit(k);
     kit.ty.ui = TextStyle { weight: 500.0, ..SMALL };
     kit.segments_fit_labels = true;
+    kit.c.border_focus = k.live;
     kit.metrics.segmented = Some(SegmentedMetrics { height: 32.0, padding_x: PAD, radius: 6.0, inset: INSET, gap: 0.0 });
     kit.metrics.focus_ring = Some(FocusRingMetrics { width: 2.0, offset: 0.0 });
     let names: Vec<&str> = options.iter().map(|(_, name)| *name).collect();

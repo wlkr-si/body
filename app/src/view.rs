@@ -88,7 +88,7 @@ pub fn view(s: &Body, cx: &mut Cx<Body>) -> El {
 
 fn content(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
     let page = col().key("body").w_full().h_full().child(bar(s, k, cx));
-    if s.away {
+    if s.away && !(s.tab == Tab::Context && s.rules.sheet.is_some()) {
         return page.child(away(s, k));
     }
     if s.tab == Tab::Memory {

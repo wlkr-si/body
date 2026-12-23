@@ -5,7 +5,7 @@ use std::time::Duration;
 use rune::{AppHandle, TextEdit, Tx};
 use serde_json::json;
 
-use crate::line::{self, Context, Failed, Fleet, Found, Kept, Links, Me, Now, Page, Placement, Stack, Trend};
+use crate::line::{self, Context, Failed, Fleet, Found, Kept, Links, Now, Page, Placement, Stack, Trend};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -18,14 +18,8 @@ pub enum Tab {
     Yoke,
 }
 
-pub const TABS: [(Tab, &str); 6] = [
-    (Tab::Now, "Now"),
-    (Tab::Memory, "Memory"),
-    (Tab::Fleet, "Fleet"),
-    (Tab::Tools, "Tools"),
-    (Tab::Context, "Context"),
-    (Tab::Yoke, "Yoke"),
-];
+pub const TABS: [(Tab, &str); 6] =
+    [(Tab::Now, "Now"), (Tab::Memory, "Memory"), (Tab::Fleet, "Fleet"), (Tab::Tools, "Tools"), (Tab::Context, "Context"), (Tab::Yoke, "Yoke")];
 
 pub const SPANS: [(&str, &str, u64); 3] = [("span-1h", "1 hour", 60), ("span-6h", "6 hours", 360), ("span-24h", "24 hours", 1440)];
 
@@ -84,7 +78,6 @@ pub struct Body {
     pub picked: Option<String>,
     pub page: Option<Page>,
     pub draft: Option<Draft>,
-    pub me: Option<Draft>,
     pub notice: Option<Notice>,
     pub copied: bool,
     pub needs: TextEdit,
@@ -119,7 +112,6 @@ impl Body {
             picked: None,
             page: None,
             draft: None,
-            me: None,
             notice: None,
             copied: false,
             needs: TextEdit::new(""),
@@ -312,48 +304,12 @@ impl Body {
         self.later(
             move || line::ask::<Kept>(json!({ "ask": "restore", "id": notice.undo })),
             |s, r| match r {
+                Ok(_) if s.tab == Tab::Context => crate::rules::open(s),
                 Ok(kept) => {
                     s.pick(Some(kept.id));
                     s.search();
                 }
                 Err(Failed::Said(why)) => s.say(why),
-                Err(Failed::Away) => {}
-            },
-        );
-    }
-
-    pub fn edit_me(&mut self, tx: &mut Tx) {
-        self.open_me();
-        tx.focus("me-text", false);
-    }
-
-    pub fn open_me(&mut self) {
-        self.me = Some(Draft::default());
-        self.later(
-            || line::simple::<Me>("me"),
-            |s, r| {
-                if let (Some(draft), Ok(me)) = (&mut s.me, r) {
-                    draft.text = TextEdit::new(me.text.trim_end());
-                }
-            },
-        );
-    }
-
-    pub fn keep_me(&mut self) {
-        let Some(draft) = &self.me else { return };
-        let request = json!({ "ask": "set-me", "text": draft.text.text });
-        self.later(
-            move || line::ask::<Kept>(request),
-            |s, r| match r {
-                Ok(_) => {
-                    s.me = None;
-                    s.brief();
-                }
-                Err(Failed::Said(why)) => {
-                    if let Some(draft) = &mut s.me {
-                        draft.trouble = why;
-                    }
-                }
                 Err(Failed::Away) => {}
             },
         );

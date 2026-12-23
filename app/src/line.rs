@@ -208,9 +208,13 @@ fn send(request: &Value) -> std::io::Result<String> {
     Ok(reply)
 }
 
+pub fn tell(request: &Value) -> Result<Value, Failed> {
+    let reply = send(request).map_err(|_| Failed::Away)?;
+    serde_json::from_str(&reply).map_err(|_| Failed::Away)
+}
+
 pub fn ask<T: DeserializeOwned>(request: Value) -> Result<T, Failed> {
-    let reply = send(&request).map_err(|_| Failed::Away)?;
-    let value: Value = serde_json::from_str(&reply).map_err(|_| Failed::Away)?;
+    let value = tell(&request)?;
     if let Some(error) = value.get("error").and_then(Value::as_str) {
         return Err(Failed::Said(error.to_owned()));
     }
