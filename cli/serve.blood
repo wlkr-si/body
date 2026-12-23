@@ -105,6 +105,7 @@ pub fn serve() -> u8 needs { World } fails { std.sys.IoError } {
 priv fn watch(mut e: body.engine.Engine, listener: std.os.Fd, signals: std.sys.SignalWatcher, mut poller: std.sys.Poller, inbox: std.sync.Channel<bool>, outbox: std.sync.Channel<body.engine.Slow>) needs { World } fails { std.sys.IoError } {
     let next = std.sys.Clock.now() + 1_000_000_000
     let events: Vec<std.sys.PollEvent> = []
+    let beats: u64 = 0
     say("resident at ${door()}")
     loop {
         while outbox.try_recv() is .Ok(news) { e.learn(move news) }
@@ -115,6 +116,8 @@ priv fn watch(mut e: body.engine.Engine, listener: std.os.Fd, signals: std.sys.S
         let now = std.sys.Clock.now()
         if now >= next {
             e.tick()
+            beats += 1
+            if beats % 12 == 1 { e.keep_up() }
             next = std.sys.Clock.now() + TICK
             continue
         }

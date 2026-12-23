@@ -1,0 +1,5 @@
+namespace body.cli
+
+pub fn hook(event: str, agent: str) -> u8 needs { World } fails { std.sys.IoError } {
+    sorry("The ${agent} ${event} hook is not built yet.", "failed", false)
+}

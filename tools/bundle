@@ -7,7 +7,7 @@ jobs=${BODY_JOBS:-4}
 mkdir -p build
 blood build body.cli.main --opt 3 -o build/body
 app=build/Body.app
-window=app/target/release/Body
+window=${CARGO_TARGET_DIR:-app/target}/release/Body
 if [ "${1:-}" = "--core" ] && [ -x "$app/Contents/MacOS/Body" ]; then
   window=build/window
   cp "$app/Contents/MacOS/Body" "$window"

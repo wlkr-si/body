@@ -36,6 +36,10 @@ priv fn about_settings() -> Vec<Field> {
         Field { key: "general", kind: "list", about: "Projects whose preferences apply everywhere" },
         Field { key: "pointers", kind: "json", about: "Files to point agents at: a list of title and path" },
         Field { key: "tailnet", kind: "bool", about: "Ask Tailscale which machines are online" },
+        Field { key: "agents", kind: "list", about: "Agents whose global file Body writes and keeps current: claude, codex, gemini, opencode, pi" },
+        Field { key: "loads", kind: "json", about: "What agents get: a list of id, load (always, needed or off) and projects. Easier with body rules load" },
+        Field { key: "rules", kind: "text", about: "The folder new rules are written to; ~/.body/rules unless set" },
+        Field { key: "yoke", kind: "text", about: "The folder with Yoke's team.json and models.json; found from the yoke command unless set" },
     ]
 }
 

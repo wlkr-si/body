@@ -1,0 +1,9 @@
+namespace body.cli
+
+pub fn keep_agents(what: Keep) -> u8 needs { World } fails { std.sys.IoError } {
+    match what {
+        .List { json } => show(body.engine.Request { ask: "agents" }, json)?,
+        .Publish { dry_run, json } => show(body.engine.Request { ask: "publish", dry: dry_run }, json)?,
+        .On { json, .. } | .Off { json, .. } => sorry("Not built yet.", "failed", json),
+    }
+}

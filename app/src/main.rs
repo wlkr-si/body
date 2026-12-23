@@ -3,7 +3,9 @@
 mod line;
 mod look;
 mod pages;
+mod rules;
 mod state;
+mod team;
 mod tray;
 mod view;
 
@@ -28,7 +30,7 @@ static FONTS: &[&[u8]] = &[
 
 fn keys(s: &mut Body, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
-        Key::Command(n @ '1'..='5') => {
+        Key::Command(n @ '1'..='6') => {
             tx.instant();
             s.go(TABS[n as usize - '1' as usize].0, tx);
         }
@@ -103,6 +105,7 @@ fn main() {
             ("fleet", |s| s.tab = Tab::Fleet),
             ("tools", |s| s.tab = Tab::Tools),
             ("context", |s| s.tab = Tab::Context),
+            ("yoke", |s| s.tab = Tab::Yoke),
             ("away", |s| s.away = true),
             ("compose", |s| {
                 s.tab = Tab::Memory;

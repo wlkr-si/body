@@ -1,0 +1,15 @@
+namespace body.cli
+
+pub fn scripts(what: Job) -> u8 needs { World } fails { std.sys.IoError, std.Malformed } {
+    match what {
+        .List { json } => show(body.engine.Request { ask: "scripts" }, json)?,
+        .Show { name, json } => show(body.engine.Request { ask: "script", id: name.clone() }, json)?,
+        .Write { name, source, about, runs, programs, folders, dry_run, json } => {
+            show(body.engine.Request { ask: "write-script", id: name.clone(), text: given(source)?, about: about.clone(), runs: runs.clone(), programs: programs.clone(), folders: folders.clone(), dry: dry_run }, json)?
+        }
+        .On { name, dry_run, json } => show(body.engine.Request { ask: "switch-script", id: name.clone(), on: .Some(true), dry: dry_run }, json)?,
+        .Off { name, dry_run, json } => show(body.engine.Request { ask: "switch-script", id: name.clone(), on: .Some(false), dry: dry_run }, json)?,
+        .Drop { name, dry_run, json } => show(body.engine.Request { ask: "drop-script", id: name.clone(), dry: dry_run }, json)?,
+        .Run { json, .. } => sorry("Not built yet.", "failed", json),
+    }
+}

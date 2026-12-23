@@ -98,6 +98,7 @@ fn content(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
         Tab::Now => pages::now::view(s, k, cx),
         Tab::Fleet => pages::fleet::view(s, k, cx),
         Tab::Tools => pages::tools::view(s, k, cx),
+        Tab::Yoke => pages::yoke::view(s, k, cx),
         _ => pages::context::view(s, k, cx),
     };
     page.child(

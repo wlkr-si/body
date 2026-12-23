@@ -46,6 +46,15 @@ pub struct Request {
     pub minutes: u64 = 60
     pub points: u64 = 60
     pub dry: bool = false
+    pub load: str = ""
+    pub projects: Vec<str> = []
+    pub mark: str = ""
+    pub agent: str = ""
+    pub session: str = ""
+    pub runs: str = ""
+    pub programs: Vec<str> = []
+    pub folders: Vec<str> = []
+    pub on: Option<bool> = .None
 }
 
 @derive(std.Json)
@@ -70,6 +79,8 @@ pub struct Context {
     pub text: str
     pub project: str
     pub tokens: u64
+    pub standing: str = ""
+    pub live: str = ""
 }
 
 @derive(std.Json)
@@ -220,7 +231,7 @@ priv fn Engine.machines(mut e: Engine) -> Vec<body.Machine> needs { Outside } {
     fleet(e.home, peers, e.host, e.fixed, e.tools.offers(), e.vitals.judge().state)
 }
 
-priv fn Engine.now(e: Engine) -> Now {
+pub fn Engine.now(e: Engine) -> Now {
     let verdict = e.vitals.judge()
     Now { machine: if e.home.config.name.is_empty() { e.host.clone() } else { e.home.config.name.clone() }, about: e.about(), vitals: e.vitals.clone(), advice: verdict.advice(), verdict, jobs: e.watch.jobs.clone(), resident: e.resident }
 }
@@ -357,6 +368,11 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
             e.home.reload()
             std.json.encode(done)
         }
+        "rules" | "load" | "write-rule" | "drop-rule" => e.on_rules(r)?,
+        "agents" | "publish" => e.on_agents(r)?,
+        "start" | "message" => e.on_chat(r)?,
+        "team" | "yoke" | "set-team" => e.on_yoke(r)?,
+        "scripts" | "script" | "write-script" | "switch-script" | "drop-script" | "ran" => e.on_scripts(r)?,
         "describe" => std.json.encode(guide()),
         "links" => std.json.encode(e.linked()),
         "stack" => {

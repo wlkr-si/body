@@ -1,0 +1,14 @@
+namespace body.cli
+
+pub fn given(source: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if source == "-" { words_of(source)? } else { body.engine.text_of(here(source)) }
+}
+
+pub fn rules(what: Rule) -> u8 needs { World } fails { std.sys.IoError, std.Malformed } {
+    match what {
+        .List { json } => show(body.engine.Request { ask: "rules" }, json)?,
+        .Load { id, load, projects, dry_run, json } => show(body.engine.Request { ask: "load", id: id.clone(), load: load.clone(), projects: projects.clone(), dry: dry_run }, json)?,
+        .Write { source, id, title, mark, dry_run, json } => show(body.engine.Request { ask: "write-rule", id: id.clone(), title: title.clone(), mark: mark.clone(), text: given(source)?, dry: dry_run }, json)?,
+        .Drop { id, dry_run, json } => show(body.engine.Request { ask: "drop-rule", id: id.clone(), dry: dry_run }, json)?,
+    }
+}

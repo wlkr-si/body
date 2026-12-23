@@ -15,10 +15,17 @@ pub enum Tab {
     Fleet,
     Tools,
     Context,
+    Yoke,
 }
 
-pub const TABS: [(Tab, &str); 5] =
-    [(Tab::Now, "Now"), (Tab::Memory, "Memory"), (Tab::Fleet, "Fleet"), (Tab::Tools, "Tools"), (Tab::Context, "Context")];
+pub const TABS: [(Tab, &str); 6] = [
+    (Tab::Now, "Now"),
+    (Tab::Memory, "Memory"),
+    (Tab::Fleet, "Fleet"),
+    (Tab::Tools, "Tools"),
+    (Tab::Context, "Context"),
+    (Tab::Yoke, "Yoke"),
+];
 
 pub const SPANS: [(&str, &str, u64); 3] = [("span-1h", "1 hour", 60), ("span-6h", "6 hours", 360), ("span-24h", "24 hours", 1440)];
 
@@ -87,6 +94,8 @@ pub struct Body {
     pub stack: Stack,
     pub folder: String,
     pub context: Option<Context>,
+    pub rules: crate::rules::Desk,
+    pub team: crate::team::Desk,
     pub landed: u64,
     searches: u64,
     places: u64,
@@ -120,13 +129,15 @@ impl Body {
             stack: Stack::default(),
             folder: String::new(),
             context: None,
+            rules: crate::rules::Desk::default(),
+            team: crate::team::Desk::default(),
             landed: 0,
             searches: 0,
             places: 0,
         }
     }
 
-    fn later<T: Send + 'static>(
+    pub fn later<T: Send + 'static>(
         &mut self,
         work: impl FnOnce() -> Result<T, Failed> + Send + 'static,
         land: impl FnOnce(&mut Body, Result<T, Failed>) + Send + 'static,
@@ -187,7 +198,11 @@ impl Body {
                     },
                 );
             }
-            Tab::Context => self.brief(),
+            Tab::Context => {
+                self.brief();
+                crate::rules::open(self);
+            }
+            Tab::Yoke => crate::team::open(self),
         }
     }
 
@@ -406,5 +421,7 @@ impl Body {
         self.links = line::simple("links").unwrap_or_default();
         self.stack = line::simple("stack").unwrap_or_default();
         self.context = line::ask(json!({ "ask": "context", "folder": self.folder })).ok();
+        crate::rules::open(self);
+        crate::team::open(self);
     }
 }

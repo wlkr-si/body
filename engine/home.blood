@@ -14,12 +14,23 @@ pub struct Pointer {
 }
 
 @derive(std.Json)
+pub struct Load {
+    pub id: str
+    pub load: str = "needed"
+    pub projects: Vec<str> = []
+}
+
+@derive(std.Json)
 pub struct Config {
     pub name: str = ""
     pub sources: Vec<Source> = []
     pub general: Vec<str> = []
     pub pointers: Vec<Pointer> = []
     pub tailnet: bool = true
+    pub agents: Vec<str> = []
+    pub loads: Vec<Load> = []
+    pub rules: str = ""
+    pub yoke: str = ""
 }
 
 pub struct Home {
