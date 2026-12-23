@@ -1,6 +1,6 @@
 namespace body
 
-pub struct Hook { pub event: str, pub command: str, pub tail: str }
+pub struct Hook { pub event: str, pub command: str, pub tail: str, pub was: str = "" }
 
 @derive(Copy)
 pub struct Place { pub group: u64, pub at: u64 }
@@ -122,12 +122,31 @@ priv fn seat(s: str, open: u64, key: str) -> Option<u64> {
     found
 }
 
-priv fn mine(command: str, hook: Hook) -> bool {
-    if command == hook.command { return true }
-    if !command.ends_with(" ${hook.tail}") { return false }
-    let program = part(command, 0, command.len() - hook.tail.len()).trim().replace("'", "").replace("\"", "")
-    program == "body" || program.ends_with("/body")
+priv fn bare(word: str) -> bool {
+    for i in 0..word.len() {
+        let c = word.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != '/' && c != '.' && c != '-' && c != '_' { return false }
+    }
+    true
 }
+
+pub fn quoted(path: str) -> str { if bare(path) { path.clone() } else { "'${path.replace("'", "'\\''")}'" } }
+
+priv fn unquoted(word: str) -> str {
+    if bare(word) { return word.clone() }
+    if word.len() < 2 || !word.starts_with("'") || !word.ends_with("'") { return "" }
+    let path = part(word, 1, word.len() - 1).replace("'\\''", "'")
+    if quoted(path) == word { path } else { "" }
+}
+
+priv fn mine(command: str, hook: Hook) -> bool {
+    if command == hook.command || (!hook.was.is_empty() && command == hook.was) { return true }
+    if !command.ends_with(" ${hook.tail}") { return false }
+    let program = unquoted(part(command, 0, command.len() - hook.tail.len() - 1))
+    program.starts_with("/") && program.ends_with("/body")
+}
+
+priv fn twice(s: str, open: u64, key: str) -> bool { pieces(s, open).count({ p => p.key == key }) > 1 }
 
 priv fn handler(hook: Hook) -> str { "{\"type\":\"command\",\"command\":${std.json.encode(hook.command)},\"timeout\":5}" }
 
@@ -175,9 +194,20 @@ priv fn drop(s: str, hook: Hook, p: Place) -> str {
 
 pub fn fits_hooks(s: str, hooks: Vec<Hook>) -> bool {
     if !(std.json.Value.parse(s) ?? std.json.Value.Null).is_object() { return false }
-    let .Some(open) = seat(s, past_blank(s, 0), "hooks") else { return true }
-    if s.byte(open) != '{' { return false }
-    for h in hooks { if seat(s, open, h.event) is .Some(list) { if s.byte(list) != '[' { return false } } }
+    let root = past_blank(s, 0)
+    let .Some(open) = seat(s, root, "hooks") else { return true }
+    if s.byte(open) != '{' || twice(s, root, "hooks") { return false }
+    for h in hooks {
+        let .Some(list) = seat(s, open, h.event) else { continue }
+        if s.byte(list) != '[' || twice(s, open, h.event) { return false }
+        for group in pieces(s, list) {
+            if s.byte(group.at) != '{' { continue }
+            if twice(s, group.at, "hooks") || twice(s, group.at, "matcher") { return false }
+            let .Some(all) = seat(s, group.at, "hooks") else { continue }
+            if s.byte(all) != '[' { continue }
+            for one in pieces(s, all) { if s.byte(one.at) == '{' && (twice(s, one.at, "command") || twice(s, one.at, "type")) { return false } }
+        }
+    }
     true
 }
 

@@ -148,6 +148,8 @@ priv fn pack_script(home: Home, id: str, c: ScriptCard, text: str) -> str needs 
     "script_$id-$at"
 }
 
+priv fn script_code(home: Home, id: str) -> str needs { std.sys.Fs } fails { Refused } { whole_file(home, script_code_path(home, id))?.text }
+
 priv fn unpack_script(path: str) -> Option<ScriptPacked> needs { std.sys.Fs } {
     try { Option.Some(std.json.decode<ScriptPacked>(text_of(path))?) } catch { std.json.Bad { .. } => Option<ScriptPacked>.None }
 }
@@ -168,13 +170,17 @@ pub fn restore_script(home: Home, b: Binned, dry: bool) -> Kept needs { std.sys.
     let path = script_code_path(home, name)
     let .Some(old_one) = unpack_script(b.path) else { fail Refused { why: "${b.path} cannot be read, so it was left alone." } }
     let replaced = stamp(path) != 0
+    let link = link_at(path)
+    if !link.is_empty() { fail Refused { why: "${home.short(path)} is now a link to $link, so Body left it alone. The earlier version is at ${home.short(b.path)}." } }
+    let now = script_code(home, name)?
     if dry { return Kept { id: b.was.clone(), path, replaced, dry } }
     try {
-        let old = if replaced { pack_script(home, name, script_card(home, name) ?? ScriptCard { on: false }, text_of(path))? } else { "" }
+        let old = if replaced { pack_script(home, name, script_card(home, name) ?? ScriptCard { on: false }, now)? } else { "" }
         let c = old_one.card.clone()
         c.since = script_clock()
         keep_script(home, name, c, old_one.text)?
         forgive_script(home, name)?
+        if text_of(path) != old_one.text { fail std.sys.IoError { kind: .Invalid, path } }
         std.sys.Fs.remove(b.path)?
         Kept { id: b.was.clone(), path, replaced, old }
     } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" } }
@@ -254,6 +260,7 @@ priv fn write_script(home: Home, r: Request) -> Kept needs { std.sys.Fs, std.sys
     let text = "${r.text.trim_end()}\n"
     let path = script_code_path(home, id)
     let was = script_card(home, id)
+    let code = script_code(home, id)?
     let replaced = stamp(path) != 0
     let now = script_clock()
     let fresh = ScriptCard { about, runs, programs, folders, since: now }
@@ -262,12 +269,12 @@ priv fn write_script(home: Home, r: Request) -> Kept needs { std.sys.Fs, std.sys
         if w.why.is_empty() { fresh.on = w.on }
         let held = w.clone()
         held.since = now
-        same = text_of(path) == text && std.json.encode(held) == std.json.encode(fresh)
+        same = code == text && std.json.encode(held) == std.json.encode(fresh)
     }
     let changed = !same || script_log_of(script_logs(home), id).failures > 0
     if r.dry || !changed { return Kept { id, path, replaced, changed, dry: r.dry } }
     try {
-        let old = if replaced && !same { pack_script(home, id, was ?? ScriptCard { on: false }, text_of(path))? } else { "" }
+        let old = if replaced && !same { pack_script(home, id, was ?? ScriptCard { on: false }, code)? } else { "" }
         if !same { keep_script(home, id, fresh, text)? }
         forgive_script(home, id)?
         Kept { id, path, replaced, old }
@@ -281,9 +288,10 @@ priv fn switch_script(home: Home, r: Request) -> ScriptSwitched needs { std.sys.
     let changed = differs || (on && script_log_of(script_logs(home), r.id).failures > 0)
     let done = ScriptSwitched { id: r.id.clone(), on, changed, dry: r.dry }
     if r.dry || !changed { return done }
+    let code = script_code(home, r.id)?
     try {
         if differs {
-            done.old = pack_script(home, r.id, was, text_of(script_code_path(home, r.id)))?
+            done.old = pack_script(home, r.id, was, code)?
             let c = was.clone()
             c.on = on
             c.why = ""
@@ -299,8 +307,9 @@ priv fn drop_script(home: Home, r: Request) -> Kept needs { std.sys.Fs, std.sys.
     let was = known_script(home, r.id)?
     let path = script_code_path(home, r.id)
     if r.dry { return Kept { id: r.id.clone(), path, dry: true } }
+    let code = script_code(home, r.id)?
     try {
-        let old = pack_script(home, r.id, was, text_of(path))?
+        let old = pack_script(home, r.id, was, code)?
         std.sys.Fs.remove(script_card_path(home, r.id))?
         std.sys.Fs.remove(path)?
         keep_script_log(home, r.id, .None)?
@@ -421,6 +430,8 @@ pub fn Engine.next_script(mut e: Engine) -> str needs { std.sys.Fs, std.sys.Cloc
 pub fn Engine.script_ended(mut e: Engine, o: ScriptEnded) -> str needs { std.sys.Fs, std.sys.Clock } {
     e.book.running = ""
     if o.error.is_empty() || script_log_of(script_logs(e.home), o.id).scheduled >= o.at { return "" }
+    let lock = hold(e.home, e.patience()) ?? return "script ${o.id} failed and could not be recorded: ${body.shorten(body.veil(o.error), 200)}"
+    defer std.sys.Fs.close_quiet(move lock)
     try {
         let done = record_run(e.home, o.id, Ran { at: o.at, ms: o.ms, error: o.error.clone(), by: "schedule" })?
         "script ${done.id} failed: ${body.shorten(body.veil(o.error), 200)}"

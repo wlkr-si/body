@@ -7,6 +7,8 @@ pub enum Command {
     Context {
         @cli.Command(short: "C", help: "Project folder; defaults to the current one", default: "")
         folder: str,
+        @cli.Command(help: "Only what is true now, without what the global file already says")
+        live: bool = false,
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
@@ -663,7 +665,7 @@ priv fn settle_setting(what: Tune) -> u8 needs { World } fails { std.sys.IoError
         .Get { key, json } => show(body.engine.Request { ask: "settings", key: key.clone() }, json)?,
         .Set { key, value, dry_run, json } => show(body.engine.Request { ask: "set", key: key.clone(), value: value.clone(), dry: dry_run }, json)?,
         .Apply { source, dry_run, json } => {
-            let text = if source == "-" { words_of(source)? } else { body.engine.text_of(here(source)) }
+            let text = given(source)?
             if text.trim().is_empty() { return sorry("There is nothing to apply in $source.", "not-found", json) }
             show(body.engine.Request { ask: "apply", text, dry: dry_run }, json)?
         }
@@ -704,7 +706,7 @@ priv fn logs(lines: u64, follow: bool) -> u8 needs { World } fails { std.sys.IoE
 
 priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std.Malformed } {
     match command {
-        .Context { folder, json } => show(body.engine.Request { ask: "context", folder: here(folder) }, json)?,
+        .Context { folder, live, json } => show(body.engine.Request { ask: if live { "start" } else { "context" }, folder: here(folder) }, json)?,
         .Now { json } => show(body.engine.Request { ask: "now" }, json)?,
         .Trend { minutes, points, json } => show(body.engine.Request { ask: "trend", minutes, points }, json)?,
         .Fleet { json } => show(body.engine.Request { ask: "fleet" }, json)?,

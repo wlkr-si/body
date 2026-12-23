@@ -2,25 +2,50 @@ namespace body
 
 pub const OPENS: str = "<!-- body: written by Body. Change it in Body, not here. Anything outside these two lines is yours -->"
 pub const CLOSES: str = "<!-- /body -->"
-priv const SIGN: str = "<!-- body:"
+priv const SIGN: str = "<!-- body: written by Body"
 priv const MARK: str = "\u{feff}"
 
 pub struct Block { pub before: str, pub inside: str, pub after: str, pub whole: str }
 
+@derive(Copy)
+priv struct Lines { opens: u64 = 0, closes: u64 = 0, from: u64 = 0, line: u64 = 0, end: u64 = 0 }
+
+priv fn opening_line(line: str) -> bool { line.starts_with(SIGN) && line.ends_with("-->") }
+
+priv fn lines_of(text: str) -> Lines {
+    let m = Lines {}
+    let at = if text.starts_with(MARK) { MARK.len() } else { 0 }
+    while at < text.len() {
+        let end = text.find_from("\n", at) ?? text.len()
+        if std.text.matches_at(text, at, "<!--") {
+            let to = if text.byte(end - 1) == '\r' { end - 1 } else { end }
+            let line = part(text, at, to)
+            if opening_line(line) {
+                if m.opens == 0 {
+                    m.from = at
+                    m.line = to
+                }
+                m.opens += 1
+            } else if line == CLOSES {
+                m.end = at
+                m.closes += 1
+            }
+        }
+        at = end + 1
+    }
+    m
+}
+
 pub fn block_in(text: str) -> Option<Block> {
-    let from = text.find(SIGN) ?? text.len()
-    if from == text.len() { return .None }
-    let line = text.find_from("\n", from) ?? text.len()
-    let end = text.find_from(CLOSES, line) ?? text.len()
-    if end == text.len() { return .None }
-    let to = end + CLOSES.len()
-    .Some(Block { before: part(text, 0, from), inside: part(text, line, end).trim(), after: part(text, to, text.len()), whole: part(text, from, to) })
+    let m = lines_of(text)
+    if m.opens != 1 || m.closes != 1 || m.end < m.line { return .None }
+    let to = m.end + CLOSES.len()
+    .Some(Block { before: part(text, 0, m.from), inside: part(text, m.line, m.end).trim(), after: part(text, to, text.len()), whole: part(text, m.from, to) })
 }
 
 pub fn broken_block(text: str) -> bool {
-    let (opens, closes) = (text.split(SIGN).len() - 1, text.split(CLOSES).len() - 1)
-    if opens == 0 && closes == 0 { return false }
-    opens != 1 || closes != 1 || block_in(text) is .None
+    let m = lines_of(text)
+    m.opens + m.closes > 0 && block_in(text) is .None
 }
 
 pub fn outside_block(text: str) -> str {
@@ -42,7 +67,7 @@ pub fn without_block(text: str) -> str {
 }
 
 pub fn with_block(text: str, inside: str) -> str {
-    let words = inside.replace("\r\n", "\n").replace(SIGN, "<!-- body :").replace(CLOSES, "<!-- / body -->").trim()
+    let words = std.text.join([if line == CLOSES || opening_line(line) { " $line" } else { line.clone() } for line in inside.replace("\r\n", "\n").trim().split("\n")], "\n")
     if words.is_empty() { return without_block(text) }
     let block = "$OPENS\n\n$words\n\n$CLOSES"
     if block_in(text) is .Some(b) {

@@ -48,9 +48,15 @@ Body writes an agent's files only while that agent is turned on. The resident re
 
 ## Changing and undoing
 
-Replacing, dropping or forgetting something you told Body keeps the earlier version in `~/.body/trash` with the time in its name: settings, memories, rules, who you are, the Yoke team and scripts. So does the first change to an agent's file, and putting back a block someone edited. Ordinary refreshes of the block keep no copy, because it is built from things that do. Restoring puts whatever it replaces in the trash, so a restore can be undone too. Files a script writes are the exception: nothing is kept of those.
+Replacing, dropping or forgetting something you told Body keeps the earlier version in `~/.body/trash` with the time in its name: settings, memories, rules, who you are, the Yoke team and scripts. So does the first change to an agent's file, and putting back a block someone edited. Ordinary refreshes of the block keep no copy, because it is built from things that do. Files a script writes are the exception: nothing is kept of those. Restoring puts whatever it replaces in the trash, so a restore can be undone too, and lets go of the earlier version only once the restored file reads back the same. If a link now stands where a file was, or the other way round, Body refuses. An agent's own files can be restored only while that agent is off.
+
+Other apps save the same files. Body writes a new file beside the old one and exchanges the two in one step, then looks at what came out. If that is not what it read, it puts the other app's save back and starts again from it. The file that came out waits in `~/.body/run/out` for a minute, so a save that was still on its way into it is found and put back.
+
+One change happens at a time. `~/.body/run/lock` is held from reading the settings to finishing the last file, by the resident and by commands without it.
 
 Settings are `body.json` and `fleet.json` seen as one list of keys. The list is built from the structures the program reads, so a setting cannot exist without a key. A change is checked against both files before either is written, and a file Body cannot read is never written over.
+
+If who you are, the settings, a rule folder or something that always loads was there and is now gone or unreadable, Body leaves what it wrote for every agent as it is and says why in `body agents` and `body status`. Turning an agent off still works.
 
 ## The resident
 

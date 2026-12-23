@@ -170,7 +170,7 @@ priv fn watch(mut e: body.engine.Engine, listener: std.os.Fd, signals: std.sys.S
             e.tick()
             hand_out(mut e, inbox)
             beats += 1
-            if beats % 12 == 1 { e.keep_up() }
+            if beats % 12 == 1 { e.look_after() }
             next = std.sys.Clock.now() + TICK
             continue
         }

@@ -114,7 +114,7 @@ body trash
 body restore ID
 ```
 
-The trash holds earlier versions of settings, rules, who they are, memories, scripts and the team, and each agent file as it was before Body first wrote it or before it put back a block someone had edited. To undo a new rule or script, drop it.
+The trash holds earlier versions of settings, rules, who they are, memories, scripts and the team, and each agent file as it was before Body first wrote it or before it put back a block someone had edited. To undo a new rule or script, drop it. To restore an agent's own file, turn that agent off first with `body agents off NAME`.
 
 ## Look at it and drive it
 
@@ -134,7 +134,7 @@ body window shot window.png
 
 ## When something is wrong
 
-1. `body status` shows whether the resident is running, files it could not read, scripts it turned off and the window.
+1. `body status` shows whether the resident is running, files it could not read, why agents' files are being left as they are, scripts it turned off and the window.
 2. `body logs` shows what the resident has said.
 3. `body restart` starts it again. Memories and settings are files, so nothing is lost.
 

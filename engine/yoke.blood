@@ -319,34 +319,28 @@ priv fn Catalog.save(c: Catalog, home: Home, text: str, dry: bool) -> SavedTeam 
     }
     let count = std.num.parse_u64(raw_in(team, "parallel", "")) ?? 0
     if count < 1 || count > 8 { fail Refused { why: "Workers at once must be a whole number from 1 to 8.", code: "usage" } }
+    let folder = yoke_folder(home)
+    let was = whole_file(home, "$folder/team.json")?
     let current = stored(home)?
     if given.get_view("orchestrators") is .None && listed_in(current, "orchestrators").len() > 1 { fail Refused { why: "The team has more than one orchestrator now. Read it again before saving.", code: "conflict" } }
     if team.get_view("updated") is .None && current.get_view("updated") is .Some(_) { fail Refused { why: "Send updated as you read it, so a change made meanwhile is not lost. Read the team first.", code: "usage" } }
     if raw_in(team, "updated", "null") != raw_in(current, "updated", "null") { fail Refused { why: "The team changed since you read it. Read it again before saving.", code: "conflict" } }
-    let folder = yoke_folder(home)
     let own = folder == "${home.root}/yoke"
     if !own && stamp(folder) == 0 { fail Refused { why: "There is no folder at $folder. Make it, or change the yoke setting.", code: "not-found" } }
     let next = body_of(team)
-    let was = word(current, "updated")
     let changed = next != body_of(current)
-    if dry || !changed { return SavedTeam { updated: was, changed, dry } }
+    if dry || !changed { return SavedTeam { updated: word(current, "updated"), changed, dry } }
     let updated = "${body.part(std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%FT%T.%N"), 0, 26)}+00:00"
     let options = std.json.PrettyOptions { escape_non_ascii: true }
     let out = (std.json.format_pretty_with("$next,\"updated\":${std.json.encode(updated)}}", options) ?? "").replace("\x7f", "\\u007f")
     if out.is_empty() { fail Refused { why: "That team could not be written as JSON.", code: "failed" } }
     try {
         settle_in(home.root)?
-        if own && !std.sys.Fs.exists(folder)? { std.sys.Fs.create_dir_mode(folder, PRIVATE)? }
-        let path = std.sys.Fs.resolve("$folder/team.json") ?? "$folder/team.json"
-        let old = ""
-        if stamp(path) != 0 {
-            let copy = "${home.root}/run/team.json"
-            let _ = std.sys.Fs.copy_file(path, copy)?
-            old = retire(home, copy, "team.", "json")?
-        }
-        std.sys.Fs.write_atomic(path, "$out\n")?
-        SavedTeam { updated, changed, old }
+        if own { make_private(folder)? }
     } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" } }
+    let path = "$folder/team.json"
+    let old = save_whole(home, path, was, "$out\n", Outer { was: "team", title: "Yoke team", path: path.clone() }, "team.", "json")?
+    SavedTeam { updated, changed, old }
 }
 
 pub fn Engine.on_yoke(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {

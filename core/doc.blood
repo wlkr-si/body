@@ -45,10 +45,16 @@ priv fn plain(s: str) -> str {
     t
 }
 
-pub fn Front.read(text: str) -> Front {
-    if !text.starts_with("---\n") { return Front { body: text.trim() } }
+pub fn front_end(text: str) -> u64 {
+    if !text.starts_with("---\n") && !text.starts_with("---\r\n") { return 0 }
     let end = text.find_from("\n---", 3) ?? 0
-    if end == 0 { return Front { body: text.trim() } }
+    if end == 0 { 0 } else { text.find_from("\n", end + 1) ?? text.len() }
+}
+
+pub fn Front.read(text: str) -> Front {
+    let rest = front_end(text)
+    if rest == 0 { return Front { body: text.trim() } }
+    let end = text.find_from("\n---", 3) ?? 0
     let out = Front { body: "" }
     let block = ""
     for line in text[4..std.num.max(end, 4)].lines() {
@@ -73,7 +79,6 @@ pub fn Front.read(text: str) -> Front {
             _ => {}
         }
     }
-    let rest = text.find_from("\n", end + 1) ?? text.len()
     out.body = text[rest..].trim()
     out
 }

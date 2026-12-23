@@ -252,7 +252,8 @@ priv fn Engine.context(mut e: Engine, r: Request) -> Context needs { Outside } {
     Context { tokens: text.len() / 4, text, project: project_of(e.home, folder), standing, live }
 }
 
-priv fn Engine.status(e: Engine) -> Status needs { std.sys.Process, std.sys.Fs } {
+priv fn Engine.status(mut e: Engine) -> Status needs { Outside } {
+    let held_back = if e.home.trouble.is_empty() { e.held_back() } else { [] }
     let counts: Vec<Count> = []
     for d in e.shelf.docs {
         let seen = false
@@ -265,6 +266,7 @@ priv fn Engine.status(e: Engine) -> Status needs { std.sys.Process, std.sys.Fs }
         if !seen { counts.push(Count { from: d.from.clone(), kind: d.kind.name(), count: 1 }) }
     }
     let trouble = e.home.troubles()
+    trouble.append_move(held_back)
     trouble.append_move(script_troubles(e.home))
     Status { version: VERSION, resident: e.resident, pid: std.sys.Process.pid(), since: e.started, home: e.home.short(e.home.root), counts, samples: e.samples.len(), log: e.home.short("${e.home.root}/run/body.log"), trouble, recent: e.slips.clone() }
 }
@@ -319,7 +321,7 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
             e.shelf.refresh(e.home, true)
             std.json.encode(kept)
         }
-        "me" => std.json.encode(me(e.home)),
+        "me" => std.json.encode(read_me(e.home)?),
         "set-me" => std.json.encode(set_me(e.home, r.text, r.dry)?),
         "trash" => std.json.encode(trash(e.home)),
         "restore" => {
@@ -366,12 +368,34 @@ priv fn Engine.slip(mut e: Engine, ask: str, why: str, code: str) -> str needs {
 
 pub fn Engine.answer(mut e: Engine, text: str) -> str needs { Outside } {
     let r: Request = try { std.json.decode(text)? } catch { std.json.Bad { .. } => return e.slip("", "Send one JSON object with an ask field.", "usage") }
+    try { if !r.dry && (changes_files(r.ask) || r.ask == "ran") { e.change(r)? } else {
+        e.home.follow()
+        e.reply(r)?
+    } } catch { Refused { why, code } => e.slip(r.ask, why, code) }
+}
+
+priv const BUSY: str = "Body is in the middle of another change, so nothing was changed. Try again."
+
+pub fn Engine.patience(e: Engine) -> u64 { if e.resident { 100_000_000 } else { 3_000_000_000 } }
+
+priv fn Engine.change(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {
+    let lock = try {
+        settle_in(e.home.root)?
+        hold(e.home, e.patience())?
+    } catch { std.sys.IoError { kind, path } => fail Refused { why: if kind is .WouldBlock { BUSY.clone() } else { "Could not write ${e.home.short(path)}." }, code: "failed" } }
+    defer std.sys.Fs.close_quiet(move lock)
+    rescue(e.home)
     e.home.follow()
-    try {
-        let reply = e.reply(r)?
-        if !r.dry && changes_files(r.ask) { e.keep_up() }
-        reply
-    } catch { Refused { why, code } => e.slip(r.ask, why, code) }
+    let reply = e.reply(r)?
+    if r.ask != "ran" && !(r.ask == "publish" && r.agent.is_empty()) { e.keep_up() }
+    reply
+}
+
+pub fn Engine.look_after(mut e: Engine) needs { Outside } {
+    let lock = hold(e.home, 0) ?? return
+    defer std.sys.Fs.close_quiet(move lock)
+    rescue(e.home)
+    e.keep_up()
 }
 
 pub fn Engine.last(e: Engine) -> str {

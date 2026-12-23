@@ -1,0 +1,201 @@
+namespace body.engine
+
+pub struct Held { pub there: bool = false, pub raw: Vec<u8> = [], pub text: str = "", pub bad: str = "" }
+
+@derive(std.Json)
+pub struct Outer { pub was: str, pub title: str, pub path: str, pub link: str = "" }
+
+@derive(std.Json)
+priv struct Displaced { path: str, mark: u64, put: str, at: u64 }
+
+priv const MOST_FILE: u64 = 67_108_864
+priv const KEEP_PRIVATE: u32 = 384
+priv const LATE: u64 = 60_000_000_000
+pub const MOVED: str = "It changed while Body was writing, so Body left it alone. Try again."
+
+pub fn sum(raw: [u8]) -> str { std.enc.hex_32(std.crypto.sha256(raw)) }
+
+pub fn text_of(path: str) -> str needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read_regular_bounded(path, MOST_FILE) ?? std.bytes.Bytes.new()
+    std.text.from_utf8_lossy(raw.view_of())
+}
+
+pub fn real(path: str) -> str needs { std.sys.Fs } {
+    let at = path.clone()
+    for _hop in 0..40u64 {
+        if body.guarded(at) { return "" }
+        let next = ""
+        let cut: u64 = 1
+        while cut <= at.len() {
+            let end = at.find_from("/", cut) ?? at.len()
+            let step = body.part(at, 0, end)
+            let kind = try { std.sys.Fs.lstat(step)?.kind } catch { std.sys.IoError { .. } => return at }
+            if kind is .Symlink {
+                let to = std.sys.Fs.read_link(step) ?? ""
+                if to.is_empty() { return "" }
+                next = "${led(step, to)}${body.part(at, end, at.len())}"
+                break
+            }
+            cut = end + 1
+        }
+        if next.is_empty() { return at }
+        at = next
+    }
+    ""
+}
+
+pub fn led(path: str, to: str) -> str { std.path.normalize(if to.starts_with("/") { to.clone() } else { "${above(path)}/$to" }) }
+
+pub fn link_at(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_link(path) ?? "" }
+
+pub fn held(path: str) -> Held needs { std.sys.Fs } {
+    if path.is_empty() { return Held { bad: "It leads into a folder macOS guards, so Body left it alone." } }
+    let out = Held {}
+    try {
+        if !(std.sys.Fs.lstat(path)?.kind is .File) { return Held { bad: "It is not a plain file, so Body left it alone." } }
+        out.raw = std.sys.Fs.read_regular_bounded_nofollow(path, MOST_FILE)?.into_vec()
+        out.there = true
+        out.text = std.text.from_utf8_slice(out.raw)?
+    } catch {
+        std.sys.IoError { kind, .. } => if !(kind is .NotFound) { out.bad = "It could not be read, so Body left it alone." },
+        std.Malformed { .. } => { out.bad = "It is not UTF-8 text, so Body left it alone." }
+    }
+    out
+}
+
+pub fn may_write(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.lstat(path)?.mode & 128 != 0 } catch { std.sys.IoError { .. } => true } }
+
+pub fn same(a: Held, b: Held) -> bool { a.there == b.there && a.raw == b.raw }
+
+pub fn whole_file(home: Home, path: str) -> Held needs { std.sys.Fs } fails { Refused } {
+    let was = held(real(path))
+    if !was.bad.is_empty() { fail Refused { why: "${home.short(path)}: ${was.bad}" } }
+    was
+}
+
+pub fn free_id(home: Home, stem: str, kind: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let dir = "${home.root}/trash"
+    make_private(dir)?
+    let at = std.sys.Clock.wall().ns.to_u64() / 1_000_000
+    while std.sys.Fs.exists("$dir/$stem$at.$kind")? || std.sys.Fs.exists("$dir/$stem$at.from")? { at += 1 }
+    "$stem$at"
+}
+
+pub fn bin(home: Home, path: str, was: Held, o: Outer, stem: str, kind: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let id = free_id(home, stem, kind)?
+    let copy = "${home.root}/trash/$id.$kind"
+    let _ = std.sys.Fs.copy_file(path, copy)?
+    if !same(held(copy), was) { std.sys.Fs.write_atomic(copy, was.raw)? }
+    if !same(held(copy), was) { fail std.sys.IoError { kind: .Invalid, path: copy } }
+    std.sys.Fs.write_atomic("${home.root}/trash/$id.from", std.json.encode(o))?
+    id
+}
+
+priv fn other_save(home: Home, path: str) -> Outer { Outer { was: home.short(path), title: "Saved by another app while Body was writing", path: path.clone() } }
+
+priv fn aside(home: Home, temp: str, path: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let id = "${home.root}/trash/${free_id(home, "$OUTSIDE.", ending(path))?}"
+    std.sys.Fs.rename(temp, "$id.${ending(path)}")?
+    std.sys.Fs.write_atomic("$id.from", std.json.encode(other_save(home, path)))?
+}
+
+priv fn watch_out(home: Home, temp: str, path: str, mark: u64, put: str) needs { std.sys.Fs, std.sys.Clock } {
+    let at = std.sys.Clock.wall().ns.to_u64()
+    let name = "${home.root}/run/out/$at"
+    try {
+        make_private("${home.root}/run/out")?
+        std.sys.Fs.write_atomic("$name.from", std.json.encode(Displaced { path: path.clone(), mark, put: put.clone(), at }))?
+        std.sys.Fs.rename(temp, name)?
+    } catch { std.sys.IoError { .. } => std.sys.Fs.remove(temp) ?? () }
+}
+
+priv fn exchanged(home: Home, temp: str, path: str, was: Held, next: Held) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let (expect, placed) = (was.clone(), next.clone())
+    for round in 0..8u64 {
+        let mark = stamp(temp)
+        let out = held(temp)
+        if same(out, expect) {
+            if round == 0 { watch_out(home, temp, path, mark, sum(next.raw)) } else if same(out, next) { std.sys.Fs.remove(temp) ?? () } else { aside(home, temp, path) ?? () }
+            return round == 0
+        }
+        if (try std.sys.Fs.exchange(temp, path)).is_err() { break }
+        expect = placed
+        placed = out
+    }
+    aside(home, temp, path) ?? ()
+    false
+}
+
+priv fn beside(path: str) -> str needs { std.sys.Clock } { "${above(path)}/.${leaf(path)}.body-${std.sys.Clock.wall().ns.to_u64()}" }
+
+pub fn write_over(home: Home, path: str, was: Held, like: str, next: Vec<u8>) -> bool needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let temp = beside(path)
+    try {
+        if like.is_empty() { std.sys.Fs.close_quiet(std.sys.Fs.open_mode_os(std.path.OsPath.from_str(temp), .CreateNew, KEEP_PRIVATE)?) } else { let _ = std.sys.Fs.copy_file(like, temp)? }
+        let fd = std.sys.Fs.open(temp, .Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, next)?
+        if was.there { std.sys.Fs.exchange(temp, path)? } else { std.sys.Fs.link_os(std.path.OsPath.from_str(temp), std.path.OsPath.from_str(path))? }
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            std.sys.Fs.remove(temp) ?? ()
+            if (was.there && kind is .NotFound) || (!was.there && kind is .Exists) { return false }
+            fail std.sys.IoError { kind, path: path.clone() }
+        }
+    }
+    if was.there { return exchanged(home, temp, path, was, Held { there: true, raw: next.clone() }) }
+    std.sys.Fs.remove(temp) ?? ()
+    true
+}
+
+pub fn take(home: Home, path: str, was: Held) -> bool needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let temp = beside(path)
+    std.sys.Fs.rename(path, temp)?
+    let mark = stamp(temp)
+    let out = held(temp)
+    if same(out, was) {
+        watch_out(home, temp, path, mark, "")
+        return true
+    }
+    let back = if out.there { (try std.sys.Fs.link_os(std.path.OsPath.from_str(temp), std.path.OsPath.from_str(path))).is_ok() } else { false }
+    if back { std.sys.Fs.remove(temp) ?? () } else if out.there || (std.sys.Fs.exists(path) ?? true) { aside(home, temp, path) ?? () } else { std.sys.Fs.rename(temp, path)? }
+    false
+}
+
+pub fn rescue(home: Home) needs { std.sys.Fs, std.sys.Clock } {
+    let dir = "${home.root}/run/out"
+    let now = std.sys.Clock.wall().ns.to_u64()
+    for e in entries(dir) {
+        if !e.name.ends_with(".from") { continue }
+        let name = "$dir/${body.part(e.name, 0, e.name.len() - 5)}"
+        let d = std.json.decode<Displaced>(text_of("$name.from")) ?? continue
+        let late = held(name)
+        if late.there && stamp(name) != d.mark {
+            if now / 1_000_000_000 <= changed(name) + 1 { continue }
+            try {
+                let here = held(d.path)
+                let ours = if here.there { sum(here.raw) == d.put } else { d.put.is_empty() && here.bad.is_empty() }
+                if !ours || !write_over(home, d.path, here, name, late.raw)? {
+                    let _ = bin(home, name, late, other_save(home, d.path), "$OUTSIDE.", ending(d.path))?
+                }
+            } catch { std.sys.IoError { .. } => continue }
+        } else if now.saturating_sub(d.at) < LATE { continue }
+        std.sys.Fs.remove(name) ?? ()
+        std.sys.Fs.remove("$name.from") ?? ()
+    }
+}
+
+pub fn hold(home: Home, most: u64) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let until = std.sys.Clock.now() + most
+    loop {
+        let fd = std.sys.Fs.open("${home.root}/run/lock", .ReadWriteCreateNoFollow)?
+        let bad = try {
+            std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
+            Option<std.sys.IoError>.None
+        } catch { e => Option.Some(e) }
+        let .Some(e) = bad else { return fd }
+        std.sys.Fs.close_quiet(move fd)
+        if !(e.kind is .WouldBlock) || std.sys.Clock.now() >= until { fail e }
+        std.time.sleep(std.time.millis(2))
+    }
+}

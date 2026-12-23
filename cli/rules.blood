@@ -1,7 +1,7 @@
 namespace body.cli
 
 pub fn given(source: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
-    if source == "-" { words_of(source)? } else { body.engine.text_of(here(source)) }
+    if source == "-" { words_of(source)? } else { std.text.from_utf8_lossy(std.sys.Fs.read(here(source)) ?? []) }
 }
 
 pub fn rules(what: Rule) -> u8 needs { World } fails { std.sys.IoError, std.Malformed } {

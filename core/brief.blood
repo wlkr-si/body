@@ -1,8 +1,9 @@
 namespace body
 
 pub const LIVE_MOST: u64 = 7_900
+pub const STANDING_MOST: u64 = 24_000
 priv const WHOLE_MOST: u64 = 5_000
-priv const ASKING: str = "Live facts about this machine, this project and earlier chats arrive when a chat starts. For more, run `body now` before heavy work, `body place NEEDS` to pick a machine, `body recall WORDS` before asking something that may have been answered, and `body remember TEXT` to keep a fact that will matter again. Body's MCP tools machine, where_to_run, recall and remember do the same."
+priv const ASKING: str = "Chats usually begin with a note from Body: live facts about this machine, this project and earlier chats. If yours did not, run `body context --live` before you start. For more, run `body now` before heavy work, `body place NEEDS` to pick a machine, `body recall WORDS` before asking something that may have been answered, and `body remember TEXT` to keep a fact that will matter again. Body's MCP tools machine, where_to_run, recall and remember do the same."
 
 pub struct Piece { pub title: str, pub about: str = "", pub text: str, pub at: str }
 
@@ -159,10 +160,27 @@ pub fn Brief.weight(b: Brief, part: str) -> u64 {
     n
 }
 
+pub fn Standing.long(s: Standing) -> Vec<u64> {
+    let room = STANDING_MOST.saturating_sub(s.me.len())
+    let sizes = [p.text.len() for p in s.always]
+    let out: Vec<u64> = []
+    let total: u64 = 0
+    for n in sizes { total += n }
+    while total > room && out.len() < sizes.len() {
+        let pick = sizes.len()
+        for i in 0..sizes.len() { if !out.contains(i) && (pick == sizes.len() || sizes[i] > sizes[pick]) { pick = i } }
+        total -= sizes[pick]
+        out.push(pick)
+    }
+    out
+}
+
 pub fn Standing.write(s: Standing) -> str {
     let all: Vec<Section> = []
+    let long = s.long()
     if !s.me.trim().is_empty() { all.push(Section { title: "Who you are working for", lines: [veil(s.me).trim()] }) }
-    for p in s.always { if !p.text.trim().is_empty() { all.push(Section { title: "", lines: [p.whole()] }) } }
+    for i in 0..s.always.len() { if !long.contains(i) && !s.always[i].text.trim().is_empty() { all.push(Section { title: "", lines: [s.always[i].whole()] }) } }
+    all.push(Section { title: "Read these before you start", lead: "They always apply and are too long to add here.", lines: [Pointed { title: s.always[i].title.clone(), about: s.always[i].about.clone(), at: s.always[i].at.clone() }.line() for i in long] })
     all.push(Section { title: "Read when relevant", lead: "Read one in full when your work touches it.", lines: [p.line() for p in s.needed] })
     all.push(Section { title: "Body", lines: [ASKING] })
     joined(all).trim()

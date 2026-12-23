@@ -29,6 +29,7 @@ pub struct Loaded {
     pub changed: bool
     pub old: str = ""
     pub dry: bool = false
+    pub note: str = ""
 }
 
 priv struct Entry { item: Item, text: str }
@@ -44,7 +45,7 @@ priv fn parts() -> Vec<(str, str, str, str)> {
 
 priv fn usual(id: str) -> str { if id == "me" || id.starts_with("part/") { "always" } else { "needed" } }
 
-priv fn Home.load_of(h: Home, id: str) -> Load {
+pub fn Home.load_of(h: Home, id: str) -> Load {
     for l in h.config.loads {
         if l.id == id && (l.load == "always" || l.load == "needed" || l.load == "off") { return l.clone() }
     }
@@ -63,12 +64,9 @@ priv fn Engine.places(e: Engine, folder: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
     if folder.is_empty() { return out }
     out.push(std.text.ascii_lower_str(project_of(e.home, folder)))
-    let real = origin(folder)
-    if !real.is_empty() && real != e.home.user {
-        out.push(std.text.ascii_lower_str(leaf(real)))
-        return out
-    }
-    let below = if body.within(e.home.user, folder) { body.part(folder, e.home.user.len(), folder.len()) } else { folder.clone() }
+    let repo = origin(folder)
+    let spot = if repo.is_empty() || repo == e.home.user { folder.clone() } else { repo }
+    let below = if body.within(e.home.user, spot) { body.part(spot, e.home.user.len(), spot.len()) } else { spot }
     for name in below.split("/") { if !name.is_empty() { out.push(std.text.ascii_lower_str(name)) } }
     out
 }
@@ -139,27 +137,38 @@ priv fn Entry.piece(x: Entry) -> body.Piece {
 
 priv fn Item.pointed(i: Item) -> body.Pointed { body.Pointed { title: i.title.clone(), about: i.about.clone(), at: i.at() } }
 
-priv fn Engine.standing_now(e: Engine) -> str needs { std.sys.Fs } {
+pub fn Engine.standing_now(e: Engine) -> (str, Vec<str>) needs { std.sys.Fs } {
     let out = body.Standing {}
+    let always: Vec<str> = []
     let known: Vec<str> = []
     for x in e.entries_of("") {
         if x.item.kind == "rule" { known.push(e.home.full(x.item.path)) }
         if !x.item.projects.is_empty() { continue }
+        if x.item.load == "always" && x.item.kind != "part" && (x.item.kind != "me" || !x.text.trim().is_empty()) { always.push(x.item.id.clone()) }
         match x.item.load {
             "always" => if x.item.kind == "me" { out.me = x.text.clone() } else if x.item.kind != "part" { out.always.push(x.piece()) },
-            "needed" => if x.item.kind != "memory" { out.needed.push(x.item.pointed()) },
+            "needed" => if x.item.kind != "memory" && (x.item.kind != "rule" || x.item.editable || x.item.from != "Rules" || e.home.told(x.item.id)) { out.needed.push(x.item.pointed()) },
             _ => {}
         }
     }
     for p in e.home.config.pointers {
         if !known.contains(e.home.full(p.path)) { out.needed.push(body.Pointed { title: p.title.clone(), at: p.path.clone() }) }
     }
-    out.write()
+    (out.write(), always)
+}
+
+pub fn Engine.too_long(e: Engine) -> Vec<str> needs { std.sys.Fs } {
+    let s = body.Standing {}
+    for x in e.entries_of("") {
+        if x.item.load != "always" || !x.item.projects.is_empty() || x.item.kind == "part" { continue }
+        if x.item.kind == "me" { s.me = x.text.clone() } else { s.always.push(x.piece()) }
+    }
+    [s.always[i].title.clone() for i in s.long()]
 }
 
 pub fn Engine.standing(mut e: Engine) -> str needs { Outside } {
     e.shelf.refresh(e.home, false)
-    e.standing_now()
+    e.standing_now().0
 }
 
 priv fn Engine.brief(mut e: Engine) -> body.Brief needs { Outside } {
@@ -258,7 +267,12 @@ priv fn Engine.listing(mut e: Engine, kind: str) -> Items needs { Outside } fail
         let b = e.brief()
         for i in mut items { if i.kind == "part" { i.tokens = b.weight(i.id) / 4 } }
     }
-    Items { items, tokens: e.standing_now().len() / 4 }
+    Items { items, tokens: e.standing_now().0.len() / 4 }
+}
+
+priv fn Engine.strange(e: Engine, projects: Vec<str>) -> str {
+    let odd = [p.clone() for p in projects if !e.shelf.docs.any({ d => std.text.eq_ignore_ascii_case(d.project, p) || std.text.ascii_lower_str(d.folder).split("/").contains(std.text.ascii_lower_str(p)) })]
+    if odd.is_empty() { "" } else { "Body has not seen a project called ${std.text.join(odd, " or ")} yet. This applies in any folder with that name." }
 }
 
 priv fn Engine.load(mut e: Engine, r: Request) -> Loaded needs { Outside } fails { Refused } {
@@ -275,13 +289,14 @@ priv fn Engine.load(mut e: Engine, r: Request) -> Loaded needs { Outside } fails
             if !projects.contains(name) { projects.push(name) }
         }
     }
+    let note = e.strange(projects)
     let was = e.home.load_of(r.id)
-    if was.load == r.load && was.projects == projects { return Loaded { id: r.id.clone(), load: r.load.clone(), projects, changed: false, dry: r.dry } }
+    if was.load == r.load && was.projects == projects { return Loaded { id: r.id.clone(), load: r.load.clone(), projects, changed: false, dry: r.dry, note } }
     let all = [l.clone() for l in e.home.config.loads if l.id != r.id]
     if r.load != usual(r.id) || !projects.is_empty() { all.push(Load { id: r.id.clone(), load: r.load.clone(), projects: projects.clone() }) }
     let done = apply(e.home, [Change { key: "loads", value: if all.is_empty() { "" } else { std.json.encode(all) } }], r.dry)?
     e.home.reload()
-    Loaded { id: r.id.clone(), load: r.load.clone(), projects, changed: done.changed, old: if done.old.is_empty() { "" } else { done.old[0].clone() }, dry: r.dry }
+    Loaded { id: r.id.clone(), load: r.load.clone(), projects, changed: done.changed, old: if done.old.is_empty() { "" } else { done.old[0].clone() }, dry: r.dry, note }
 }
 
 priv const STALE: str = "changed since you read it, so nothing was saved. Read it again first."
@@ -296,11 +311,18 @@ priv fn Engine.found_rule(e: Engine, id: str) -> body.Doc fails { Refused } {
     fail Refused { why: "There is no rule called '$id'. Use rules to list them.", code: "not-found" }
 }
 
-priv fn front_of(text: str) -> str {
-    if !text.starts_with("---\n") { return "" }
-    let end = text.find_from("\n---", 3) ?? 0
-    if end == 0 { return "" }
-    body.part(text, 0, text.find_from("\n", end + 1) ?? text.len()).trim_end()
+priv fn front_of(text: str) -> str { body.part(text, 0, body.front_end(text)).replace("\r\n", "\n").trim_end() }
+
+priv const MARK: str = "\u{feff}"
+
+priv fn rewritten(was: str, fresh: str) -> str {
+    let end = body.ending(was)
+    let top = std.num.max(body.front_end(was), if was.starts_with(MARK) { MARK.len() } else { 0 })
+    let rest = body.part(was, top, was.len())
+    let from = top + rest.len() - rest.trim_start().len()
+    let words = fresh.replace("\r\n", "\n").replace("\n", end)
+    if from == was.len() { return "${body.part(was, 0, top).trim_end()}${if top == 0 { "" } else { "$end$end" }}$words$end" }
+    "${body.part(was, 0, from)}$words${body.part(was, was.trim_end().len(), was.len())}"
 }
 
 priv fn Engine.change_rule(e: Engine, r: Request, text: str) -> Kept needs { Outside } fails { Refused } {
@@ -312,25 +334,18 @@ priv fn Engine.change_rule(e: Engine, r: Request, text: str) -> Kept needs { Out
     }
     let d = e.found_rule(r.id)?
     if !r.mark.is_empty() && r.mark != e.shelf.mark_of(d.path) { fail Refused { why: "'${d.title}' $STALE", code: "conflict" } }
-    try {
-        let real = std.sys.Fs.resolve(d.path)?
-        if body.guarded(real) { fail Refused { why: "That rule's file is in a folder macOS guards, so Body leaves it alone." } }
-        let was = std.sys.Fs.read_text(real)?
-        if body.veil(was) != was { fail Refused { why: "'${d.title}' $VEILED" } }
-        if body.block_in(was) is .Some(_) { fail Refused { why: "Body writes part of that file for an agent. Edit ${e.home.short(d.path)} outside Body's lines instead." } }
-        let front = front_of(was)
-        let fresh = if !front.is_empty() && front_of(text) == front { body.Front.read(text).body } else { text.clone() }
-        if fresh.is_empty() { fail Refused { why: "There is nothing to save. Pass text, or drop the rule.", code: "usage" } }
-        if fresh == body.Front.read(was).body { return Kept { id: d.id.clone(), path: d.path.clone(), changed: false, dry: r.dry } }
-        if r.dry { return Kept { id: d.id.clone(), path: d.path.clone(), replaced: true, dry: true } }
-        let old = set_aside(e.home, real, d.id, d.title)?
-        std.sys.Fs.write(real, std.bytes.of_str(if front.is_empty() { "$fresh\n" } else { "$front\n\n$fresh\n" }))?
-        Kept { id: d.id.clone(), path: d.path.clone(), replaced: true, old }
-    } catch {
-        std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" },
-        std.Malformed { .. } => fail Refused { why: "That rule's file is not plain text, so it was left alone." },
-        Refused { why, code } => fail Refused { why, code },
-    }
+    let file = whole_file(e.home, d.path)?
+    let was = file.text.clone()
+    if body.veil(was) != was { fail Refused { why: "'${d.title}' $VEILED" } }
+    if body.block_in(was) is .Some(_) && !agent_of(e.home, d.path).is_empty() { fail Refused { why: "Body writes part of that file for an agent. Edit ${e.home.short(d.path)} outside Body's lines instead." } }
+    let front = front_of(was)
+    let fresh = if !front.is_empty() && front_of(text) == front { body.Front.read(text).body } else { text.clone() }
+    if fresh.is_empty() { fail Refused { why: "There is nothing to save. Pass text, or drop the rule.", code: "usage" } }
+    if fresh.replace("\r\n", "\n") == body.Front.read(was).body.replace("\r\n", "\n") { return Kept { id: d.id.clone(), path: d.path.clone(), changed: false, dry: r.dry } }
+    if !may_write(real(d.path)) { fail Refused { why: "${e.home.short(d.path)} is read-only, so Body left it alone." } }
+    if r.dry { return Kept { id: d.id.clone(), path: d.path.clone(), replaced: true, dry: true } }
+    let old = save_whole(e.home, d.path, file, rewritten(was, fresh), Outer { was: d.id.clone(), title: d.title.clone(), path: d.path.clone() }, "$OUTSIDE.", ending(d.path))?
+    Kept { id: d.id.clone(), path: d.path.clone(), replaced: true, old }
 }
 
 priv fn Engine.new_rule(e: Engine, r: Request, text: str) -> Kept needs { Outside } fails { Refused } {
@@ -378,12 +393,10 @@ priv fn Engine.drop_rule(mut e: Engine, r: Request) -> Kept needs { Outside } fa
     e.shelf.refresh(e.home, true)
     let d = e.found_rule(r.id)?
     if r.dry { return Kept { id: d.id.clone(), path: d.path.clone(), dry: true } }
-    try {
-        let old = set_aside(e.home, d.path, d.id, d.title)?
-        std.sys.Fs.remove(d.path)?
-        e.shelf.refresh(e.home, true)
-        Kept { id: d.id.clone(), path: d.path.clone(), old }
-    } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not move $where.", code: "failed" } }
+    let old = set_aside(e.home, Outer { was: d.id.clone(), title: d.title.clone(), path: d.path.clone() }, "$OUTSIDE.", ending(d.path))?
+    Ledger.release(e.home, d.id)
+    e.shelf.refresh(e.home, true)
+    Kept { id: d.id.clone(), path: d.path.clone(), old }
 }
 
 pub fn Engine.on_rules(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {
@@ -411,7 +424,7 @@ pub fn rules_told(ask: str, reply: str) -> str fails { std.json.Bad } {
         "load" => {
             let l: Loaded = std.json.decode(reply)?
             let how = when_loaded(l.load, l.projects)
-            "${if !l.changed { "Already so" } else if l.dry { "Would change" } else { "Changed" }}: [${l.id}] loads $how\n${if l.old.is_empty() { "" } else { "The earlier settings are in the trash as ${l.old}\n" }}"
+            "${if !l.changed { "Already so" } else if l.dry { "Would change" } else { "Changed" }}: [${l.id}] loads $how\n${if l.old.is_empty() { "" } else { "The earlier settings are in the trash as ${l.old}\n" }}${if l.note.is_empty() { "" } else { "${l.note}\n" }}"
         }
         "write-rule" => {
             let k: Kept = std.json.decode(reply)?

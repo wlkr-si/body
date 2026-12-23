@@ -10,6 +10,7 @@ pub struct Shelf {
     priv salt: u64 = 0
     priv mark: u64 = 0
     pub racks: Vec<Rack> = []
+    pub unread: Vec<str> = []
 }
 
 pub struct Rack { pub folder: str, pub name: str, pub from: str }
@@ -28,6 +29,7 @@ pub fn Shelf.refresh(mut s: Shelf, home: Home, force: bool) needs { std.sys.Fs, 
     s.looked = now
     s.round += 1
     s.lists = Map.new()
+    s.unread = []
     if s.mark != home.mark {
         s.mark = home.mark
         s.racks = racks(home)
@@ -50,14 +52,20 @@ pub fn Shelf.refresh(mut s: Shelf, home: Home, force: bool) needs { std.sys.Fs, 
         }
     }
     for r in s.racks {
-        for e in entries(r.folder) {
+        let found = try { std.sys.Fs.list(r.folder)? } catch { std.sys.IoError { kind, .. } => {
+            if !(kind is .NotFound) { s.unread.push(r.folder.clone()) }
+            continue
+        } }
+        for e in found {
             if e.hidden || !e.name.ends_with(".md") || e.name == "MEMORY.md" { continue }
             s.one(home, "${r.folder}/${e.name}", .Rule, r.from, r.name)
         }
     }
+    let unread = s.unread.len()
     for (path, name) in [(".claude/CLAUDE.md", "claude"), (".codex/AGENTS.md", "codex"), (".gemini/GEMINI.md", "gemini"), (".config/opencode/AGENTS.md", "opencode"), (".pi/agent/AGENTS.md", "pi")] {
         s.one(home, "${home.user}/$path", .Rule, "Rules", name)
     }
+    s.unread.truncate(unread)
     for source in home.config.sources {
         let path = home.full(source.path)
         if source.kind == "rule" && !path.ends_with(".md") { continue }
@@ -96,7 +104,11 @@ priv fn Shelf.one(mut s: Shelf, home: Home, path: str, shape: Shape, from: str, 
     } else {
         s.stamps.insert(path.clone(), Mark { stamp: now, round })
     }
-    let text = text_of(path)
+    let text = try { std.text.from_utf8_lossy(std.sys.Fs.read_regular_bounded(path, MOST_FILE)?.view_of()) } catch { std.sys.IoError { kind, .. } => {
+        let _ = s.stamps.remove(path)
+        if shape is .Rule && !(kind is .IsDir) { s.unread.push(path.clone()) }
+        return
+    } }
     let when = changed(path)
     match shape {
         .Own => s.own(path, text, when),
@@ -104,7 +116,7 @@ priv fn Shelf.one(mut s: Shelf, home: Home, path: str, shape: Shape, from: str, 
         .Groups => s.groups(home, path, text, when),
         .Sections => s.sections(path, text, when),
         .Skill => s.skill(path, text, when, hint),
-        .Rule => s.rule(path, text, when, from, hint),
+        .Rule => s.rule(home, path, text, when, from, hint),
         .Note => {
             let front = body.Front.read(text)
             let name = leaf(path).replace(".md", "")
@@ -171,8 +183,9 @@ priv fn told_folder(projects: str, encoded: str) -> str needs { std.sys.Fs } {
         if !e.name.ends_with(".jsonl") { continue }
         let b = std.bytes.Bytes.new()
         try {
-            let fd = std.sys.Fs.open("$projects/$encoded/${e.name}", .Read)?
+            let fd = std.sys.Fs.open("$projects/$encoded/${e.name}", .ReadNonBlock)?
             defer std.sys.Fs.close_quiet(move fd)
+            if !(std.sys.Fs.stat_fd(fd)?.kind is .File) { continue }
             let _ = std.sys.Fs.read_at(fd, 0, 65536, mut b)?
         } catch { std.sys.IoError { .. } => continue }
         let text = std.text.from_utf8_lossy(b.view_of())
@@ -334,10 +347,11 @@ priv fn spread(path: str) -> u64 {
     n % 1_000_000
 }
 
-priv fn Shelf.rule(mut s: Shelf, path: str, text: str, when: u64, from: str, hint: str) {
+priv fn Shelf.rule(mut s: Shelf, home: Home, path: str, text: str, when: u64, from: str, hint: str) needs { std.sys.Fs } {
     let kept = s.rack_of(path) is .Some(_)
-    let front = body.Front.read(body.outside_block(text))
-    if body.broken_block(text) || (!kept && body.first_line(front.body).is_empty()) { return }
+    let ours = text.contains(body.CLOSES) && !agent_of(home, path).is_empty()
+    let front = body.Front.read(if ours { body.outside_block(text) } else { text.clone() })
+    if (ours && body.broken_block(text)) || (!kept && body.first_line(front.body).is_empty()) { return }
     let twins = [d.path.clone() for d in s.docs if d.kind is .Rule && d.text == front.body]
     if !kept && !twins.is_empty() {
         let _ = s.stamps.remove(path)

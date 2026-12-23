@@ -109,7 +109,7 @@ pub fn tell(ask: str, reply: str) -> str {
             }
             "restore" => {
                 let k: Kept = std.json.decode(reply)?
-                "${if k.dry { "Would restore" } else { "Restored" }} [${k.id}] at ${k.path}\n${earlier(k)}"
+                "${if !k.changed { "Already the same" } else if k.dry { "Would restore" } else { "Restored" }} [${k.id}] at ${k.path}\n${earlier(k)}"
             }
             "settings" => {
                 let all: Settings = std.json.decode(reply)?
