@@ -34,6 +34,8 @@ The window has no powers of its own: whatever it can do, a request can do. A req
 
 Rune can describe and drive a window over a socket, so Body uses that and adds no protocol of its own. The app listens at `~/.body/run/window.sock`, which only you can open. `body window tree` reads the elements, and `press` clicks one by its key through Rune, so the pointer never moves and the window never comes forward.
 
+On a Mac the resident started at login also keeps the figure in the menu bar. It opens the app with `--quiet`, which means no window, no Dock icon and nothing brought to the front, and every five seconds it checks that something still answers on that socket. `body window quit` and **Quit** in the figure's menu leave a note in `~/.body/run`, so it stays away until the next login. A resident run by hand with `body serve` leaves the app alone.
+
 `body shot` starts a second copy of the app with no window, takes the same steps through the same code, writes the picture and ends. It sends real requests to the resident.
 
 `body window raw METHOD PARAMS` passes anything else straight to Rune, such as `record.start` or `a11y.audit`.

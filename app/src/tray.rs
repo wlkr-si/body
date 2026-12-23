@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use rune::{AppHandle, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
-use crate::line::Now;
+use crate::line::{self, Now};
 use crate::state::Body;
 use crate::system;
 
@@ -63,12 +63,25 @@ fn menu(now: Option<&Now>) -> Vec<TrayItem> {
     items
 }
 
+pub fn present(app: &AppHandle<Body>) {
+    app.set_dock_icon(true);
+    app.open();
+}
+
 pub fn put(slot: &Slot, app: AppHandle<Body>) {
     let spec = TraySpec::new("si.wlkr.body", "Body", icon(0)).icon_name(system::figure(0)).tooltip("Body").menu(menu(None));
     let made = Tray::new(spec, move |event| match event {
-        TrayEvent::Activate { token: Some(token) } => app.activate(token),
-        TrayEvent::Menu(id) if id.as_str() == "quit" => app.quit(),
-        _ => app.open(),
+        TrayEvent::Activate { token: Some(token) } => {
+            app.set_dock_icon(true);
+            app.activate(token);
+        }
+        TrayEvent::Menu(id) if id.as_str() == "quit" => {
+            if !line::leave() {
+                app.quit();
+            }
+        }
+        TrayEvent::Activate { .. } | TrayEvent::Menu(_) => present(&app),
+        _ => {}
     });
     if let Ok(tray) = made {
         *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(tray);

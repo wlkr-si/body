@@ -233,6 +233,10 @@ pub fn program() -> PathBuf {
     }
 }
 
+pub fn leave() -> bool {
+    std::process::Command::new(program()).args(["window", "quit"]).spawn().is_ok()
+}
+
 pub fn start() -> Result<(), String> {
     let done = std::process::Command::new(program()).arg("up").output().map_err(|error| error.to_string())?;
     if done.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&done.stderr).trim().to_owned()) }

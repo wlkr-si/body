@@ -11,7 +11,7 @@ priv fn mac_wording(program: str, home_dir: str, path: str) -> str {
 <plist version="1.0">
 <dict>
   <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>$program</string><string>serve</string></array>
+  <key>ProgramArguments</key><array><string>$program</string><string>serve</string><string>--menu-bar</string></array>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>$clean</string><key>BODY_HOME</key><string>$home_dir</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
@@ -50,6 +50,10 @@ priv fn mac_open_behind(app: str) needs { World } fails { std.sys.IoError } {
     if std.sys.Env.var_non_empty("BODY_HOME") is .Some(root) { args.append_move(["--env", "BODY_HOME=$root"]) }
     args.append_move(["-a", app.clone()])
     let _ = launch("/usr/bin/open", args)?
+}
+
+priv fn mac_open_quietly(app: str, root: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let _ = launch("/usr/bin/open", ["-g", "--env", "BODY_HOME=$root", "-a", app.clone(), "--args", "--quiet"])?
 }
 
 priv fn mac_bring_forward(door: str) needs { World } fails { body.engine.Refused } { let _ = rune(door, "window.foreground", "{\"confirm\":true}")? }

@@ -32,6 +32,7 @@ pub struct Config {
     pub rules: str = ""
     pub yoke: str = ""
     pub codex_approval: bool = false
+    pub menu_bar: bool = true
 }
 
 pub struct Home {

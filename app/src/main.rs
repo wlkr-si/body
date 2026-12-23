@@ -19,6 +19,7 @@ use serde_json::json;
 use state::{Body, Signal, TABS, Tab};
 
 const ID: &str = "si.wlkr.body";
+const QUIET: &str = "--quiet";
 
 static FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/geist-400.ttf"),
@@ -51,7 +52,7 @@ fn keys(s: &mut Body, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn arguments(headless: bool) -> Vec<String> {
-    let mut given: Vec<String> = std::env::args().skip(1).collect();
+    let mut given: Vec<String> = std::env::args().skip(1).filter(|a| a != QUIET).collect();
     if headless || given.iter().any(|a| a.starts_with("--inspect-socket")) {
         return given;
     }
@@ -83,16 +84,25 @@ fn pulse(signal: Arc<Signal>, app: AppHandle<Body>, slot: tray::Slot) {
     }
 }
 
+fn stand(signal: &Arc<Signal>, app: &AppHandle<Body>, slot: &tray::Slot) {
+    tray::put(slot, app.clone());
+    let (signal, app, slot) = (Arc::clone(signal), app.clone(), Arc::clone(slot));
+    std::thread::Builder::new().name("pulse".into()).stack_size(256 * 1024).spawn(move || pulse(signal, app, slot)).ok();
+}
+
 fn main() {
     rune::set_app_id(ID);
     let headless = rune::is_headless();
+    let quiet = !headless && std::env::args().any(|a| a == QUIET);
     if !headless {
         if !rune::single_instance(ID) {
             return;
         }
-        rune::prewarm_gpu();
+        if !quiet {
+            rune::prewarm_gpu();
+        }
     }
-    let signal = Signal::new();
+    let signal = Signal::new(!quiet);
     let spec = AppSpec::<Body> {
         min_size: Some((720.0, 520.0)),
         fonts: FONTS,
@@ -128,11 +138,26 @@ fn main() {
                 s.back();
             }
         })
+        .on_reopen(|s: &mut Body, shown, _| {
+            if let (false, Some(app)) = (shown, &s.handle) {
+                tray::present(app);
+            }
+            !shown
+        })
+        .on_close(|s: &mut Body, _| {
+            if let Some(app) = &s.handle {
+                app.set_dock_icon(false);
+            }
+        })
         .menu_item(MenuItem::new("New Memory", |s: &mut Body, tx: &mut Tx| s.compose(tx)).id("new").menu("File"));
+    let app = if quiet { app.accessory().windowless() } else { app };
     let handle = app.handle();
     let slot: tray::Slot = Arc::new(Mutex::new(None));
     let (first, ready, held) = (handle.clone(), handle, Arc::clone(&slot));
-    let (watched, begun) = (Arc::clone(&signal), Arc::new(Mutex::new(false)));
+    let (watched, begun) = (Arc::clone(&signal), Arc::new(Mutex::new(quiet)));
+    if quiet {
+        stand(&watched, &ready, &held);
+    }
     app.init(move || {
         let mut s = Body::new(signal);
         if headless {
@@ -149,9 +174,7 @@ fn main() {
         if headless || std::mem::replace(&mut *begun, true) {
             return;
         }
-        tray::put(&held, ready.clone());
-        let (signal, app, slot) = (Arc::clone(&watched), ready.clone(), Arc::clone(&held));
-        std::thread::Builder::new().name("pulse".into()).stack_size(256 * 1024).spawn(move || pulse(signal, app, slot)).ok();
+        stand(&watched, &ready, &held);
     })
     .run();
     drop(slot.lock().unwrap_or_else(|e| e.into_inner()).take());

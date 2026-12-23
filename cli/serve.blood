@@ -43,7 +43,7 @@ priv fn greet(mut e: body.engine.Engine, listener: std.os.Fd) needs { World } {
 
 priv const ROUND: u64 = 60_000_000_000
 
-priv enum Errand { Fresh, Run(str) }
+priv enum Errand { Fresh, Figure, Run(str) }
 
 priv const LIMIT: u64 = 150_000_000_000
 priv const GLANCE: u64 = 200_000_000
@@ -63,7 +63,7 @@ priv fn run_on_time(root: str, name: str, inbox: std.sync.Channel<Errand>, mut f
             code = try { child.wait_within(GLANCE)? } catch { std.sys.IoError { .. } => { cut = "It could not be watched, so it was stopped." ; Option<std.sys.Exit>.None } }
             match inbox.try_recv() {
                 .Ok(.Fresh) => { fresh = true }
-                .Ok(.Run(_)) => {}
+                .Ok(.Run(_)) | .Ok(.Figure) => {}
                 .Err(why) => if why is .Closed { cut = "Body stopped while it was running." },
             }
             if std.sys.Clock.now() - began > LIMIT { cut = "It was stopped after 150 seconds." }
@@ -82,7 +82,8 @@ priv fn run_on_time(root: str, name: str, inbox: std.sync.Channel<Errand>, mut f
     body.engine.ScriptEnded { id: name.clone(), at, ms: (std.sys.Clock.now() - began) / 1_000_000, error, began: ran || error.is_empty() }
 }
 
-priv fn lane(home: body.engine.Home, path: str, inbox: std.sync.Channel<Errand>, outbox: std.sync.Channel<body.engine.Slow>, ended: std.sync.Channel<body.engine.ScriptEnded>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, body.probe.Kernel } {
+priv fn lane(home: body.engine.Home, path: str, app: str, inbox: std.sync.Channel<Errand>, outbox: std.sync.Channel<body.engine.Slow>, ended: std.sync.Channel<body.engine.ScriptEnded>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Unix, body.probe.Kernel } {
+    if home.config.menu_bar { stand_figure(app, home.root) }
     let here = home.clone()
     let net = body.engine.Net.new()
     let fresh = false
@@ -102,6 +103,7 @@ priv fn lane(home: body.engine.Home, path: str, inbox: std.sync.Channel<Errand>,
         while !fresh {
             match inbox.recv_timeout(until.saturating_sub(std.sys.Clock.now())) {
                 .Ok(.Fresh) => { fresh = true }
+                .Ok(.Figure) => stand_figure(app, home.root),
                 .Ok(.Run(name)) => if ended.send(run_on_time(home.root, name, inbox, mut fresh)) is .Err(_) { return },
                 .Err(why) => {
                     if why is .Closed { return }
@@ -117,7 +119,7 @@ priv fn hand_out(mut e: body.engine.Engine, inbox: std.sync.Channel<Errand>) nee
     if !name.is_empty() { let _ = inbox.try_send(.Run(name)) }
 }
 
-pub fn serve() -> u8 needs { World } fails { std.sys.IoError } {
+pub fn serve(figure: bool) -> u8 needs { World } fails { std.sys.IoError } {
     let path = door()
     if (try call("{\"ask\":\"status\"}")).is_ok() {
         std.sys.Stdio.eprintln("body is already resident")
@@ -125,6 +127,7 @@ pub fn serve() -> u8 needs { World } fails { std.sys.IoError } {
     }
     body.engine.settle_in(home())?
     if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+    if figure { leave_away(home(), false) }
     let listener = std.sys.Unix.listen(path, 64)?
     defer std.sys.Net.close_quiet(move listener)
     let signals = std.sys.Signals.open([.Term, .Int])?
@@ -135,6 +138,7 @@ pub fn serve() -> u8 needs { World } fails { std.sys.IoError } {
     let e = body.engine.Engine.open(true)
     let home_now = e.home.clone()
     let path_now = e.route()
+    let app_now = if figure { bundle_of() } else { "" }
     let inbox: std.sync.Channel<Errand> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move inbox)
     let outbox: std.sync.Channel<body.engine.Slow> = std.sync.Channel.unbounded()
@@ -142,8 +146,8 @@ pub fn serve() -> u8 needs { World } fails { std.sys.IoError } {
     let ran: std.sync.Channel<body.engine.ScriptEnded> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move ran)
     scope {
-        let work = fork { lane(home_now, path_now, inbox, outbox, ran) }
-        let ended = try watch(mut e, listener, signals, mut poller, inbox, outbox, ran)
+        let work = fork { lane(home_now, path_now, app_now, inbox, outbox, ran) }
+        let ended = try watch(mut e, listener, signals, mut poller, inbox, outbox, ran, figure)
         inbox.close()
         outbox.close()
         work.join_ok()
@@ -156,7 +160,7 @@ pub fn serve() -> u8 needs { World } fails { std.sys.IoError } {
     0
 }
 
-priv fn watch(mut e: body.engine.Engine, listener: std.os.Fd, signals: std.sys.SignalWatcher, mut poller: std.sys.Poller, inbox: std.sync.Channel<Errand>, outbox: std.sync.Channel<body.engine.Slow>, ran: std.sync.Channel<body.engine.ScriptEnded>) needs { World } fails { std.sys.IoError } {
+priv fn watch(mut e: body.engine.Engine, listener: std.os.Fd, signals: std.sys.SignalWatcher, mut poller: std.sys.Poller, inbox: std.sync.Channel<Errand>, outbox: std.sync.Channel<body.engine.Slow>, ran: std.sync.Channel<body.engine.ScriptEnded>, figure: bool) needs { World } fails { std.sys.IoError } {
     let next = std.sys.Clock.now() + 1_000_000_000
     let events: Vec<std.sys.PollEvent> = []
     let beats: u64 = 0
@@ -176,6 +180,7 @@ priv fn watch(mut e: body.engine.Engine, listener: std.os.Fd, signals: std.sys.S
         if now >= next {
             e.tick()
             hand_out(mut e, inbox)
+            if figure && e.home.config.menu_bar && figure_missing(e.home.root) { let _ = inbox.try_send(.Figure) }
             beats += 1
             if beats % 12 == 1 { e.look_after() }
             next = std.sys.Clock.now() + TICK

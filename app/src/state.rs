@@ -33,8 +33,8 @@ pub struct Signal {
 }
 
 impl Signal {
-    pub fn new() -> Arc<Signal> {
-        Arc::new(Signal { shown: AtomicBool::new(true), minutes: AtomicU64::new(60), nudge: (Mutex::new(false), Condvar::new()) })
+    pub fn new(shown: bool) -> Arc<Signal> {
+        Arc::new(Signal { shown: AtomicBool::new(shown), minutes: AtomicU64::new(60), nudge: (Mutex::new(false), Condvar::new()) })
     }
 
     pub fn wake(&self) {

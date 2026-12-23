@@ -40,6 +40,7 @@ priv fn about_settings() -> Vec<Field> {
         Field { key: "loads", kind: "json", about: "What agents get: a list of id, load (always, needed or off) and projects. Easier with body rules load" },
         Field { key: "rules", kind: "text", about: "The folder new rules are written to; ~/.body/rules unless set" },
         Field { key: "codex_approval", kind: "bool", about: "Approve Body's own two hooks in Codex for you, and again when they change; off unless you turn it on" },
+        Field { key: "menu_bar", kind: "bool", about: "On a Mac, keep Body's figure in the menu bar from login; Quit in its menu hides it until the next login" },
         Field { key: "yoke", kind: "text", about: "The folder with Yoke's team.json and models.json; found from the yoke command unless set" },
     ]
 }

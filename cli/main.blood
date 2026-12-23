@@ -190,7 +190,10 @@ pub enum Command {
     @cli.Command(help: "Speak MCP on standard input and output")
     Mcp,
     @cli.Command(help: "Stay resident in the foreground")
-    Serve,
+    Serve {
+        @cli.Command(help: "Keep the figure in the menu bar too, as it does from login")
+        menu_bar: bool = false,
+    },
     @cli.Command(help: "Start the resident now and at every login")
     Up {
         @cli.Command(help: "Say what would change without changing it")
@@ -501,7 +504,7 @@ pub enum Act {
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
-    @cli.Command(help: "Quit the app, with its figure in the bar")
+    @cli.Command(help: "Quit the app and hide its figure until the next login, restart or show")
     Quit {
         @cli.Command(help: "Print JSON")
         json: bool = false,
@@ -593,7 +596,7 @@ priv fn step(json: bool, one: Step) -> u8 needs { World } fails { std.sys.IoErro
 }
 
 priv fn Window.line(w: Window) -> str {
-    if w.open { "The window is open on ${w.page}, ${w.width}x${w.height}." } else { "The window is closed." }
+    if w.open { "The window is open on ${w.page}, ${w.width}x${w.height}." } else if w.running { "The window is closed. The figure is in the bar." } else { "The window is closed, and the figure is not in the bar." }
 }
 
 priv fn window(what: Act) -> u8 needs { World } fails { std.sys.IoError } {
@@ -629,9 +632,10 @@ priv fn window(what: Act) -> u8 needs { World } fails { std.sys.IoError } {
             .Scroll { by, json: j } => return step(j, .Scroll { by: std.num.parse_f64(by) ?? 0.0 })?,
             .Wait { text, json: j } => return step(j, .Wait { text: text.clone() })?,
             .Quit { .. } => {
-                let _ = rune(window_door(), "quit", "{\"confirm\":true}")?
-                gone_from(window_door())
-                std.sys.Stdio.write_out(if json { "{\"open\":false}\n" } else { "The app has quit.\n" })?
+                leave_away(home(), true)
+                let was = (try rune(window_door(), "quit", "{\"confirm\":true}")).is_ok()
+                if was { gone_from(window_door()) }
+                std.sys.Stdio.write_out(if json { "{\"open\":false,\"running\":false,\"changed\":$was}\n" } else if was { "The app has quit.\n" } else { "The app was not running.\n" })?
             }
             .Raw { method, params } => std.sys.Stdio.write_out("${rune(window_door(), method, params)?.encode()}\n")?,
         }
@@ -748,7 +752,7 @@ priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std
             mcp()?
             0
         }
-        .Serve => serve()?,
+        .Serve { menu_bar } => serve(menu_bar)?,
         .Up { dry_run, json } => up(Manner { dry: dry_run, json })?,
         .Restart { json } => restart(json)?,
         .Logs { lines, follow } => logs(lines, follow)?,
