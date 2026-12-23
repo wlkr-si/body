@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use rune::tok::TextStyle;
 use rune::{Color, El, Family, LineCap, OpticalSize, Shape, Tx, canvas_with, col, el, row, text};
 
-use rune_kit::{Kit, PaletteSeed};
+use rune_kit::{FocusRingMetrics, Kit, PaletteSeed, SegmentedControl, SegmentedLook, SegmentedMetrics};
 
 use crate::state::Body;
 
@@ -15,6 +15,7 @@ pub struct Look {
     pub soft: Color,
     pub faint: Color,
     pub fill: Color,
+    pub lift: Color,
     pub live: Color,
     pub warn: Color,
     pub alarm: Color,
@@ -35,6 +36,7 @@ pub fn look(dark: bool) -> Look {
                 soft: shade("#696969"),
                 faint: shade("#757575"),
                 fill: shade("#f3f3f3"),
+                lift: shade("#ffffff"),
                 live: shade("#12c464"),
                 warn: shade("#dc6803"),
                 alarm: shade("#d92d20"),
@@ -46,6 +48,7 @@ pub fn look(dark: bool) -> Look {
                 soft: shade("#a0a0a0"),
                 faint: shade("#8a8a8a"),
                 fill: shade("#141414"),
+                lift: shade("#2c2c2c"),
                 live: shade("#33f282"),
                 warn: shade("#fdb022"),
                 alarm: shade("#f97066"),
@@ -151,6 +154,49 @@ pub fn choice(k: Look, key: &str, label: &str, on: bool, act: impl Fn(&mut Body,
         .radius(4.0)
         .on_press(act)
         .child(text(label.to_owned()).font(STRONG).color(if on { k.ink } else { k.faint }).a11y_hidden())
+}
+
+pub fn segmented(
+    k: Look,
+    key: &str,
+    label: &str,
+    options: &[(&str, &str)],
+    chosen: Option<usize>,
+    act: impl Fn(&mut Body, usize, &mut Tx) + Clone + 'static,
+) -> El {
+    const PAD: f32 = 16.0;
+    const INSET: f32 = 2.0;
+    let mut kit = kit(k);
+    kit.ty.ui = TextStyle { weight: 500.0, ..SMALL };
+    kit.segments_fit_labels = true;
+    kit.metrics.segmented = Some(SegmentedMetrics { height: 32.0, padding_x: PAD, radius: 6.0, inset: INSET, gap: 0.0 });
+    kit.metrics.focus_ring = Some(FocusRingMetrics { width: 2.0, offset: 0.0 });
+    let names: Vec<&str> = options.iter().map(|(_, name)| *name).collect();
+    let width = names.iter().map(|name| rune::text::measure(name, &[], kit.ty.ui, None).0.ceil() + 2.0 * PAD).sum::<f32>() + 2.0 * INSET;
+    let control = SegmentedControl::new(&names, chosen)
+        .key(key)
+        .label(label)
+        .width(Some(width))
+        .look(SegmentedLook {
+            track_fill: k.fill,
+            track_border_width: 0.0,
+            track_border_color: k.fill,
+            indicator_fill: k.lift,
+            indicator_border_width: 0.0,
+            indicator_border_color: k.lift,
+            indicator_elevated: false,
+            hover_fill: k.ink.alpha(0.0),
+            active_ink: k.ink,
+            inactive_ink: k.soft,
+            flat: true,
+        })
+        .on_pick(move |s: &mut Body, i, tx: &mut Tx| {
+            if tx.by_keys() {
+                tx.instant();
+            }
+            act(s, i, tx);
+        });
+    options.iter().enumerate().fold(control, |c, (i, (name, _))| c.segment_key(i, format!("{key}-{name}"))).build(&kit)
 }
 
 pub fn heading(k: Look, label: &str) -> El {
