@@ -93,6 +93,22 @@ pub fn first_line(text: str) -> str {
     ""
 }
 
+pub fn opening(text: str) -> str {
+    let out: str = ""
+    for line in text.lines() {
+        let t = line.trim()
+        let skip = t.is_empty() || t.starts_with("#") || t.starts_with("@") || t.starts_with("---")
+        if out.is_empty() {
+            if !skip { out = t }
+            continue
+        }
+        if skip || t.starts_with("- ") || t.starts_with("|") || t.starts_with("```") { break }
+        out.push(" ")
+        out.push(t)
+    }
+    shorten(out, 200)
+}
+
 pub fn shorten(s: str, most: u64) -> str {
     if s.len() <= most { return s.clone() }
     let cut = s.floor_char_boundary(most)

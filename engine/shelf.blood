@@ -354,6 +354,6 @@ priv fn Shelf.rule(mut s: Shelf, path: str, text: str, when: u64, from: str, hin
     if s.docs.any({ d => d.id == id }) { id = "$id-${spread(path)}" }
     s.add(body.Doc {
         id, kind: .Rule, from: from.clone(), title: if title.is_empty() { title_of(name.replace(".md", "")) } else { title },
-        about: if front.about.is_empty() { body.first_line(front.body) } else { front.about.clone() }, text: front.body, path: path.clone(), changed: when,
+        about: if front.about.is_empty() { body.opening(front.body) } else { front.about.clone() }, text: front.body, path: path.clone(), changed: when,
     })
 }
