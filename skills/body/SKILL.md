@@ -1,11 +1,11 @@
 ---
 name: body
-description: Ask Body who you are working for, what any agent has remembered, how busy this Mac is and which machine should run a job, or run, look at and drive the Body app by command. Use at the start of a task, before heavy work, before asking the person something they may have answered already, or when asked to set up, change, check or fix Body.
+description: Ask Body who you are working for, what any agent has remembered, how busy this machine is and which machine should run a job, or run, look at and drive the Body app by command. Use at the start of a task, before heavy work, before asking the person something they may have answered already, or when asked to set up, change, check or fix Body.
 ---
 
 # Body
 
-Body is a local resident that gives every agent on this Mac the same understanding of the person, their machines and what has been remembered. The `body` command does everything the app does. Add `--json` to any command that answers. `body describe --json` lists every command, request and exit code of the installed version.
+Body is a local resident that gives every agent on this machine the same understanding of the person, their machines and what has been remembered. The `body` command does everything the app does. Add `--json` to any command that answers. `body describe --json` lists every command, request and exit code of the installed version.
 
 ## Use it while you work
 

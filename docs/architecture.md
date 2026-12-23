@@ -2,8 +2,8 @@
 
 ```
 agents ── MCP ──┐
-you ── command ─┼── body.sock ── resident ── engine ──┬── probe    the macOS kernel
-Body.app ───────┘                                     ├── shelf    memories, skills, rules
+you ── command ─┼── body.sock ── resident ── engine ──┬── probe    the macOS or Linux kernel
+the window ─────┘                                     ├── shelf    memories, skills, rules
    │                                                  ├── links    agent settings, Executor, Yoke
 window.sock ── body window                            └── fleet    fleet.json and Tailscale
 ```
@@ -11,10 +11,10 @@ window.sock ── body window                            └── fleet    fle
 | Folder | Language | What it holds |
 | --- | --- | --- |
 | `core/` | Blood | Decisions with no files, clock or network: judging how busy a machine is, search, placing a job, writing the briefing, hiding keys |
-| `probe/` | Blood | Processor, memory, disk, heat, battery and processes, straight from the kernel |
+| `probe/` | Blood | Processor, memory, disk, heat, battery and processes, straight from the kernel, with one file for each system |
 | `engine/` | Blood | Reads files, keeps state and answers requests |
 | `cli/` | Blood | The `body` command, the MCP server, the resident and login setup |
-| `app/` | Rust and Rune | The window and menu bar item |
+| `app/` | Rust and Rune | The window and its figure in the menu bar or Omarchy's bar |
 
 ## One request, one answer
 
@@ -44,6 +44,21 @@ Settings are `body.json` and `fleet.json` seen as one list of keys. The list is 
 
 One process and one loop. It takes a reading every five seconds, keeps 24 hours of them in memory and writes them to disk every five minutes, 16 bytes each. Anything that can be slow, such as Tailscale, Executor or asking 30 tools for their version, happens on a second thread, so a request never waits for it.
 
+## One program, two systems
+
+The requests, the commands and the window are the same on both. What differs sits in a file named for the system, `mac.blood` or `linux.blood` in `probe/` and `cli/`, and in `app/src/system.rs`. Windows would add files beside them.
+
+| | macOS | Omarchy |
+| --- | --- | --- |
+| Readings | Kernel calls | `/proc`, `/sys` and one call for disk space |
+| Memory running short | The pressure macOS reports | Memory still available, and how long programs wait for it |
+| Slowing down to cool off | The thermal state macOS reports | A hot processor that is also being held back |
+| Starting at login | A launchd agent | A systemd user service |
+| Opening the window behind your work | `open -g` | Hyprland, on an empty workspace |
+| The figure | A template picture | A named icon, which the bar tints to match the theme |
+
+A window on a hidden workspace is not drawn until something asks, so `body window shot` asks.
+
 ## Judging a machine
 
 A machine is overloaded when load is at least 2.5 for each core, when memory is critically short, when the machine is slowing down to cool off, or when less than 5% of the disk is free. Load average lags, so Body does not trust it alone: if load is falling and the processor has averaged under 70% for the last minute, the machine reads as busy and settling. With ordinary load, a processor that has averaged at least 80% also reads as busy.
@@ -54,7 +69,7 @@ Body adds up processor time for each process between two readings, then walks up
 
 ## Folders it leaves alone
 
-macOS asks before a program looks in Desktop, Documents, Downloads, cloud folders and other drives. Agents often name projects there, so Body takes the project's name from the agent's own notes and never looks. `core/guard.blood` holds the list.
+macOS asks before a program looks in Desktop, Documents, Downloads, cloud folders and other drives. Agents often name projects there, so Body takes the project's name from the agent's own notes and never looks. On Linux nothing asks, but a cloud or network drive can hang whoever opens it, so Body leaves those alone too. `core/guard.blood` holds both lists.
 
 ## Search
 
@@ -66,6 +81,6 @@ Body is built to live on every machine you own and act as one. The parts that sh
 
 - Memories are one file for each fact with a stable name, so two machines can merge them without a database.
 - Every machine already has the same shape in `fleet.json`. Today the state of another machine is "not known". It becomes known when that machine runs Body and answers `now`.
-- The engine has no window in it, so it can run on a server. Only `probe/` is specific to macOS.
+- The engine has no window in it, so it can run on a server. What belongs to one system stays in its own files.
 
 None of that is built yet: no syncing between machines, no readings from them and nothing runs on them.

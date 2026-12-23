@@ -51,3 +51,42 @@ One run of each, including starting and ending a hidden copy of the app, with lo
 Shipping the parts that let agents see and drive the window costs 2 MB on disk and 3 MB of memory.
 
 Memory is `phys_footprint` from `footprint`. Processor time is the difference between two readings of `ps -o time`.
+
+## On Omarchy
+
+Measured on 23 December 2026 on a Ryzen AI 7 PRO 450 with 24 GB, Omarchy 4.6.1, Linux 7.3.6, Body 0.1.0. The home was made up: 383 memories, 136 skills and 4 rules of filler text. The machine was otherwise idle, with a load average under 1 on 16 cores, so these do not compare with the Mac's.
+
+| Request, 200 of each | Median | 95th percentile |
+| --- | --- | --- |
+| `now` | 0.01 ms | 1.09 ms |
+| `context` | 0.03 ms | 0.05 ms |
+| `place` | 0.02 ms | 0.02 ms |
+| `fleet` | 0.02 ms | 0.02 ms |
+| `links` | 0.02 ms | 0.02 ms |
+| `recall`, three words | 0.41 ms | 0.48 ms |
+
+| Command, 100 of each | Median | 95th percentile |
+| --- | --- | --- |
+| `body now` | 0.7 ms | 1.0 ms |
+| `body context` | 0.7 ms | 0.7 ms |
+| `body recall deploy worker` | 0.7 ms | 0.9 ms |
+
+400 searches from 20 processes at once finished in 0.10 seconds.
+
+| Looking at the app without a window, three of each | Time |
+| --- | --- |
+| `body shot --tree` | 0.09 to 0.10 s |
+| `body shot out.png --page context` | 0.19 to 0.20 s |
+| `body shot --tree` with a search and two presses | 0.37 to 0.38 s |
+
+| At rest | |
+| --- | --- |
+| Resident memory of its own | 6 MB |
+| Resident processor time | 0.10 seconds in 100 seconds, 0.10% of one core |
+| App memory, window open | 11 MB of its own, 51 MB with its share of libraries |
+| App processor time, window open | 0.04 seconds in 30 seconds |
+| App processor time, window closed | Under 0.01 seconds in 30 seconds |
+| `body` on disk | 2.6 MB |
+| Everything on disk | 50 MB |
+
+Memory is `Pss_Anon` and `Pss` from `/proc/PID/smaps_rollup`. Processor time is the difference between two readings of `/proc/PID/stat`.

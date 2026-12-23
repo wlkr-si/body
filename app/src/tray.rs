@@ -47,11 +47,14 @@ fn menu(now: Option<&Now>) -> Vec<TrayItem> {
             let why = now.verdict.reasons.first().map(|r| format!(": {r}")).unwrap_or_default();
             items.push(TrayItem::action("now", format!("{}{why}", now.verdict.line)));
             items.push(TrayItem::Separator);
+            let above = items.len();
             for (i, job) in now.jobs.iter().filter(|j| j.cores >= 0.3).take(4).enumerate() {
                 let place = if job.project.is_empty() { String::new() } else { format!(" in {}", job.project) };
                 items.push(TrayItem::action(format!("job-{i}"), format!("{}{place}, {:.1} cores", job.name, job.cores)));
             }
-            items.push(TrayItem::Separator);
+            if items.len() > above {
+                items.push(TrayItem::Separator);
+            }
         }
         None => items.push(TrayItem::action("now", "Body is not running")),
     }

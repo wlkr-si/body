@@ -254,7 +254,7 @@ pub enum Act {
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
-    @cli.Command(help: "Close it, as its red button would")
+    @cli.Command(help: "Close it, as its close button would")
     Hide {
         @cli.Command(help: "Print JSON")
         json: bool = false,
@@ -308,7 +308,7 @@ pub enum Act {
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
-    @cli.Command(help: "Quit the app, with its menu bar item")
+    @cli.Command(help: "Quit the app, with its figure in the bar")
     Quit {
         @cli.Command(help: "Print JSON")
         json: bool = false,
