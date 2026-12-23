@@ -1,4 +1,4 @@
-use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row, text, text_input};
+use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text, text_input};
 use rune_kit::{Kit, Markdown, PaletteSeed};
 
 use crate::line::Hit;
@@ -130,6 +130,14 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
         .color(k.ink)
         .placeholder("Search everything your agents remember", k.faint)
         .on_edit(|s: &mut Body| &mut s.query)
+        .on_input_key(|s: &mut Body, event: &KeyEvent, tx: &mut Tx| {
+            match event.key {
+                Key::Down => s.step(1, tx),
+                Key::Up => s.step(-1, tx),
+                _ => return false,
+            }
+            true
+        })
         .on_input_change(|s: &mut Body, _| s.search());
     let kinds = KINDS.iter().enumerate().fold(row().gap(14.0).role("tablist").label("Kind"), |r, (i, (name, _))| {
         r.child(look::choice(k, &format!("kind-{i}"), name, s.kind == i, move |s, _| {
@@ -154,7 +162,7 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
         .child(row().w_full().justify_between().center_y().child(kinds).child(text(format!("{count}")).font(look::SMALL).color(k.faint)))
         .child(
             col()
-                .key("results")
+                .key(format!("results-{}", s.landed))
                 .role("listbox")
                 .label("Results")
                 .w_full()

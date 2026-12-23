@@ -86,6 +86,7 @@ pub struct Body {
     pub folder: String,
     pub context: Option<Context>,
     pub art: Art,
+    pub landed: u64,
     searches: u64,
     places: u64,
 }
@@ -117,25 +118,30 @@ impl Body {
             folder: String::new(),
             context: None,
             art: Art::default(),
+            landed: 0,
             searches: 0,
             places: 0,
         }
     }
 
     fn later<T: Send + 'static>(
-        &self,
+        &mut self,
         work: impl FnOnce() -> Result<T, Failed> + Send + 'static,
-        land: impl FnOnce(&mut Body, Result<T, Failed>, &mut Tx) + Send + 'static,
+        land: impl FnOnce(&mut Body, Result<T, Failed>) + Send + 'static,
     ) {
-        let Some(handle) = self.handle.clone() else { return };
+        let finish = move |s: &mut Body, result: Result<T, Failed>| {
+            if matches!(result, Err(Failed::Away)) {
+                s.away = true;
+            }
+            land(s, result);
+        };
+        let Some(handle) = self.handle.clone() else {
+            finish(self, work());
+            return;
+        };
         rune::task::spawn("body request", move || {
             let result = work();
-            handle.update(move |s, tx| {
-                if matches!(result, Err(Failed::Away)) {
-                    s.away = true;
-                }
-                land(s, result, tx);
-            });
+            handle.update(move |s, _| finish(s, result));
         })
         .ok();
     }
@@ -152,7 +158,7 @@ impl Body {
             Tab::Fleet => {
                 self.later(
                     || line::simple::<Fleet>("fleet"),
-                    |s, r, _| {
+                    |s, r| {
                         if let Ok(v) = r {
                             s.fleet = v
                         }
@@ -163,7 +169,7 @@ impl Body {
             Tab::Tools => {
                 self.later(
                     || line::simple::<Links>("links"),
-                    |s, r, _| {
+                    |s, r| {
                         if let Ok(v) = r {
                             s.links = v
                         }
@@ -171,7 +177,7 @@ impl Body {
                 );
                 self.later(
                     || line::simple::<Stack>("stack"),
-                    |s, r, _| {
+                    |s, r| {
                         if let Ok(v) = r {
                             s.stack = v
                         }
@@ -188,13 +194,14 @@ impl Body {
         let request = json!({ "ask": "recall", "query": self.query.text, "kind": KINDS[self.kind].1, "most": 1000 });
         self.later(
             move || line::ask::<Found>(request),
-            move |s, r, _| {
+            move |s, r| {
                 if s.searches != turn {
                     return;
                 }
                 if let Ok(found) = r {
                     let kept = s.picked.as_ref().is_some_and(|id| found.hits.iter().any(|h| &h.id == id));
                     s.found = found;
+                    s.landed = turn;
                     if !kept && s.draft.is_none() {
                         s.pick(s.found.hits.first().map(|h| h.id.clone()));
                     }
@@ -213,7 +220,7 @@ impl Body {
         let wanted = id.clone();
         self.later(
             move || line::ask::<Page>(json!({ "ask": "read", "id": id })),
-            move |s, r, _| {
+            move |s, r| {
                 if s.picked.as_deref() == Some(wanted.as_str()) {
                     s.page = r.ok();
                 }
@@ -244,7 +251,7 @@ impl Body {
         let request = json!({ "ask": "remember", "title": draft.title.text, "text": draft.text.text });
         self.later(
             move || line::ask::<Kept>(request),
-            |s, r, _| match r {
+            |s, r| match r {
                 Ok(kept) => {
                     s.draft = None;
                     s.query.clear();
@@ -264,7 +271,7 @@ impl Body {
     pub fn forget(&mut self) {
         let Some(page) = self.page.take() else { return };
         self.picked = None;
-        self.later(move || line::ask::<Kept>(json!({ "ask": "forget", "id": page.id })), |s, _, _| s.search());
+        self.later(move || line::ask::<Kept>(json!({ "ask": "forget", "id": page.id })), |s, _| s.search());
     }
 
     pub fn place(&mut self) {
@@ -273,7 +280,7 @@ impl Body {
         let needs: Vec<String> = self.needs.text.split([',', ' ']).map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty() && n != "and").collect();
         self.later(
             move || line::ask::<Placement>(json!({ "ask": "place", "needs": needs, "heavy": true })),
-            move |s, r, _| {
+            move |s, r| {
                 if s.places == turn
                     && let Ok(v) = r
                 {
@@ -287,7 +294,7 @@ impl Body {
         let folder = self.folder.clone();
         self.later(
             move || line::ask::<Context>(json!({ "ask": "context", "folder": folder })),
-            |s, r, _| {
+            |s, r| {
                 if let Ok(v) = r {
                     s.context = Some(v)
                 }

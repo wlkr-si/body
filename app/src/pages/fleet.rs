@@ -31,7 +31,7 @@ fn machine(k: Look, i: usize, m: &Machine) -> El {
         Some(true) => "online".to_owned(),
         Some(false) if m.seen.is_empty() => "offline".to_owned(),
         Some(false) => format!("seen {}", m.seen),
-        None => "not on the tailnet".to_owned(),
+        None => "not known".to_owned(),
     };
     let up = m.online == Some(true);
     let mark = if up { look::dot(k.live) } else { el().size(8.0, 8.0).radius(4.0).border(1.5, k.faint).self_center() };
