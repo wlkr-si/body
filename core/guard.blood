@@ -15,7 +15,7 @@ pub fn distant(mounts: str) -> Vec<str> {
     for line in mounts.lines() {
         let words = line.split(" ")
         if words.len() < 3 { continue }
-        if words[2].starts_with("fuse.") || DISTANT.any({ d => d == words[2] }) { out.push(words[1].replace("\\040", " ")) }
+        if words[2].starts_with("fuse.") || DISTANT.any({ d => d == words[2] }) { out.push(words[1].replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\")) }
     }
     out
 }

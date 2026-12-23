@@ -120,20 +120,17 @@ priv fn Reach.put(r: Reach, path: str, text: str) needs { std.sys.Fs, std.sys.En
     if text.len() > MOST_HELD { fail no("That is more than 1 MB of text.") }
     let name = at.names.pop() ?? { fail trouble(path, "written", .IsDir) }
     try {
-        let door = at.enter()?
-        put_in(move door, at.names, name, text)?
+        let door = deep(at.enter()?, at.names)?
+        defer body.engine.leave(move door)
+        std.sys.Fs.write_atomic("${door.at}/$name", text)?
     } catch { std.sys.IoError { kind, .. } => fail trouble(path, "written", kind) }
 }
 
-priv fn put_in(move door: body.engine.Door, steps: Vec<str>, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn deep(move door: body.engine.Door, steps: Vec<str>) -> body.engine.Door needs { std.sys.Fs } fails { std.sys.IoError } {
+    if steps.is_empty() { return door }
     defer body.engine.leave(move door)
-    if steps.is_empty() {
-        std.sys.Fs.write_atomic("${door.at}/$name", text)?
-        return
-    }
     try { std.sys.Fs.create_dir_mode("${door.at}/${steps[0]}", MODE)? } catch { std.sys.IoError { kind, path } => if !(kind is .Exists) { fail std.sys.IoError { kind, path } } }
-    let next = door.inner(steps[0])?
-    put_in(move next, steps.slice(1, steps.len()), name, text)?
+    deep(door.inner(steps[0])?, steps.slice(1, steps.len()))?
 }
 
 priv fn Reach.names(r: Reach, path: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { body.engine.Refused } {
@@ -150,7 +147,13 @@ priv fn walls(s: body.engine.Script, user: str, root: str, marks: Vec<str>) -> V
     let whole = body.engine.walk(user, user, true)?.spelled()?
     let mine = body.engine.walk(user, root, true)?.spelled()?
     let open: Vec<str> = []
-    for f in s.folders { open.push(body.engine.granted(user, root, full(f), false)?.spelled()?) }
+    for f in s.folders {
+        let at = body.engine.granted(user, root, full(f), false)?
+        if std.os.target() is .Linux && !at.names.is_empty() && !(std.sys.Fs.exists(at.path) ?? true) {
+            try { body.engine.leave(deep(at.enter()?, at.names)?) } catch { std.sys.IoError { kind, .. } => fail trouble(f, "made", kind) }
+        }
+        open.push(at.spelled()?)
+    }
     if std.os.target() is .Linux { linux_walls(whole, mine, open)? } else { mac_walls(whole, mine, open, marks) }
 }
 
