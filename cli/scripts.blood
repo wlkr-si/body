@@ -17,6 +17,9 @@ pub fn scripts(what: Job) -> u8 needs { World } fails { std.sys.IoError, std.Mal
 priv fn start_script(name: str, given: Given, json: bool) -> u8 needs { World } fails { std.sys.IoError } {
     let s = try { fetched(name)? } catch { body.engine.Refused { why, code } => return sorry(why, code, json) }
     if !s.on && given.by != "hand" { return sorry("'$name' is off${if s.why.is_empty() { "" } else { ": ${s.why}" }}.", "refused", json) }
+    let asked = std.sys.Env.var_non_empty("BODY_RUN") is .Some(_)
+    if asked && limits(given.by).most < 100 { return sorry("There was no time left to run '$name'.", "failed", json) }
+    if asked { std.sys.Stdio.write_out(BEGAN)? }
     let told = perform_in_time(s, given, json)
     record(name, told.ran)
     if json { std.sys.Stdio.write_out("${std.json.encode(told.ran)}\n")? } else {

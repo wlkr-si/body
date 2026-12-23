@@ -97,7 +97,7 @@ body scripts write disk disk.js --runs "daily 09:00"
 body scripts run disk
 ```
 
-A script gets only the programs and folders listed for it, and Body turns it off after three failures in a row. **A listed program runs with your own access**: it is not held to the script's folders and it can use the network, so read a script before you let it have a shell.
+A script gets only the programs and folders listed for it, and Body turns it off after three failures in a row. **A listed program can read what you can and use the network**. It can write only in the script's folders and temporary folders.
 
 ## What agents get
 
@@ -171,7 +171,7 @@ Its own folder is `~/.body`, plain files you can edit by hand or by command. Bod
 
 - Body sends nothing off the machine by itself. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open. The window listens on a second one in the same folder, so other programs you run can read and press what is in it.
 - What an agent reads from Body, in its global file, in a chat or by asking, goes wherever that agent sends its chats, usually to its model provider.
-- A script's listed programs run with your own access, so they can reach the network and your files. They cannot write in Body's folder, reach its socket or open the folders below.
+- A script's listed programs can read your files, except the folders below, and use the network. They can write only in the script's own folders and temporary folders. They cannot run Body, reach its socket, open apps or start background jobs. They can still ask a server you already run, such as Docker, to do something for them.
 - Body needs no macOS permissions. It never opens your Desktop, Documents, Downloads, cloud folders or other drives to work out where a project lives. If you add a source in one of those, macOS asks you once.
 - From agent settings it passes on only the names of MCP servers and whether they are on. Commands, addresses, headers and keys are never passed on.
 - Body refuses to remember anything that looks like a key, and hides anything that looks like one in what it reads and writes for agents. That is a safety net, not a vault: it knows common key shapes and will miss others.
@@ -188,7 +188,7 @@ Outside its own folder, this is everything Body changes:
 | `~/Library/LaunchAgents/si.wlkr.body.plist` | `body up` and `body restart` write it, `body down` removes it |
 | `~/Applications/Body.app` and `~/.local/bin/body` | `tools/install` |
 | An agent's MCP settings | `body connect`, which asks the agent's own command to add Body |
-| Folders listed for a script, and whatever its programs touch | When that script runs |
+| Folders listed for a script, and temporary folders | When that script runs |
 | A picture | Where you tell `shot` or `window shot` to write it |
 | Any file above that has an earlier version in the trash | When you bring it back with `body restore` |
 

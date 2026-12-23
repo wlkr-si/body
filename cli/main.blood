@@ -760,6 +760,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host, body.probe.Kernel, std.tasks.PoolTasks } {
         std.sys.Process.ignore_sigpipe()
         let json = std.os.args().any({ a => a == "--json" })
+        if body.probe.in_cage(CAGED) { return sorry("A script reaches Body with body(), not by running it.", "refused", json) }
         try {
             run(if json { cli.parse_spec<Command>(cli.with_error_style(cli.describe<Command>("body"), .Compact { prefix: "" }), std.os.args())? } else { cli.parse<Command>(std.os.args())? })?
         } catch {

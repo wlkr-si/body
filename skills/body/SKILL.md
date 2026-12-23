@@ -103,7 +103,7 @@ body scripts show disk-watch
 
 - `body(request)` can read anything and `remember`. `run(program, args, {cwd, input})` gives `{code, out, err}`. `read`, `write` and `list` work only inside its folders. `event` holds `by`, `folder`, `agent` and `session`. `console.log` is for your own notes. There are no imports and no other way out.
 - `--runs` is `hand`, `start`, `message`, `every 15m`, `every 2h` or `daily 09:00`. It has about 2 seconds at a chat's start, half a second with a message and 2 minutes by hand or on a schedule. What a `start` or `message` script returns goes into the chat.
-- A listed program runs with the person's own access, beyond the script's folders and on the network. Grant the narrowest program that does the job. A shell grants nearly everything.
+- A listed program can read nearly everything the person can and use the network, but writes only in the script's folders and temporary folders. If one says "operation not permitted", grant the folder it needs. Grant the narrowest program that does the job.
 - To fix one, read the errors in `show`, then write it again with every option: what you leave out is cleared. Three failures in a row turn it off, and writing a new version turns it on again.
 - `body scripts off NAME`, `on` and `drop` do what they say. Files a script writes over are not kept.
 

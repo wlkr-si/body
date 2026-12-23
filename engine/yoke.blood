@@ -154,7 +154,7 @@ priv fn Cached.read(path: str, name: str, mark: u64) -> Cached needs { std.sys.F
     let title = word(v, "displayName")
     let checked = word(v, "checkedAt")
     Cached {
-        name: name.clone(), mark, date: if checked.len() >= 10 { body.part(checked, 0, 10) } else { "" },
+        name: name.clone(), mark, date: if checked.len() >= 10 { body.part(checked, 0, checked.floor_char_boundary(10)) } else { "" },
         text: "{\"id\":${std.json.encode(id)},\"name\":${std.json.encode(if title.is_empty() { id.clone() } else { title })},\"models\":[${std.text.join(models, ",")}]}", id,
     }
 }

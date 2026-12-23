@@ -50,7 +50,7 @@ Body writes an agent's files only while that agent is turned on. The resident re
 
 Replacing, dropping or forgetting something you told Body keeps the earlier version in `~/.body/trash` with the time in its name: settings, memories, rules, who you are, the Yoke team and scripts. So does the first change to an agent's file, and putting back a block someone edited. Ordinary refreshes of the block keep no copy, because it is built from things that do. Files a script writes are the exception: nothing is kept of those. Restoring puts whatever it replaces in the trash, so a restore can be undone too, and lets go of the earlier version only once the restored file reads back the same. If a link now stands where a file was, or the other way round, Body refuses. An agent's own files can be restored only while that agent is off.
 
-Other apps save the same files. Body writes a new file beside the old one and exchanges the two in one step, then looks at what came out. If that is not what it read, it puts the other app's save back and starts again from it. The file that came out waits in `~/.body/run/out` for a minute, so a save that was still on its way into it is found and put back.
+Other apps save the same files. Body writes a new file beside the old one and exchanges the two in one step, then looks at what came out. If that is not what it read, another app saved in between: Body puts that save back and starts again from it. The new file is prepared in `~/.body/run/out` with a note of what Body is about to do, so being stopped at any moment leaves nothing behind in the agent's folder and nothing unaccounted for. The file that came out waits there for ten minutes. If another app was still writing into it, that version goes to the trash and `body status` says so. Body never puts one back over a newer file by itself.
 
 One change happens at a time. `~/.body/run/lock` is held from reading the settings to finishing the last file, by the resident and by commands without it.
 
@@ -72,9 +72,9 @@ Body adds up processor time for each process between two readings, then walks up
 
 ## Running a script
 
-A script runs in a short-lived `body` process, never in the resident. Psychoscript has no files, network or processes of its own, so `cli/run.blood` hands it five things: `body`, `run`, `read`, `write` and `list`. `body` can read and remember, and change nothing else. `read`, `write` and `list` stay inside the folders listed for the script, with every path followed link by link and checked before anything is opened. `run` starts only the programs listed for it.
+A script runs in a short-lived `body` process, never in the resident. Psychoscript has no files, network or processes of its own, so `cli/run.blood` hands it five things: `body`, `run`, `read`, `write` and `list`. `body` can read and remember, and change nothing else. `run` starts only the programs listed for it. `read`, `write` and `list` stay inside the folders listed for it: `engine/walk.blood` follows a path one folder at a time and remembers each by its place on the disk, so another spelling, a link or a swapped folder cannot lead anywhere else.
 
-A listed program is not held to those folders. It runs with your own access, network included, inside a macOS sandbox that only stops it writing in Body's folder, reaching Body's socket or opening a folder macOS guards.
+Programs run inside a macOS sandbox. They may read what you can, except folders macOS guards, and use the network. They may write only in the script's own folders and temporary folders. They cannot run Body, reach its socket, open apps or start background jobs. Everything a program starts carries a mark in its sandbox that it cannot shed, and Body stops whatever still carries it when the script ends.
 
 Scripts for a chat run side by side, each in its own process, so one that breaks or hangs cannot stop the chat. Every script has a time limit, and three failed runs in a row turn it off.
 

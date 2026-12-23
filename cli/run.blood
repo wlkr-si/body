@@ -19,20 +19,28 @@ priv bundle Hold = { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, st
 
 priv struct Reach {
     script: body.engine.Script
+    user: str
     root: str
     spot: str
     until: u64
+    cage: str
 }
+
+pub const BEGAN: str = "began\n"
+pub const CAGED: str = "script"
 
 priv const MOST_SAID: u64 = 4_000
 priv const MOST_HELD: u64 = 1_048_576
 priv const MOST_MEMORY: u64 = 134_217_728
-priv const MOST_LINKS: u64 = 32
+priv const GLANCE_AT: u64 = 10_000_000
+priv const MODE: u32 = 493
 priv const GRACE: u64 = 250_000_000
+pub const SWEEP: u64 = 1_000_000_000
 priv const KIT: str = "body tools"
 priv const START: str = "__ps_module(\"body tools\");"
 priv const HANDS: [str; 5] = ["body_ask", "body_run", "body_read", "body_write", "body_list"]
 priv const PASSED: [str; 11] = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "DEVELOPER_DIR"]
+priv const TEMPORARY: str = "(subpath \"/private/tmp\") (subpath \"/private/var/tmp\") (regex #\"^/private/var/folders/[^/]+/[^/]+/T(/|$)\") (subpath \"/dev/fd\") (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") (literal \"/dev/stdout\") (literal \"/dev/stderr\")"
 priv const CLOSED: [str; 11] = ["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", ".Trash", "Library/Mobile Documents", "Library/CloudStorage", "Library/Containers", "Library/Group Containers"]
 
 priv const GLOBALS: str = """
@@ -46,55 +54,27 @@ globalThis.list = async (path) => parse(body_list(String(path)));
 
 priv fn no(why: str) -> body.engine.Refused { body.engine.Refused { why: why.clone(), code: "refused" } }
 
-pub fn allowance(by: str) -> u64 needs { std.sys.Env } {
+@derive(Copy)
+pub struct Limits { pub until: u64, pub most: u64 }
+
+pub fn limits(by: str) -> Limits needs { std.sys.Env, std.sys.Clock } {
+    let now = std.sys.Clock.now()
     let most: u64 = if by == "start" { 3_000 } else if by == "message" { 1_000 } else { 120_000 }
-    let within = if std.sys.Env.var("BODY_WITHIN") is .Some(w) { std.num.parse_u64(w) ?? most } else { most }
-    std.num.clamp(within, 1, most)
+    let last = now + most * 1_000_000
+    let until = if std.sys.Env.var("BODY_UNTIL") is .Some(w) { std.num.min(std.num.parse_u64(w) ?? last, last) } else { last }
+    Limits { until, most: until.saturating_sub(now) / 1_000_000 }
 }
 
-priv fn link_at(path: str) -> str needs { std.sys.Process } fails { body.engine.Refused } {
-    try {
-        std.sys.Process.run(std.sys.Command { program: "/usr/bin/readlink", args: ["-n", path.clone()], cwd: "/", stdout: .Capture, stderr: .Null, timeout_ns: 1_000_000_000 })?.stdout
-    } catch {
-        std.sys.IoError { .. } => fail no("The link at $path could not be read."),
-        std.sys.Nonzero { .. } => fail no("The link at $path could not be read."),
-    }
-}
+pub fn fresh_mark() -> str needs { std.sys.Process, std.sys.Clock } { "${std.sys.Process.pid()}.${std.sys.Clock.now()}" }
 
-priv fn followed(path: str) -> str needs { std.sys.Fs, std.sys.Process } fails { body.engine.Refused } {
-    if !path.starts_with("/") { fail no("'$path' is not a full path.") }
-    let left = path.split("/")
-    left.reverse()
-    let at = ""
-    let links: u64 = 0
-    while left.len() > 0 {
-        let name = left.pop() ?? ""
-        if name.is_empty() || name == "." { continue }
-        if name == ".." {
-            at = if at.is_empty() { "" } else { body.engine.above(at) }
-            if at == "/" { at = "" }
-            continue
-        }
-        let next = "$at/$name"
-        if body.guarded(next) { fail no("Body leaves $next alone, because macOS guards it.") }
-        let link = try { std.sys.Fs.lstat(next)?.kind is .Symlink } catch { std.sys.IoError { kind, .. } => {
-            if !(kind is .NotFound) { fail no("$next could not be looked at.") }
-            false
-        } }
-        if !link {
-            at = next
-            continue
-        }
-        links += 1
-        if links > MOST_LINKS { fail no("$path has too many links.") }
-        let target = link_at(next)?
-        if target.is_empty() { fail no("The link at $next could not be read.") }
-        if target.starts_with("/") { at = "" }
-        let more = target.split("/")
-        more.reverse()
-        left.append_move(more)
+pub fn sweep(mark: str, within: u64) needs { std.sys.Process, std.sys.Clock, body.probe.Kernel } {
+    let until = std.sys.Clock.now() + within
+    loop {
+        let left = body.probe.caged(mark)
+        if left.is_empty() || std.sys.Clock.now() > until { return }
+        for pid in left { std.sys.Process.kill(pid.to_u64(), 9) ?? () }
+        std.time.sleep(std.time.millis(1))
     }
-    if at.is_empty() { "/" } else { at }
 }
 
 priv fn full(path: str) -> str needs { std.sys.Env } {
@@ -102,13 +82,10 @@ priv fn full(path: str) -> str needs { std.sys.Env } {
     if path == "~" { user } else if path.starts_with("~/") { "$user${body.part(path, 1, path.len())}" } else { path.clone() }
 }
 
-priv fn Reach.own(r: Reach, path: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { body.engine.Refused } {
+priv fn Reach.own(r: Reach, path: str) -> body.engine.Walked needs { std.sys.Fs, std.sys.Env } fails { body.engine.Refused } {
     let asked = full(path)
-    let at = followed(if asked.starts_with("/") { asked } else { "${r.spot}/$asked" })?
-    for folder in r.script.folders {
-        let mine = followed(full(folder)) ?? ""
-        if body.within(mine, at) { return at }
-    }
+    let at = body.engine.walk(r.user, if asked.starts_with("/") { asked } else { "${r.spot}/$asked" }, true)?
+    for folder in r.script.folders { if body.engine.granted(r.user, r.root, full(folder), false)?.holds(at) { return at } }
     fail no("$path is outside this script's folders${if r.script.folders.is_empty() { ", because it has none" } else { ": ${std.text.join(r.script.folders, ", ")}" }}.")
 }
 
@@ -127,31 +104,61 @@ priv fn Reach.ask(r: Reach, text: str) -> str needs { Hold } fails { body.engine
     reply
 }
 
-priv fn Reach.see(r: Reach, path: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { body.engine.Refused } {
+priv fn trouble(path: str, did: str, kind: std.sys.IoKind) -> body.engine.Refused { body.engine.Refused { why: "$path could not be $did: ${std.text.show(kind)}.", code: if kind is .NotFound { "not-found" } else { "failed" } } }
+
+priv fn Reach.see(r: Reach, path: str) -> str needs { std.sys.Fs, std.sys.Env } fails { body.engine.Refused } {
     let at = r.own(path)?
-    try { std.text.from_utf8_lossy(std.sys.Fs.read_regular_bounded_nofollow(at, MOST_HELD)?) } catch { std.sys.IoError { kind, .. } => fail body.engine.Refused { why: "$path could not be read: ${std.text.show(kind)}.", code: if kind is .NotFound { "not-found" } else { "failed" } } }
+    if at.names.len() != 1 { fail trouble(path, "read", if at.names.is_empty() { .IsDir } else { .NotFound }) }
+    try { std.text.from_utf8_lossy(std.sys.Fs.read_regular_bounded_nofollow("${at.door()}/${at.names[0]}", MOST_HELD)?) } catch { std.sys.IoError { kind, .. } => fail trouble(path, "read", kind) }
 }
 
-priv fn Reach.put(r: Reach, path: str, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { body.engine.Refused } {
+priv fn Reach.put(r: Reach, path: str, text: str) needs { std.sys.Fs, std.sys.Env } fails { body.engine.Refused } {
     let at = r.own(path)?
-    if body.within(std.text.ascii_lower_str(r.root), std.text.ascii_lower_str(at)) { fail no("A script may not write in Body's own folder.") }
     if text.len() > MOST_HELD { fail no("That is more than 1 MB of text.") }
+    let name = at.names.pop() ?? { fail trouble(path, "written", .IsDir) }
     try {
-        std.sys.Fs.make_dir_all(body.engine.above(at))?
-        std.sys.Fs.write_atomic(at, text)?
-    } catch { std.sys.IoError { kind, .. } => fail body.engine.Refused { why: "$path could not be written: ${std.text.show(kind)}.", code: "failed" } }
+        let dir = at.door()
+        for step in at.names {
+            try { std.sys.Fs.create_dir_mode("$dir/$step", MODE)? } catch { std.sys.IoError { kind, path: where } => if !(kind is .Exists) { fail std.sys.IoError { kind, path: where } } }
+            dir = body.engine.folder_in(dir, step)?
+        }
+        std.sys.Fs.write_atomic("$dir/$name", text)?
+    } catch { std.sys.IoError { kind, .. } => fail trouble(path, "written", kind) }
 }
 
-priv fn Reach.names(r: Reach, path: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { body.engine.Refused } {
+priv fn Reach.names(r: Reach, path: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { body.engine.Refused } {
     let at = r.own(path)?
-    try { ["${e.name}${if e.kind is .Dir { "/" } else { "" }}" for e in std.sys.Fs.list(at)?] } catch { std.sys.IoError { kind, .. } => fail body.engine.Refused { why: "$path could not be listed: ${std.text.show(kind)}.", code: if kind is .NotFound { "not-found" } else { "failed" } } }
+    if !at.names.is_empty() { fail trouble(path, "listed", .NotFound) }
+    try { ["${e.name}${if e.kind is .Dir { "/" } else { "" }}" for e in std.sys.Fs.list(at.door())?] } catch { std.sys.IoError { kind, .. } => fail trouble(path, "listed", kind) }
 }
 
-priv fn Reach.cage(r: Reach) -> str needs { std.sys.Env } {
-    let user = std.sys.Env.var("HOME") ?? "/"
-    let shut = std.text.join(["(subpath ${std.json.encode("$user/$c")})" for c in CLOSED], " ")
-    let mine = "(subpath ${std.json.encode(r.root)})"
-    "(version 1)(allow default)(deny file-write* $mine)(deny network-outbound (remote unix-socket $mine))(deny file-read* file-write* $shut (subpath \"/Volumes\"))(allow process-exec* (with no-sandbox) (literal \"/bin/ps\"))"
+priv fn under(paths: Vec<str>) -> str { std.text.join(["(subpath ${std.json.encode(p)})" for p in paths], " ") }
+
+priv fn cage(s: body.engine.Script, user: str, root: str, marks: Vec<str>) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, body.probe.Kernel } fails { body.engine.Refused } {
+    let whole = body.engine.walk(user, user, true)?.spelled()?
+    let mine = under([body.engine.walk(user, root, true)?.spelled()?])
+    let open: Vec<str> = []
+    for f in s.folders { open.push(body.engine.granted(user, root, full(f), false)?.spelled()?) }
+    let names = std.text.join(["(global-name ${std.json.encode(body.probe.marker(m))})" for m in marks], " ")
+    names.push(" (global-name ${std.json.encode(body.probe.marker(CAGED))})")
+    """
+(version 1)(allow default)
+(deny file-write* appleevent-send job-creation lsopen user-preference-write)
+(allow file-write* $TEMPORARY ${under(open)})
+(deny file-read* file-write* ${under(["$whole/$c" for c in CLOSED])} (subpath "/Volumes"))
+(deny file-write* $mine)(deny network-outbound (remote unix-socket $mine))
+(deny mach-lookup $names)
+(allow process-exec* (with no-sandbox) (literal "/bin/ps"))
+"""
+}
+
+priv fn Reach.refusal(r: Reach, err: str) -> str {
+    for line in err.lines() {
+        if !std.text.ascii_lower_str(line).contains("operation not permitted") { continue }
+        let own = if r.script.folders.is_empty() { "" } else { "${std.text.join(r.script.folders, ", ")} and " }
+        return "Body did not allow this: ${line.trim()}. This script's programs may write only in ${own}temporary folders.\n"
+    }
+    ""
 }
 
 priv fn Reach.launch(r: Reach, program: str, args: Vec<str>, cwd: str, input: str) -> Finish needs { Hold } fails { body.engine.Refused } {
@@ -159,24 +166,36 @@ priv fn Reach.launch(r: Reach, program: str, args: Vec<str>, cwd: str, input: st
     let path = "${std.sys.Env.var("PATH") ?? ""}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
     let at = if program.contains("/") { full(program) } else { body.engine.find(path, program) }
     if at.is_empty() || body.engine.stamp(at) == 0 { fail body.engine.Refused { why: "'$program' is not installed.", code: "not-found" } }
-    let me = std.sys.Fs.resolve(std.sys.Process.self_path() ?? "") ?? ""
-    if body.engine.leaf(at) == "body" || (std.sys.Fs.resolve(at) ?? "") == me { fail no("A script reaches Body with body(), not by running it.") }
+    if body.engine.leaf(at) == "body" || body.engine.one_file(at, std.sys.Process.self_path() ?? "") { fail no("A script reaches Body with body(), not by running it.") }
+    if std.sys.Clock.now() >= r.until { fail body.engine.Refused { why: "'$program' ran out of time.", code: "failed" } }
     let asked = full(cwd)
-    let spot = followed(if asked.is_empty() { r.spot.clone() } else if asked.starts_with("/") { asked } else { "${r.spot}/$asked" })?
+    let spot = body.engine.walk(r.user, if asked.is_empty() { r.spot.clone() } else if asked.starts_with("/") { asked } else { "${r.spot}/$asked" }, true)?
     let feed = if input.is_empty() { "/dev/null" } else { "${r.root}/run/input-${std.sys.Process.pid()}" }
     defer if !input.is_empty() { std.sys.Fs.remove(feed) ?? () }
-    let line: Vec<str> = ["-c", "exec \"$@\" < \"$0\"", feed.clone(), "/usr/bin/sandbox-exec", "-p", r.cage(), at]
+    let line: Vec<str> = ["-c", "exec \"$@\" < \"$0\"", feed.clone(), "/usr/bin/sandbox-exec", "-p", r.cage.clone(), at]
     for a in args { line.push(a.clone()) }
     let env: Vec<str> = []
-    for name in PASSED { if std.sys.Env.var(name) is .Some(v) { env.push("$name=$v") } }
+    for name in PASSED { if std.sys.Env.var(name) is .Some(v) { if name != "TMPDIR" || v.starts_with("/var/folders/") || v.starts_with("/private/var/folders/") { env.push("$name=$v") } } }
     env.push("PATH=$path")
-    let done = try {
+    let out = std.bytes.Bytes.new()
+    let err = std.bytes.Bytes.new()
+    let ended: Option<std.sys.Exit> = .None
+    let why = ""
+    try {
         if !input.is_empty() { std.sys.Fs.write_atomic(feed, input)? }
-        std.sys.run_bytes(std.sys.Command { program: "/bin/sh", args: line, cwd: spot, env: .Some(env), stdout: .Capture, stderr: .Capture, timeout_ns: r.left() }, MOST_HELD)?
-    } catch { std.sys.IoError { kind, .. } => fail body.engine.Refused { why: if kind is .TimedOut { "'$program' ran out of time." } else { "'$program' could not start: ${std.text.show(kind)}." }, code: "failed" } }
-    if done.timed_out { fail body.engine.Refused { why: "'$program' ran out of time.", code: "failed" } }
-    if done.truncated { fail body.engine.Refused { why: "'$program' printed more than 1 MB.", code: "failed" } }
-    Finish { code: match done.status { .Code { code } => code.to_i64(), .Signal { number } => 128 + number.to_i64(), .Unknown => -1 }, out: std.text.from_utf8_lossy(done.stdout), err: std.text.from_utf8_lossy(done.stderr) }
+        let child = std.sys.spawn_io(std.sys.Command { program: "/bin/sh", args: line, cwd: spot.path, env: .Some(env), stdout: .Capture, stderr: .Capture, timeout_ns: 0 }, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true })?
+        while ended is .None && why.is_empty() {
+            ended = try { child.wait_within(GLANCE_AT)? } catch { std.sys.IoError { .. } => { why = "could not be watched" ; Option<std.sys.Exit>.None } }
+            while out.len() <= MOST_HELD && (child.read_stdout_within(mut out, 0) ?? 0) > 0 {}
+            while err.len() <= MOST_HELD && (child.read_stderr_within(mut err, 0) ?? 0) > 0 {}
+            if out.len() > MOST_HELD || err.len() > MOST_HELD { why = "printed more than 1 MB" } else if ended is .None && std.sys.Clock.now() >= r.until { why = "ran out of time" }
+        }
+        child.abort()
+    } catch { std.sys.IoError { kind, .. } => { why = "could not start: ${std.text.show(kind)}" } }
+    if !why.is_empty() { fail body.engine.Refused { why: "'$program' $why.", code: "failed" } }
+    let code: i64 = match ended { .Some(.Code { code }) => code.to_i64(), .Some(.Signal { number }) => 128 + number.to_i64(), _ => -1 }
+    let said = std.text.from_utf8_lossy(err.view_of())
+    Finish { code, out: std.text.from_utf8_lossy(out.view_of()), err: if code == 0 { said } else { "${r.refusal(said)}$said" } }
 }
 
 priv fn word(words: Vec<str>, i: u64) -> str { words.get_cloned(i) ?? "" }
@@ -233,47 +252,64 @@ priv fn spoken(v: ps.Value) -> str fails { body.engine.Refused } {
     }
 }
 
-pub fn perform(s: body.engine.Script, given: Given) -> Told needs { World } {
+priv fn perform(s: body.engine.Script, given: Given, most: Limits, marks: Vec<str>) -> Told needs { World } {
     let began = std.sys.Clock.now()
     let at = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
-    let most = allowance(given.by)
     let spec = ps.run_spec_default()
-    spec.limits.timeout_ms = .Some(most)
+    spec.limits.timeout_ms = .Some(std.num.max(most.most, 1))
     spec.limits.max_heap_bytes = .Some(MOST_MEMORY)
     spec.limits.max_output_bytes = .Some(MOST_HELD)
     spec.globals = [ps.Global.HostFn { name: h.clone() } for h in HANDS]
     spec.globals.push(ps.Global.Value { name: "event", value: ps.Value.Object { keys: ["by", "folder", "agent", "session"], values: [ps.str(given.by), ps.str(given.folder), ps.str(given.agent), ps.str(given.session)] } })
-    let spot = if given.folder.is_empty() { std.sys.Env.var("HOME") ?? "/" } else { full(given.folder) }
-    let reach = Reach { script: s.clone(), root: followed(home()) ?? home(), spot, until: began + most * 1_000_000 }
+    let user = std.sys.Env.var("HOME") ?? "/"
+    let spot = if given.folder.is_empty() { user.clone() } else { full(given.folder) }
+    let ran = body.engine.Ran { at, by: given.by.clone() }
+    let walls = if s.programs.is_empty() { "" } else { cage(s, user, home(), marks) catch { body.engine.Refused { why, .. } => {
+        ran.error = why
+        return Told { ran, notes: [] }
+    } } }
+    let reach = Reach { script: s.clone(), user, root: home(), spot, until: most.until, cage: walls }
     let out = provide { Hands(move reach), ps.InternalSecrets } { ps.run_pure(spec, ps.Script { name: "${s.id}.js", code: "$START${s.text}" }) }
-    let ran = body.engine.Ran { at, by: given.by.clone(), ms: (std.sys.Clock.now() - began) / 1_000_000 }
+    if !s.programs.is_empty() { sweep(marks[0], SWEEP) }
+    ran.ms = (std.sys.Clock.now() - began) / 1_000_000
     try {
         ran.said = body.shorten(body.veil(match out.result {
             .Done { value } => spoken(value)?,
-            .Failed { error } => fail body.engine.Refused { why: wrong(error, "${s.id}.js", most), code: "failed" },
+            .Failed { error } => fail body.engine.Refused { why: wrong(error, "${s.id}.js", most.most), code: "failed" },
         }.trim()), MOST_SAID)
         ran.ok = true
     } catch { body.engine.Refused { why, .. } => { ran.error = body.shorten(body.veil(why), 600) } }
     Told { ran, notes: [body.shorten(body.veil(n), 600) for n in out.logs] }
 }
 
-priv fn stop_late(name: str, by: str, most: u64, json: bool, over: std.sync.WaitFlag) needs { std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+priv fn stop_late(name: str, by: str, most: Limits, json: bool, over: std.sync.WaitFlag, marks: Vec<str>) needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, body.probe.Kernel } {
     let at = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
-    if over.wait_timeout(most * 1_000_000 + GRACE) { return }
-    let ran = std.json.encode(body.engine.Ran { at, ms: most, by: by.clone(), error: late(most) })
+    let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { return }
+    defer { signals.close() ?? () }
+    while std.sys.Clock.now() < most.until + GRACE {
+        if over.wait_timeout(std.num.min(50_000_000, most.until + GRACE - std.num.min(std.sys.Clock.now(), most.until + GRACE))) { return }
+        if (std.sys.Signals.try_recv(signals) ?? .None) is .Some(_) {
+            sweep(marks[0], SWEEP)
+            std.sys.Process.exit(130)
+        }
+    }
+    let ran = std.json.encode(body.engine.Ran { at, ms: most.most, by: by.clone(), error: late(most.most) })
+    sweep(marks[0], GRACE)
     let line = std.json.encode(body.engine.Request { ask: "ran", id: name.clone(), text: ran.clone() })
     let kept = (try std.sys.Process.run_status(std.sys.Command { program: std.sys.Process.self_path() ?? "", args: ["ask", line], cwd: "/", stdout: .Null, stderr: .Null, timeout_ns: GRACE })).is_ok()
     if !kept { std.sys.Stdio.eprintln("body: this run could not be recorded") }
-    if json { std.sys.Stdio.write_out("$ran\n") ?? () } else { std.sys.Stdio.eprintln("body: ${late(most)}") }
+    if json { std.sys.Stdio.write_out("$ran\n") ?? () } else { std.sys.Stdio.eprintln("body: ${late(most.most)}") }
     std.sys.Process.exit(1)
 }
 
 pub fn perform_in_time(s: body.engine.Script, given: Given, json: bool) -> Told needs { World } {
     let over = std.sync.WaitFlag.new()
-    let most = allowance(given.by)
+    let most = limits(given.by)
+    let marks: Vec<str> = [fresh_mark()]
+    if std.sys.Env.var_non_empty("BODY_RUN") is .Some(group) { marks.push(group) }
     let told = scope {
-        let guard = fork { stop_late(s.id, given.by, most, json, over) }
-        let told = perform(s, given)
+        let guard = fork { stop_late(s.id, given.by, most, json, over, marks) }
+        let told = perform(s, given, most, marks)
         over.notify_all()
         guard.join_ok()
         told
@@ -281,8 +317,6 @@ pub fn perform_in_time(s: body.engine.Script, given: Given, json: bool) -> Told 
     std.sync.WaitFlag.close(move over)
     told
 }
-
-pub fn run_script(s: body.engine.Script, given: Given) -> body.engine.Ran needs { World } { perform(s, given).ran }
 
 pub fn fetched(name: str) -> body.engine.Script needs { World } fails { body.engine.Refused } {
     let reply = ask(std.json.encode(body.engine.Request { ask: "script", id: name.clone() }))
@@ -294,20 +328,24 @@ pub fn record(name: str, ran: body.engine.Ran) needs { World } {
     let _ = ask(std.json.encode(body.engine.Request { ask: "ran", id: name.clone(), text: std.json.encode(ran) }))
 }
 
-pub fn run_due(names: Vec<str>, folder: str, by: str) -> str needs { World } {
-    if names.is_empty() { return "" }
+pub fn run_due(names: Vec<str>, folder: str, by: str, until: u64, group: str) -> str needs { World } {
+    let margin: u64 = if by == "message" { 250_000_000 } else { 500_000_000 }
+    let last = until.saturating_sub(margin)
+    let left = last.saturating_sub(std.sys.Clock.now())
+    if names.is_empty() || left < margin { return "" }
     let me = std.sys.Process.self_path() ?? ""
-    let within: u64 = if by == "start" { 2_100 } else if by == "message" { 500 } else { allowance(by) }
-    let most = within * 1_000_000 + if by == "message" { 150_000_000 } else { 2 * GRACE }
     let began = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
-    let runs = [std.sys.Command { program: "/usr/bin/env", args: ["BODY_WITHIN=$within", me.clone(), "scripts", "run", n.clone(), "--by", by.clone(), "--folder", folder.clone(), "--json"], cwd: "/", stdout: .Capture, stderr: .Null, timeout_ns: most } for n in names]
+    let most = left + margin * 4 / 5
+    let runs = [std.sys.Command { program: "/usr/bin/env", args: ["BODY_UNTIL=$last", "BODY_RUN=$group", me.clone(), "scripts", "run", n.clone(), "--by", by.clone(), "--folder", folder.clone(), "--json"], cwd: "/", stdout: .Capture, stderr: .Null, timeout_ns: most } for n in names]
     let done: Vec<std.sys.Output> = []
     let progress = std.sys.batch_progress()
     let _ = std.sys.run_batch_each(runs, names.len(), mut done, mut progress, { _, _ => true })
+    sweep(group, 50_000_000)
     let out = ""
     for i in 0..std.num.min(names.len(), done.len()) {
-        let ran = std.json.decode<body.engine.Ran>(done[i].stdout) ?? {
-            if body.engine.failure(done[i].stdout) is .None { record(names[i], body.engine.Ran { at: began, ms: done[i].elapsed_ms, by: by.clone(), error: if done[i].timed_out { "It took longer than a chat can wait, so it was stopped." } else { "It stopped without finishing." } }) }
+        if !done[i].stdout.starts_with(BEGAN) { continue }
+        let ran = std.json.decode<body.engine.Ran>(body.part(done[i].stdout, BEGAN.len(), done[i].stdout.len())) ?? {
+            if !done[i].stdout.contains("{") { record(names[i], body.engine.Ran { at: began, ms: done[i].elapsed_ms, by: by.clone(), error: if done[i].timed_out { "It took longer than a chat can wait, so it was stopped." } else { "It stopped without finishing." } }) }
             continue
         }
         if !ran.ok || ran.said.is_empty() { continue }

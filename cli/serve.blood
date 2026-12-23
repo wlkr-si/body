@@ -49,11 +49,13 @@ priv const LIMIT: u64 = 150_000_000_000
 priv const GLANCE: u64 = 200_000_000
 priv const HEARD: u64 = 65536
 
-priv fn run_on_time(root: str, name: str, inbox: std.sync.Channel<Errand>, mut fresh: bool) -> body.engine.ScriptEnded needs { std.sys.Process, std.sys.Clock } {
+priv fn run_on_time(root: str, name: str, inbox: std.sync.Channel<Errand>, mut fresh: bool) -> body.engine.ScriptEnded needs { std.sys.Process, std.sys.Clock, body.probe.Kernel } {
+    let group = fresh_mark()
+    let ran = false
     let at = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
     let began = std.sys.Clock.now()
     let error = try {
-        let child = std.sys.spawn_io(std.sys.Command { program: std.sys.Process.self_path()?, args: ["scripts", "run", name.clone(), "--by", "schedule"], cwd: root.clone(), stdout: .Capture, stderr: .MergeStdout, timeout_ns: 0 }, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: true, reset_sigpipe: true })?
+        let child = std.sys.spawn_io(std.sys.Command { program: "/usr/bin/env", args: ["BODY_RUN=$group", std.sys.Process.self_path()?, "scripts", "run", name.clone(), "--by", "schedule"], cwd: root.clone(), stdout: .Capture, stderr: .MergeStdout, timeout_ns: 0 }, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: true, reset_sigpipe: true })?
         let said = std.bytes.Bytes.new()
         let cut = ""
         let code: Option<std.sys.Exit> = .None
@@ -71,13 +73,16 @@ priv fn run_on_time(root: str, name: str, inbox: std.sync.Channel<Errand>, mut f
             if got == 0 { break }
         }
         child.abort()
-        let lines = std.text.from_utf8_lossy(said.into_vec()).trim().split("\n")
+        sweep(group, SWEEP)
+        let text = std.text.from_utf8_lossy(said.into_vec())
+        ran = text.starts_with(BEGAN)
+        let lines = (if ran { body.part(text, BEGAN.len(), text.len()) } else { text }).trim().split("\n")
         if code is .Some(.Code { code: 0 }) { "" } else if !cut.is_empty() { cut } else if lines[lines.len() - 1].is_empty() { "It failed without saying why." } else { lines[lines.len() - 1].replace("body: ", "") }
     } catch { std.sys.IoError { .. } => "It could not be started." }
-    body.engine.ScriptEnded { id: name.clone(), at, ms: (std.sys.Clock.now() - began) / 1_000_000, error }
+    body.engine.ScriptEnded { id: name.clone(), at, ms: (std.sys.Clock.now() - began) / 1_000_000, error, began: ran || error.is_empty() }
 }
 
-priv fn lane(home: body.engine.Home, path: str, inbox: std.sync.Channel<Errand>, outbox: std.sync.Channel<body.engine.Slow>, ended: std.sync.Channel<body.engine.ScriptEnded>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net } {
+priv fn lane(home: body.engine.Home, path: str, inbox: std.sync.Channel<Errand>, outbox: std.sync.Channel<body.engine.Slow>, ended: std.sync.Channel<body.engine.ScriptEnded>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, body.probe.Kernel } {
     let here = home.clone()
     let net = body.engine.Net.new()
     let fresh = false

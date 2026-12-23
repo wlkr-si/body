@@ -1,9 +1,15 @@
 namespace body
 
-priv const KEPT: [str; 8] = ["Desktop", "Documents", "Downloads", "Library", "Pictures", "Movies", "Music", ".Trash"]
+pub const KEPT: [str; 8] = ["Desktop", "Documents", "Downloads", "Library", "Pictures", "Movies", "Music", ".Trash"]
+
+priv fn folded(path: str) -> str {
+    let out: str = ""
+    for c in path.chars() { std.text.push_char(mut out, std.text.fold_char(std.text.Char(c))) }
+    out.replace("\u{fb05}", "st").replace("\u{fb06}", "st")
+}
 
 pub fn guarded(path: str) -> bool {
-    let low = std.text.ascii_lower_str(path)
+    let low = folded(path)
     let at = if low.starts_with("/system/volumes/data/") { part(low, 20, low.len()) } else { low }
     if at == "/volumes" || at.starts_with("/volumes/") { return true }
     if !at.starts_with("/users/") { return false }

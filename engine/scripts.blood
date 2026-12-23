@@ -73,7 +73,7 @@ pub struct ScriptBook {
     priv running: str = ""
 }
 
-pub struct ScriptEnded { pub id: str, pub at: u64, pub ms: u64, pub error: str }
+pub struct ScriptEnded { pub id: str, pub at: u64, pub ms: u64, pub error: str, pub began: bool }
 
 priv fn scripts_folder(home: Home) -> str { "${home.root}/scripts" }
 
@@ -194,6 +194,7 @@ priv fn strict_number(text: str) -> u64 {
 priv fn every_of(runs: str) -> Option<u64> {
     if !runs.starts_with("every ") || runs.len() < 8 { return .None }
     let unit = runs.byte(runs.len() - 1)
+    if unit != 'm' && unit != 'h' { return .None }
     let n = strict_number(body.part(runs, 6, runs.len() - 1))
     if unit == 'm' && n >= 1 && n <= 1440 { return .Some(n * 60) }
     if unit == 'h' && n >= 1 && n <= 168 { return .Some(n * 3600) }
@@ -234,16 +235,13 @@ priv fn script_slot(of_day: u64, now: u64) -> u64 needs { std.sys.Clock } {
     0
 }
 
-priv fn script_grant(home: Home, given: str) -> str fails { Refused } {
+priv fn script_grant(home: Home, given: str) -> str needs { std.sys.Fs, std.sys.Process, body.probe.Kernel } fails { Refused } {
     let full = home.full(given.trim())
     if !full.starts_with("/") { fail Refused { why: "A script's folder is a full path or starts with ~/, not '$given'.", code: "usage" } }
-    let path = std.path.normalize(full)
-    if body.within(path, home.user) { fail Refused { why: "A script cannot be given your whole home folder or anything above it. Name one folder inside it." } }
-    if body.guarded(path) { fail Refused { why: "Body leaves Desktop, Documents, Downloads, cloud folders and other drives alone, so a script cannot be given $given." } }
-    path
+    granted(home.user, home.root, full, true)?.spelled()?
 }
 
-priv fn write_script(home: Home, r: Request) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+priv fn write_script(home: Home, r: Request) -> Kept needs { std.sys.Fs, std.sys.Clock, std.sys.Process, body.probe.Kernel } fails { Refused } {
     let id = r.id.clone()
     if !script_name_ok(id) { fail Refused { why: "A script name is lower case letters, numbers and dashes, such as disk-watch, not '$id'.", code: "usage" } }
     if r.text.trim().is_empty() { fail Refused { why: "There is no script to write. Pass text.", code: "usage" } }
@@ -429,6 +427,7 @@ pub fn Engine.next_script(mut e: Engine) -> str needs { std.sys.Fs, std.sys.Cloc
 
 pub fn Engine.script_ended(mut e: Engine, o: ScriptEnded) -> str needs { std.sys.Fs, std.sys.Clock } {
     e.book.running = ""
+    if !o.began { return "script ${o.id} did not get to run: ${body.shorten(body.veil(o.error), 200)}" }
     if o.error.is_empty() || script_log_of(script_logs(e.home), o.id).scheduled >= o.at { return "" }
     let lock = hold(e.home, e.patience()) ?? return "script ${o.id} failed and could not be recorded: ${body.shorten(body.veil(o.error), 200)}"
     defer std.sys.Fs.close_quiet(move lock)

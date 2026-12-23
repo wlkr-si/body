@@ -1,0 +1,41 @@
+namespace body.probe
+
+priv const FD_PATH: i32 = 2
+priv const FD_PATH_SIZE: u64 = 1200
+priv const OF_PARENT: i32 = 6
+priv const MOST_CHILDREN: u64 = 1024
+priv const BY_NAME: i32 = 0x4000_0002
+
+pub fn spelled(fd: i32) -> str needs { Kernel, std.sys.Process } {
+    let b = std.bytes.Bytes.zeroed(FD_PATH_SIZE)
+    let room = b.slice_mut(0, FD_PATH_SIZE)
+    if Kernel.fd_info(std.sys.Process.pid().to_i32(), fd, FD_PATH, mut room, FD_PATH_SIZE.to_i32()) != FD_PATH_SIZE.to_i32() { return "" }
+    cstr(b, 176, 1024)
+}
+
+pub fn marker(mark: str) -> str { "si.wlkr.body.run.$mark" }
+
+priv fn marked(pid: i32, mark: std.ffi.CStr) -> bool needs { Kernel } {
+    Kernel.barred(pid, c"mach-lookup", BY_NAME, mark) == 1 && Kernel.barred(pid, c"mach-lookup", BY_NAME, c"si.wlkr.body.free") == 0
+}
+
+pub fn caged(mark: str) -> Vec<u32> needs { Kernel } {
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(marker(mark)) ?? c"si.wlkr.body.free"
+        let pids: Vec<i32> = Vec.filled(PIDS, 0)
+        let n = Kernel.list_pids(mut pids, (PIDS * 4).to_i32())
+        pids.truncate(std.num.min(std.num.max(n, 0).to_u64(), PIDS))
+        [p.to_u32() for p in pids if p > 1 && marked(p, name)]
+    }
+}
+
+pub fn in_cage(mark: str) -> bool needs { Kernel, std.sys.Process } {
+    provide { std.mem.Arena } { marked(std.sys.Process.pid().to_i32(), std.ffi.CStr.from_str(marker(mark)) ?? c"si.wlkr.body.free") }
+}
+
+pub fn children(of: u32) -> Vec<u32> needs { Kernel } {
+    let pids: Vec<i32> = Vec.filled(MOST_CHILDREN, 0)
+    let n = Kernel.list_some(OF_PARENT, of, mut pids, (MOST_CHILDREN * 4).to_i32())
+    pids.truncate(std.num.max(n, 0).to_u64() / 4)
+    [p.to_u32() for p in pids if p > 1]
+}

@@ -25,7 +25,7 @@ priv fn event_named(given: str, event: str) -> str {
     if event == "start" { "SessionStart" } else { "UserPromptSubmit" }
 }
 
-priv fn finds(event: str, agent: str, wait: u64, ears: std.sync.Channel<str>, words: std.sync.Channel<Word>) needs { World } {
+priv fn finds(event: str, agent: str, wait: u64, until: u64, group: str, ears: std.sync.Channel<str>, words: std.sync.Channel<Word>) needs { World } {
     let heard = if ears.recv_timeout(wait) is .Ok(text) { text } else { "" }
     let call = std.json.Value.parse(heard.trim()) ?? std.json.Value.Null
     let given = text_in(call, "cwd")
@@ -35,7 +35,7 @@ priv fn finds(event: str, agent: str, wait: u64, ears: std.sync.Channel<str>, wo
     if body.engine.failure(reply) is .None {
         let said = std.json.decode<body.engine.Said>(reply) ?? body.engine.Said {}
         let _ = words.send(Word { event: name.clone(), text: said.text })
-        if !said.scripts.is_empty() { let _ = words.send(Word { event: name, text: body.veil(run_due(said.scripts, folder, event)) }) }
+        if !said.scripts.is_empty() { let _ = words.send(Word { event: name, text: body.veil(run_due(said.scripts, folder, event, until, group)) }) }
     }
     words.close()
 }
@@ -55,11 +55,7 @@ priv fn speak(event: str, text: str, agent: str) needs { std.sys.Stdio } {
     std.sys.Stdio.write_out("{\"hookSpecificOutput\":{\"hookEventName\":${std.json.encode(event)},\"additionalContext\":${std.json.encode(short)}}}\n") ?? ()
 }
 
-priv fn stop_strays() needs { std.sys.Process } {
-    if (try std.sys.Process.run_status(std.sys.Command { program: "/usr/bin/pkill", args: ["-KILL", "-P", "${std.sys.Process.pid()}"], cwd: "/", stdout: .Null, stderr: .Null, timeout_ns: 100_000_000 })).is_err() { return }
-}
-
-priv fn mind(until: u64, agent: str, words: std.sync.Channel<Word>) needs { std.sys.Clock, std.sys.Stdio, std.sys.Process } {
+priv fn mind(until: u64, group: str, agent: str, words: std.sync.Channel<Word>) needs { std.sys.Clock, std.sys.Stdio, std.sys.Process, body.probe.Kernel } {
     let name: str = ""
     let text: str = ""
     let late = loop {
@@ -73,7 +69,10 @@ priv fn mind(until: u64, agent: str, words: std.sync.Channel<Word>) needs { std.
         }
     }
     speak(name, text, agent)
-    if late { stop_strays() }
+    if late {
+        for pid in body.probe.children(std.sys.Process.pid()) { std.sys.Process.kill(pid.to_u64(), 9) ?? () }
+        sweep(group, 150_000_000)
+    }
     std.sys.Process.exit(0)
 }
 
@@ -84,15 +83,16 @@ pub fn hook(event: str, agent: str) -> u8 needs { World } {
         return 0
     }
     let until = began + if event == "start" { 2_700_000_000 } else { 800_000_000 }
+    let group = fresh_mark()
     let wait: u64 = if event == "start" { 500_000_000 } else { 200_000_000 }
     let ears: std.sync.Channel<str> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move ears)
     let words: std.sync.Channel<Word> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move words)
     scope {
-        let minder = fork { mind(until, agent, words) }
+        let minder = fork { mind(until, group, agent, words) }
         let ear = fork { hears(ears) }
-        finds(event, agent, wait, ears, words)
+        finds(event, agent, wait, until, group, ears, words)
         minder.join_ok()
         ear.join_ok()
     }

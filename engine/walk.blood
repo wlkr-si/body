@@ -1,0 +1,121 @@
+namespace body.engine
+
+pub struct Walked { pub path: str, pub names: Vec<str>, priv way: Vec<std.sys.FileId> }
+
+priv const MOST_LINKS: u64 = 32
+priv const EVERYTHING: str = "/System/Volumes/Data"
+
+priv fn known(path: str) -> Option<std.sys.FileId> needs { std.sys.Fs } {
+    try { std.sys.Fs.lstat(path)?.file_id() } catch { std.sys.IoError { .. } => Option<std.sys.FileId>.None }
+}
+
+priv fn home_of(user: str) -> Option<std.sys.FileId> needs { std.sys.Fs } {
+    try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(user))?.file_id() } catch { std.sys.IoError { .. } => Option<std.sys.FileId>.None }
+}
+
+priv fn door_of(id: std.sys.FileId) -> str { "/.vol/${id.dev}/${id.low}" }
+
+priv fn at_place(a: Option<std.sys.FileId>, b: std.sys.FileId) -> bool { if a is .Some(id) { id == b } else { false } }
+
+pub fn Walked.door(r: Walked) -> str { door_of(r.way[r.way.len() - 1]) }
+
+priv fn shut(user: str, way: Vec<std.sys.FileId>, id: std.sys.FileId) -> bool needs { std.sys.Fs } {
+    if at_place(known("/Volumes"), id) { return true }
+    let parent = way[way.len() - 1]
+    let home = at_place(home_of(user), parent) || way.len() > 1 && at_place(known("/Users"), way[way.len() - 2])
+    home && body.KEPT.any({ k => at_place(known("${door_of(parent)}/$k"), id) })
+}
+
+pub fn walk(user: str, path: str, follow: bool) -> Walked needs { std.sys.Fs } fails { Refused } {
+    if !path.starts_with("/") { fail Refused { why: "'$path' is not a full path.", code: "usage" } }
+    let .Some(top) = known("/") else { fail Refused { why: "The disk could not be looked at.", code: "failed" } }
+    let way: Vec<std.sys.FileId> = [top]
+    let spelled: Vec<str> = []
+    let names: Vec<str> = []
+    let links: u64 = 0
+    let left = path.split("/")
+    left.reverse()
+    while left.len() > 0 {
+        let name = left.pop() ?? ""
+        if name.is_empty() || name == "." { continue }
+        if name == ".." {
+            if !names.is_empty() { let _ = names.pop() ?? "" } else if way.len() > 1 {
+                way.truncate(way.len() - 1)
+                spelled.truncate(spelled.len() - 1)
+            }
+            continue
+        }
+        if !names.is_empty() {
+            names.push(name)
+            continue
+        }
+        let shown = "/${std.text.join(spelled, "/")}${if spelled.is_empty() { "" } else { "/" }}$name"
+        if body.guarded(shown) { fail Refused { why: "Body leaves $shown alone, because macOS guards it." } }
+        let next = "${door_of(way[way.len() - 1])}/$name"
+        let kind = try { Option.Some(std.sys.Fs.lstat(next)?.kind) } catch { std.sys.IoError { kind, .. } => {
+            if !(kind is .NotFound) { fail Refused { why: "$shown could not be looked at.", code: "failed" } }
+            Option<std.sys.FileKind>.None
+        } }
+        if kind is .Some(.Symlink) {
+            links += 1
+            if !follow { fail Refused { why: "$shown is now a link to somewhere else, so Body does not follow it. Write the script again with the folder you mean." } }
+            let to = std.sys.Fs.read_link(next) ?? ""
+            if links > MOST_LINKS || to.is_empty() { fail Refused { why: "The link at $shown could not be followed." } }
+            if to.starts_with("/") {
+                way.truncate(1)
+                spelled.clear()
+            }
+            let more = to.split("/")
+            more.reverse()
+            left.append_move(more)
+            continue
+        }
+        let id = if kind is .Some(.Dir) { known(next) } else { Option<std.sys.FileId>.None }
+        let .Some(found) = id else {
+            names.push(name)
+            continue
+        }
+        if shut(user, way, found) { fail Refused { why: "Body leaves $shown alone, because macOS guards it." } }
+        way.push(found)
+        spelled.push(name)
+    }
+    spelled.append_move(names.clone())
+    let whole = "/${std.text.join(spelled, "/")}"
+    if body.guarded(whole) { fail Refused { why: "Body leaves $whole alone, because macOS guards it." } }
+    let there = way[way.len() - 1]
+    if home_of(path) is .Some(id) && !at_place(if names.is_empty() { Option.Some(there) } else { known("${door_of(there)}/${std.text.join(names, "/")}") }, id) { fail Refused { why: "$path is not a plain path, so Body does not use it.", code: "usage" } }
+    Walked { path: whole, names, way }
+}
+
+pub fn folder_in(dir: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let s = std.sys.Fs.lstat("$dir/$name")?
+    if s.kind is .Dir && s.file_id() is .Some(id) { door_of(id) } else { fail std.sys.IoError { kind: .NotDir, path: "$dir/$name" } }
+}
+
+pub fn one_file(a: str, b: str) -> bool needs { std.sys.Fs } { if home_of(b) is .Some(id) { at_place(home_of(a), id) } else { false } }
+
+pub fn Walked.holds(r: Walked, other: Walked) -> bool {
+    let at = r.way[r.way.len() - 1]
+    if r.names.is_empty() { return other.way.contains(at) }
+    if other.way[other.way.len() - 1] != at || other.names.len() < r.names.len() { return false }
+    for i in 0..r.names.len() { if other.names[i] != r.names[i] { return false } }
+    true
+}
+
+pub fn Walked.spelled(r: Walked) -> str needs { std.sys.Fs, std.sys.Process, body.probe.Kernel } fails { Refused } {
+    let at = try {
+        let fd = std.sys.Fs.open(r.door(), .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        body.probe.spelled(fd.borrow().raw_fd())
+    } catch { std.sys.IoError { .. } => fail Refused { why: "${r.path} could not be opened.", code: "failed" } }
+    if at.is_empty() { fail Refused { why: "The real place of ${r.path} is not known.", code: "failed" } }
+    if r.names.is_empty() { at } else { "${if at == "/" { "" } else { at }}/${std.text.join(r.names, "/")}" }
+}
+
+pub fn granted(user: str, root: str, path: str, follow: bool) -> Walked needs { std.sys.Fs } fails { Refused } {
+    let r = walk(user, path, follow)?
+    let own = walk(user, root, true)?
+    if r.holds(walk(user, user, true)?) || r.holds(walk(user, EVERYTHING, true)?) { fail Refused { why: "A script cannot be given your whole home folder or anything above it. Name one folder inside it." } }
+    if r.holds(own) || own.holds(r) { fail Refused { why: "A script cannot be given Body's own folder, anything in it or anything above it." } }
+    r
+}

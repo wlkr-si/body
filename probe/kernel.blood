@@ -24,6 +24,9 @@ pub shareable extern service Kernel {
     priv fn notify_state(token: i32, mut state: u64) -> u32 = "notify_get_state";
     priv fn power_left(mut percent: i32, mut charging: bool, mut full: bool) -> i32 = "IOPSGetPercentRemaining";
     priv fn power_time() -> f64 = "IOPSGetTimeRemainingEstimate";
+    priv fn list_some(kind: i32, of: u32, @ptr mut pids: [i32], bytes: i32) -> i32 = "proc_listpids";
+    priv fn fd_info(pid: i32, fd: i32, flavor: i32, @ptr mut buf: [u8], size: i32) -> i32 = "proc_pidfdinfo";
+    priv fn barred(pid: i32, act: std.ffi.CStr, kind: i32, ...name: std.ffi.CStr) -> i32 = "sandbox_check";
 }
 
 priv fn le32(b: [u8], at: u64) -> u32 {
