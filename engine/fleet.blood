@@ -74,10 +74,11 @@ pub fn fleet(home: Home, net: Net, host: str, fixed: body.probe.Fixed, offers: V
     let taken: Vec<str> = []
     let self_name = if home.config.name.is_empty() { host.clone() } else { home.config.name.clone() }
     for p in net.peers { if p.here { self_name = p.name.clone() } }
+    let shared = net.peers.any({ p => !p.here && std.text.eq_ignore_ascii_case(p.name, host) })
     for m in known {
         let one = m.clone()
         let key = if one.tailnet.is_empty() { one.name.clone() } else { one.tailnet.clone() }
-        one.here = std.text.eq_ignore_ascii_case(key, self_name) || std.text.eq_ignore_ascii_case(key, host)
+        one.here = std.text.eq_ignore_ascii_case(key, self_name) || (!shared && std.text.eq_ignore_ascii_case(key, host))
         one.online = if one.here { .Some(true) } else { .None }
         one.seen = ""
         for p in net.peers {

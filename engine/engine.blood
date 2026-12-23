@@ -220,9 +220,15 @@ priv fn Engine.machines(mut e: Engine) -> Vec<body.Machine> needs { Outside } {
     fleet(e.home, peers, e.host, e.fixed, e.tools.offers(e.fixed.kind), e.vitals.judge().state)
 }
 
+priv fn Engine.called(e: Engine) -> str {
+    if !e.home.config.name.is_empty() { return e.home.config.name.clone() }
+    for p in e.net.peers { if p.here { return p.name.clone() } }
+    e.host.clone()
+}
+
 priv fn Engine.now(e: Engine) -> Now {
     let verdict = e.vitals.judge()
-    Now { machine: if e.home.config.name.is_empty() { e.host.clone() } else { e.home.config.name.clone() }, about: e.about(), vitals: e.vitals.clone(), advice: verdict.advice(), verdict, jobs: e.watch.jobs.clone(), resident: e.resident }
+    Now { machine: e.called(), about: e.about(), vitals: e.vitals.clone(), advice: verdict.advice(), verdict, jobs: e.watch.jobs.clone(), resident: e.resident }
 }
 
 priv fn listed(tools: Stack, group: str) -> Vec<str> {
