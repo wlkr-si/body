@@ -147,6 +147,12 @@ priv fn Brief.sections(b: Brief) -> Vec<Section> {
 
 pub fn Brief.live(b: Brief) -> str { fitted(b.sections(), LIVE_MOST) }
 
+pub fn Brief.part(b: Brief, part: str) -> str {
+    let all = b.sections()
+    all.retain({ s => s.part == part })
+    joined(all).trim()
+}
+
 pub fn Brief.weight(b: Brief, part: str) -> u64 {
     let n: u64 = 0
     for s in b.sections() { if s.part == part { n += s.write().len() } }

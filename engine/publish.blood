@@ -239,7 +239,7 @@ priv fn plan(home: Home, seat: Seat, on: bool, named: bool, ledger: Ledger, stan
         if on {
             hooks_now = body.with_hooks(source, hooks)
             if hooks_now == hooks_was.text { keeper.hook = if seat.id == "codex" && !trusted_by_codex(home, hooks_now, hooks) { "waiting" } else { "on" } } else if keeper.state == "current" { keeper.state = "behind" }
-            if keeper.hook == "waiting" { whys.push("Codex runs Body's hook once you trust it: open Codex and enter /hooks.") }
+            if keeper.hook == "waiting" { whys.push("Codex needs your approval once before Body can add live facts to its chats: open Codex and enter /hooks.") }
         } else if hooks_was.there {
             hooks_now = body.without_hooks(source, hooks, before.bare)
             if hooks_now != hooks_was.text { whys.push("Body's hook is still in ~/${seat.hooks}.") }

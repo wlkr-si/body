@@ -297,6 +297,7 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
             std.json.encode(Found { total, hits, micros: (std.sys.Clock.now() - began) / 1000 })
         }
         "read" => {
+            if e.part_page(r.id) is .Some(page) { return std.json.encode(page) }
             e.shelf.refresh(e.home, false)
             for d in e.shelf.docs {
                 if d.id != r.id { continue }

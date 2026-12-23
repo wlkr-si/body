@@ -81,7 +81,7 @@ fn entry(k: Look, item: &Item) -> El {
 
 fn fault(keeper: &Keeper) -> Option<String> {
     let known = match (keeper.state.as_str(), keeper.hook.as_str()) {
-        ("current", "waiting") => "Waiting for you to trust Body's hook.",
+        ("current", "waiting") => "Needs your approval once.",
         ("current", _) => return None,
         ("behind", _) => "Not up to date.",
         ("edited", _) => "Someone changed the part Body writes.",
@@ -107,11 +107,11 @@ fn kept(k: Look, all: &[Keeper]) -> El {
         }));
     }
     let line = |a: &Keeper, said: String| {
-        let mark = el().size(8.0, 8.0).mt(5.0).radius(4.0);
-        row()
-            .gap(8.0)
-            .child(if a.state == "current" { mark } else { mark.border(1.5, k.faint) })
-            .child(text(said).font(look::SMALL).color(k.ink).wrap().shrink())
+        let words = text(said).font(look::SMALL).color(k.ink).wrap().shrink();
+        if a.state == "current" {
+            return row().child(words);
+        }
+        row().gap(8.0).child(el().size(8.0, 8.0).mt(5.0).radius(4.0).border(1.5, k.faint)).child(words)
     };
     let (mendable, waiting): (Vec<&&Keeper>, Vec<&&Keeper>) = on.iter().partition(|a| ["behind", "edited", "broken"].contains(&a.state.as_str()));
     let waiting = waiting.into_iter().filter_map(|a| Some((a, fault(a)?))).fold(col().w_full().gap(6.0), |c, (a, said)| c.child(line(a, said)));

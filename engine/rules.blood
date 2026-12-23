@@ -226,6 +226,19 @@ pub fn Engine.live(mut e: Engine, folder: str) -> str needs { Outside } {
     b.live()
 }
 
+pub fn Engine.part_page(mut e: Engine, id: str) -> Option<Page> needs { Outside } {
+    for (part, title, about, _) in parts() {
+        if part != id { continue }
+        e.settle()
+        let text = e.brief().part(id)
+        return .Some(Page {
+            id: id.clone(), kind: "part", from: "Body", sort: "", title: title.clone(), about: about.clone(), text: if text.is_empty() { "There is nothing to add here right now." } else { text },
+            project: "", path: "", changed: 0, own: true,
+        })
+    }
+    .None
+}
+
 pub fn Engine.recalled(e: Engine, ask: body.Ask) -> (Vec<body.Hit>, u64) {
     let off = [l.id.clone() for l in e.home.config.loads if l.load == "off"]
     let most = ask.most
