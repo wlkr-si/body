@@ -87,6 +87,7 @@ priv fn lane(home: body.engine.Home, path: str, inbox: std.sync.Channel<Errand>,
     let net = body.engine.Net.new()
     let fresh = false
     let helper = body.engine.Helper {}
+    let approver = body.engine.Approver.new()
     let round: u64 = 0
     loop {
         here.follow()
@@ -94,7 +95,8 @@ priv fn lane(home: body.engine.Home, path: str, inbox: std.sync.Channel<Errand>,
         helper = body.engine.Helper.look(path, round % 10 == 0 || fresh, helper)
         round += 1
         if round == 1 && outbox.send(body.engine.Slow { net: net.clone(), tools: body.engine.cached(home), helper: helper.clone() }) is .Err(_) { return }
-        if outbox.send(body.engine.Slow { net: net.clone(), tools: body.engine.probe(home, path, fresh), helper: helper.clone() }) is .Err(_) { return }
+        approver.look(here, path)
+        if outbox.send(body.engine.Slow { net: net.clone(), tools: body.engine.probe(home, path, fresh), helper: helper.clone(), codex: approver.why.clone() }) is .Err(_) { return }
         let until = std.sys.Clock.now() + ROUND
         fresh = false
         while !fresh {

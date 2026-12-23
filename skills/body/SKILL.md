@@ -46,7 +46,7 @@ body agents on claude codex --dry-run
 body agents off codex
 ```
 
-The names are `claude`, `codex`, `gemini` (also Antigravity), `opencode` and `pi`. When Codex shows `waiting`, the person has to approve the hook: open Codex and enter `/hooks`. Never edit inside the block. Change the rule it came from.
+The names are `claude`, `codex`, `gemini` (also Antigravity), `opencode` and `pi`. When Codex shows `waiting`, its hooks need approval. The person can enter `/hooks` in Codex, or tell you to let Body approve its own two hooks from now on: `body settings set codex_approval on`. That approves on their behalf, so turn it on only when they have said so. Never edit inside the block. Change the rule it came from.
 
 ## What loads
 

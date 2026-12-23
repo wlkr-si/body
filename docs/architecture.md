@@ -44,6 +44,8 @@ The text comes in two halves. The standing half changes only when you change som
 
 Claude Code and Codex have hooks Body can use. With later messages the hook says nothing unless the machine has become overloaded or the disk low, or either has recovered, or a `message` script has something to say. A hook never breaks a chat: if anything goes wrong it prints nothing, and it does not wait long for a slow script.
 
+Codex runs a new hook only after someone approves it. If the person turns on `codex_approval`, the resident's second thread asks `codex app-server` for its list of hooks, picks out the two whose file and command are exactly Body's, and has Codex record their approval, the same call its `/hooks` screen makes. It does so again when Body's command changes. A hook the person turned off in Codex stays off.
+
 Body writes an agent's files only while that agent is turned on. The resident rewrites them after a change and checks them about once a minute.
 
 ## Changing and undoing

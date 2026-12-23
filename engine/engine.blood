@@ -11,6 +11,7 @@ pub struct Engine {
     pub resident: bool = false
     pub tools: Stack
     pub helper: Helper = Helper {}
+    pub codex: str = ""
     pub catalog: Catalog = Catalog {}
     priv mark: str = ""
     priv kept: Option<Links> = .None
@@ -154,12 +155,13 @@ priv fn Engine.recall_samples(mut e: Engine) needs { std.sys.Fs } {
     for i in whole.saturating_sub(MOST_SAMPLES)..whole { e.samples.push_back(body.Sample.read(old, i * body.SAMPLE)) }
 }
 
-pub struct Slow { pub net: Net, pub tools: Stack, pub helper: Helper }
+pub struct Slow { pub net: Net, pub tools: Stack, pub helper: Helper, pub codex: str = "" }
 
 pub fn Engine.learn(mut e: Engine, move s: Slow) {
     e.net = s.net
     e.tools = s.tools
     e.helper = s.helper
+    e.codex = s.codex
 }
 
 pub fn Engine.route(e: Engine) -> str { e.path.clone() }

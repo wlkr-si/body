@@ -43,7 +43,7 @@ pub struct Ledger {
     pub doubt: bool = false
 }
 
-priv struct Words { standing: str, stop: str, read: Vec<str>, folders: Vec<str> }
+priv struct Words { standing: str, stop: str, read: Vec<str>, folders: Vec<str>, codex: str }
 
 priv struct Plan {
     keeper: Keeper
@@ -168,7 +168,7 @@ priv fn trusted_by_codex(home: Home, text: str, hooks: Vec<body.Hook>) -> bool n
             let matcher = if h.event == "SessionStart" { body.matcher_of(text, h, p) } else { "" }
             let tail = if matcher.is_empty() { "" } else { ",\"matcher\":${std.json.encode(matcher)}" }
             let hash = sum("{\"event_name\":\"$label\",\"hooks\":[{\"async\":false,\"command\":${std.json.encode(h.command)},\"timeout\":5,\"type\":\"command\"}]$tail}")
-            if !trusted(config, "${home.user}/.codex/hooks.json:$label:${p.group}:${p.at}", "sha256:$hash") { return false }
+            if !trusted(config, "${real("${home.user}/.codex/hooks.json")}:$label:${p.group}:${p.at}", "sha256:$hash") { return false }
         }
     }
     true
@@ -216,7 +216,7 @@ priv fn plan(home: Home, seat: Seat, on: bool, named: bool, ledger: Ledger, say:
             if on {
                 let next = body.with_hooks(source, hooks)
                 if next == p.hooks_was.text { keeper.hook = if seat.id == "codex" && !trusted_by_codex(home, next, hooks) { "waiting" } else { "on" } } else if keeper.state == "current" { keeper.state = "behind" }
-                if keeper.hook == "waiting" { whys.push("Codex needs your approval once before Body can add live facts to its chats: open Codex and enter /hooks.") }
+                if keeper.hook == "waiting" { whys.push(if !home.config.codex_approval { "Codex needs your approval once before Body can add live facts to its chats: open Codex and enter /hooks, or let Body do it with body settings set codex_approval on." } else if say.codex.is_empty() { "Body is approving its own two hooks in Codex, which takes up to a minute." } else { "Body could not approve its hooks in Codex: ${say.codex}. Open Codex and enter /hooks." }) }
                 if say.stop.is_empty() { p.hooks_now = next }
             } else if p.hooks_was.there {
                 p.hooks_now = body.without_hooks(source, hooks, before.bare)
@@ -344,7 +344,7 @@ priv fn Engine.words(mut e: Engine, ledger: Ledger) -> Words needs { Outside } {
     let (standing, read) = e.standing_now()
     let folders = [r.folder.clone() for r in e.shelf.racks if e.shelf.docs.any({ d => d.kind is .Rule && above(d.path) == r.folder })]
     let lost = if e.home.trouble.is_empty() { e.lost(ledger, read) } else { "${e.home.trouble}." }
-    Words { standing: body.veil(standing), stop: if lost.is_empty() { "" } else { "$lost Until that is put right, Body leaves what it wrote for every agent as it is." }, read, folders }
+    Words { standing: body.veil(standing), stop: if lost.is_empty() { "" } else { "$lost Until that is put right, Body leaves what it wrote for every agent as it is." }, read, folders, codex: e.codex.clone() }
 }
 
 pub fn Engine.held_back(mut e: Engine) -> Vec<str> needs { Outside } {
@@ -447,7 +447,7 @@ pub fn binned_file(home: Home, stem: str, id: str, at: u64) -> Option<(Binned, s
 
 priv fn keeper_text(k: Keeper) -> str {
     let state = match k.state { "absent" => "not on this machine", "behind" => "waiting to be written", "edited" => "changed by someone else", "broken" => "left alone", _ => k.state.clone() }
-    let hook = match k.hook { "on" => ", hook on", "waiting" => ", hook waiting for your trust", "off" => if k.on && k.state != "absent" { ", hook off" } else { "" }, _ => "" }
+    let hook = match k.hook { "on" => ", hook on", "waiting" => ", hook waiting for approval", "off" => if k.on && k.state != "absent" { ", hook off" } else { "" }, _ => "" }
     "${k.name} (${k.id}): $state$hook\n  ${k.file}\n${if k.why.is_empty() || k.state == "absent" { "" } else { "  ${k.why}\n" }}"
 }
 

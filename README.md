@@ -62,7 +62,7 @@ body agents on claude codex
 | Agent | Global file | Live facts in chats |
 | --- | --- | --- |
 | Claude Code | `~/.claude/CLAUDE.md` | Yes |
-| Codex | `~/.codex/AGENTS.md` | Yes, once you approve the hook: open Codex and enter `/hooks` |
+| Codex | `~/.codex/AGENTS.md` | Yes, once its hooks are approved: enter `/hooks` in Codex, or let Body do it with `body settings set codex_approval on` |
 | Gemini and Antigravity | `~/.gemini/GEMINI.md` | No |
 | OpenCode | `~/.config/opencode/AGENTS.md` | No |
 | Pi | `~/.pi/agent/AGENTS.md` | No |
@@ -183,6 +183,7 @@ Outside its own folder, this is everything Body changes:
 | --- | --- |
 | Its marked block in an agent's global file, from the table above | While that agent is on: kept current after a change and about once a minute. Turning it off takes the block out, and removes the file if Body made it and nothing else is in it |
 | Its own hook in `~/.claude/settings.json` and `~/.codex/hooks.json` | While that agent is on. Turning it off takes the hook out |
+| Approval of its own two hooks, in Codex's `~/.codex/config.toml` | Only if you turn on `codex_approval`, which is off to begin with. Codex normally asks you to look at a new hook first. Body asks Codex itself to record the approval, for those two exact commands and no others. Turning Codex off leaves the record, which matches nothing else |
 | A rule file in a rules folder you pointed it at | When you change, add, remove or restore that rule |
 | Yoke's `team.json` | When you save or restore the team |
 | `~/Library/LaunchAgents/si.wlkr.body.plist` | `body up` and `body restart` write it, `body down` removes it |
