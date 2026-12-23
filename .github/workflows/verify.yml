@@ -34,6 +34,9 @@ jobs:
           build/body describe --json | grep '"exit":4'
           build/body remember 'Tea is at four' --title Tea --dry-run --json | grep '"dry":true'
           build/body read nope --json && exit 1 || test $? -eq 4
+          build/body settings get machines.attic.cores --json | grep '"value":16'
+          build/body settings set machines.attic.cores 24 --dry-run --json | grep '"changed":true'
+          build/body settings set machines.attic.cores many && exit 1 || test $? -eq 2
   app:
     runs-on: macos-15
     timeout-minutes: 60

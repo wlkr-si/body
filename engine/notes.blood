@@ -11,6 +11,7 @@ pub struct Kept {
     pub path: str
     pub replaced: bool = false
     pub old: str = ""
+    pub changed: bool = true
     pub dry: bool = false
 }
 
@@ -42,18 +43,18 @@ pub struct Note {
 }
 
 priv const MOST: u64 = 65536
-priv const SECRET: str = "This looks like it contains a password or key. Body does not store secrets. Keep it in a password manager and remember where it is."
+pub const SECRET: str = "This looks like it contains a password or key. Body does not store secrets. Keep it in a password manager and remember where it is."
 
 priv fn flat(s: str) -> str { s.replace("\n", " ").replace("\r", " ").trim() }
 
 priv fn there(path: str) -> bool needs { std.sys.Fs } { stamp(path) != 0 }
 
-priv fn retire(home: Home, path: str, stem: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+pub fn retire(home: Home, path: str, stem: str, kind: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let dir = "${home.root}/trash"
     if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, PRIVATE)? }
     let at = std.sys.Clock.wall().ns.to_u64() / 1_000_000
-    while std.sys.Fs.exists("$dir/$stem$at.md")? { at += 1 }
-    std.sys.Fs.rename(path, "$dir/$stem$at.md")?
+    while std.sys.Fs.exists("$dir/$stem$at.$kind")? { at += 1 }
+    std.sys.Fs.rename(path, "$dir/$stem$at.$kind")?
     "$stem$at"
 }
 
@@ -72,11 +73,11 @@ pub fn remember(home: Home, note: Note, dry: bool) -> Kept needs { std.sys.Fs, s
     if !note.folder.is_empty() { out.push("project: ${std.json.encode(note.folder)}\n") }
     out.push("---\n\n$text\n")
     let replaced = there(path)
-    if replaced && text_of(path) == out { return Kept { id: "body/$name", path, dry } }
+    if replaced && text_of(path) == out { return Kept { id: "body/$name", path, changed: false, dry } }
     if dry { return Kept { id: "body/$name", path, replaced, dry } }
     try {
         settle_in(home.root)?
-        let old = if replaced { retire(home, path, "$name-")? } else { "" }
+        let old = if replaced { retire(home, path, "$name-", "md")? } else { "" }
         std.sys.Fs.write_atomic(path, out)?
         Kept { id: "body/$name", path, replaced, old }
     } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" } }
@@ -90,7 +91,7 @@ pub fn forget(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.sy
     if !there(path) { fail Refused { why: "There is no memory called '$id'.", code: "not-found" } }
     if dry { return Kept { id: id.clone(), path, dry } }
     try {
-        let old = retire(home, path, "$name-")?
+        let old = retire(home, path, "$name-", "md")?
         Kept { id: id.clone(), path, old }
     } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not move $where.", code: "failed" } }
 }
@@ -107,50 +108,72 @@ pub fn set_me(home: Home, given: str, dry: bool) -> Kept needs { std.sys.Fs, std
     if body.veil(text) != text { fail Refused { why: SECRET } }
     let path = "${home.root}/me.md"
     let replaced = there(path)
-    if replaced && text_of(path).trim() == text { return Kept { id: "me", path, dry } }
+    if replaced && text_of(path).trim() == text { return Kept { id: "me", path, changed: false, dry } }
     if dry { return Kept { id: "me", path, replaced, dry } }
     try {
         settle_in(home.root)?
-        let old = if replaced { retire(home, path, "me.")? } else { "" }
+        let old = if replaced { retire(home, path, "me.", "md")? } else { "" }
         std.sys.Fs.write_atomic(path, "$text\n")?
         Kept { id: "me", path, replaced, old }
     } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" } }
 }
 
-priv fn binned(home: Home, id: str) -> Option<Binned> needs { std.sys.Fs } {
-    let mine = id.starts_with("me.")
-    let cut = if mine { 2 } else { id.rfind("-") ?? 0 }
+priv struct Whole { stem: str, was: str, title: str, file: str, kind: str }
+
+priv fn wholes() -> Vec<Whole> {
+    [
+        Whole { stem: "me", was: "me", title: "Who you are", file: "me.md", kind: "md" },
+        Whole { stem: "body", was: "settings", title: "Settings", file: "body.json", kind: "json" },
+        Whole { stem: "fleet", was: "machines", title: "Machines", file: "fleet.json", kind: "json" },
+    ]
+}
+
+priv fn binned(home: Home, id: str) -> Option<(Binned, str, str)> needs { std.sys.Fs } {
+    let dot = id.find(".") ?? 0
+    let cut = if dot > 0 { dot } else { id.rfind("-") ?? 0 }
     if cut == 0 { return .None }
     let name = body.part(id, 0, cut)
     if name != body.slug(name) { return .None }
     let at = std.num.parse_u64(id[cut + 1..]) ?? 0
     if at == 0 { return .None }
+    if dot > 0 {
+        for w in wholes() {
+            if w.stem != name { continue }
+            let path = "${home.root}/trash/$id.${w.kind}"
+            if !there(path) { return .None }
+            return .Some((Binned { id: id.clone(), was: w.was.clone(), title: w.title.clone(), at: at / 1000, path }, "${home.root}/${w.file}", w.kind.clone()))
+        }
+        return .None
+    }
     let path = "${home.root}/trash/$id.md"
     if !there(path) { return .None }
-    let title = if mine { "Who you are" } else { body.Front.read(text_of(path)).name }
-    .Some(Binned { id: id.clone(), was: if mine { "me" } else { "body/$name" }, title: if title.is_empty() { name } else { title }, at: at / 1000, path })
+    let title = body.Front.read(text_of(path)).name
+    .Some((Binned { id: id.clone(), was: "body/$name", title: if title.is_empty() { name.clone() } else { title }, at: at / 1000, path }, "${home.root}/memory/$name.md", "md"))
 }
 
 pub fn trash(home: Home) -> Trash needs { std.sys.Fs } {
     let items: Vec<Binned> = []
     for e in entries("${home.root}/trash") {
-        if !e.name.ends_with(".md") { continue }
-        if binned(home, body.part(e.name, 0, e.name.len() - 3)) is .Some(b) { items.push(b) }
+        let end = e.name.rfind(".") ?? 0
+        if e.hidden || end == 0 { continue }
+        if binned(home, body.part(e.name, 0, end)) is .Some(found) {
+            let (b, _, _) = found
+            items.push(b)
+        }
     }
     items.sort_by({ a, b => if a.at > b.at || (a.at == b.at && a.id > b.id) { .Less } else if a.at == b.at && a.id == b.id { .Equal } else { .Greater } })
     Trash { items }
 }
 
 pub fn restore(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
-    let .Some(b) = binned(home, id) else { fail Refused { why: "Nothing in the trash is called '$id'. Use trash to list it.", code: "not-found" } }
-    let mine = b.was == "me"
-    let name = if mine { "me" } else { body.part(b.was, 5, b.was.len()) }
-    let path = if mine { "${home.root}/me.md" } else { "${home.root}/memory/$name.md" }
+    let .Some(found) = binned(home, id) else { fail Refused { why: "Nothing in the trash is called '$id'. Use trash to list it.", code: "not-found" } }
+    let (b, path, kind) = found
     let replaced = there(path)
     if dry { return Kept { id: b.was.clone(), path, replaced, dry } }
+    let stem = if id.contains(".") { "${body.part(id, 0, id.find(".") ?? 0)}." } else { "${leaf(path).replace(".md", "")}-" }
     try {
         settle_in(home.root)?
-        let old = if replaced { retire(home, path, if mine { "me." } else { "$name-" })? } else { "" }
+        let old = if replaced { retire(home, path, stem, kind)? } else { "" }
         std.sys.Fs.rename(b.path, path)?
         Kept { id: b.was.clone(), path, replaced, old }
     } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not move $where.", code: "failed" } }

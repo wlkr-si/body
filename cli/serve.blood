@@ -24,28 +24,34 @@ priv fn hear(fd: std.os.Fd) -> str needs { std.sys.Net, std.sys.Clock } fails { 
     b.to_str()?.trim()
 }
 
+priv fn say(line: str) needs { std.sys.Stdio, std.sys.Clock } { std.sys.Stdio.eprintln("${std.time.format_rfc3339(std.sys.Clock.wall())} $line") }
+
 priv fn greet(mut e: body.engine.Engine, listener: std.os.Fd) needs { World } {
     try {
         let fd = std.sys.Unix.accept(listener)?
         defer std.sys.Net.close_quiet(move fd)
         let text = hear(fd)?
         if text.is_empty() { return }
-        std.sys.Net.send(fd, e.answer(text))?
+        let reply = e.answer(text)
+        std.sys.Net.send(fd, reply)?
+        if body.engine.failure(reply) is .Some(_) { say(e.last()) }
     } catch {
-        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("body: a request was dropped: ${std.text.show(kind)}"),
-        std.Malformed { .. } => std.sys.Stdio.eprintln("body: a request was not UTF-8"),
+        std.sys.IoError { kind, .. } => say("a request was dropped: ${std.text.show(kind)}"),
+        std.Malformed { .. } => say("a request was not UTF-8"),
     }
 }
 
 priv const ROUND: u64 = 60_000_000_000
 
 priv fn lane(home: body.engine.Home, path: str, inbox: std.sync.Channel<bool>, outbox: std.sync.Channel<body.engine.Slow>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net } {
+    let here = home.clone()
     let net = body.engine.Net.new()
     let fresh = false
     let helper = body.engine.Helper {}
     let round: u64 = 0
     loop {
-        net.refresh(path, home.config.tailnet)
+        here.follow()
+        net.refresh(path, here.config.tailnet)
         helper = body.engine.Helper.look(path, round % 10 == 0 || fresh, helper)
         round += 1
         if round == 1 && outbox.send(body.engine.Slow { net: net.clone(), tools: body.engine.cached(home), helper: helper.clone() }) is .Err(_) { return }
@@ -99,7 +105,7 @@ pub fn serve() -> u8 needs { World } fails { std.sys.IoError } {
 priv fn watch(mut e: body.engine.Engine, listener: std.os.Fd, signals: std.sys.SignalWatcher, mut poller: std.sys.Poller, inbox: std.sync.Channel<bool>, outbox: std.sync.Channel<body.engine.Slow>) needs { World } fails { std.sys.IoError } {
     let next = std.sys.Clock.now() + 1_000_000_000
     let events: Vec<std.sys.PollEvent> = []
-    std.sys.Stdio.eprintln("body is resident at ${door()}")
+    say("resident at ${door()}")
     loop {
         while outbox.try_recv() is .Ok(news) { e.learn(move news) }
         if e.wants_fresh {

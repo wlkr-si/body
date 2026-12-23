@@ -63,21 +63,24 @@ For anything else that speaks MCP, including T3 Code, the server is `body mcp`.
 
 ## Everything works from a terminal
 
-An agent can set Body up, use it, look at it and fix it without touching the mouse or the screen. `body describe` lists every command, request and exit code.
+An agent can set Body up, use it, look at it and fix it without touching the mouse or the screen. `body describe` lists every command, request and exit code, and `body skill` prints a [short guide](skills/body/SKILL.md) for agents.
 
 | To do this | Run |
 | --- | --- |
 | Say who you are | `body me --set -` and give it the text |
+| Change any setting | `body settings list`, then `body settings set machines.attic.can docker,always-on` |
+| Change many at once, all or none | `body settings apply changes.json` |
 | See what a change would do first | Add `--dry-run` to any command that changes a file |
 | Undo | `body trash`, then `body restore ID` |
-| Find out what is wrong | `body status` shows files Body could not read and recent errors |
+| Find out what is wrong | `body status` shows files Body could not read, recent errors and the window; `body logs` shows the rest |
+| Stop, start and restart it | `body down`, `body up` and `body restart` |
 | Take a picture without opening a window | `body shot memory.png --page memory --theme dark` |
 | Read a page instead of looking at it | `body shot --tree --page fleet` |
 | Try something without opening a window | `body shot --tree --page memory --do "type deploy worker" --do "key down"` |
 | Open the real window behind your work | `body window show memory` |
 | Use the real window | `body window tree`, then `press`, `type`, `key`, `scroll`, `wait`, `shot` or `hide` |
 
-Nothing takes the mouse or keyboard, and only `body window show --front` takes the front. No command stops to ask a question. Nothing you have told Body is ever deleted, so there is no `--yes`. Commands that answer take `--json`, errors included, and each kind of error has its own exit code.
+Nothing takes the mouse or keyboard, and only `body window show --front` takes the front. No command stops to ask a question. Nothing you have told Body is ever deleted, so there is no `--yes`. Commands that answer take `--json`, errors included, and each kind of error has its own exit code. Asking for something that is already so succeeds and says `"changed":false`.
 
 Steps press the real buttons and change your real memories. To practise, set `BODY_HOME` to another folder and run `body serve` there.
 
@@ -94,7 +97,7 @@ Body never copies your files. It reads them where they are and notices when they
 | MCP server names | Claude Code, Codex, OpenCode, Cursor, Gemini, Antigravity and T3 Code settings |
 | Other machines | `tailscale status`, if you use Tailscale |
 
-Its own folder is `~/.body`, plain files you can edit:
+Its own folder is `~/.body`, plain files you can edit by hand or by command. Body follows either:
 
 | File | What it is |
 | --- | --- |

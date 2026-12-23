@@ -14,6 +14,11 @@ priv fn now_text(n: Now) -> str {
 
 priv fn day(at: u64) -> str { "${std.time.format_date(std.time.utc(std.time.Timestamp { ns: (at * 1_000_000_000).to_i64() }).date)}" }
 
+priv fn setting_text(s: Setting) -> str {
+    let shown = if s.value.is_null() { "not set" } else if s.value.is_str() { s.value.as_str() ?? "" } else { std.json.encode(s.value) }
+    "${s.key} = ${if shown.is_empty() { "not set" } else { shown }}\n  ${s.about} (${s.kind})"
+}
+
 priv fn earlier(k: Kept) -> str { if k.old.is_empty() { "" } else { "The earlier version is in the trash as ${k.old}\n" } }
 
 priv fn found_text(f: Found) -> str {
@@ -84,7 +89,7 @@ pub fn tell(ask: str, reply: str) -> str {
             "read" => page_text(std.json.decode(reply)?),
             "remember" => {
                 let k: Kept = std.json.decode(reply)?
-                "${if k.dry { "Would remember" } else if k.replaced { "Updated" } else { "Remembered" }} [${k.id}] at ${k.path}\n${earlier(k)}"
+                "${if !k.changed { "Already remembered" } else if k.dry { "Would remember" } else if k.replaced { "Updated" } else { "Remembered" }} [${k.id}] at ${k.path}\n${earlier(k)}"
             }
             "forget" => {
                 let k: Kept = std.json.decode(reply)?
@@ -96,7 +101,7 @@ pub fn tell(ask: str, reply: str) -> str {
             }
             "set-me" => {
                 let k: Kept = std.json.decode(reply)?
-                "${if k.dry { "Would save" } else { "Saved" }} who you are at ${k.path}\n${earlier(k)}"
+                "${if !k.changed { "Already saved" } else if k.dry { "Would save" } else { "Saved" }} who you are at ${k.path}\n${earlier(k)}"
             }
             "trash" => {
                 let t: Trash = std.json.decode(reply)?
@@ -105,6 +110,17 @@ pub fn tell(ask: str, reply: str) -> str {
             "restore" => {
                 let k: Kept = std.json.decode(reply)?
                 "${if k.dry { "Would restore" } else { "Restored" }} [${k.id}] at ${k.path}\n${earlier(k)}"
+            }
+            "settings" => {
+                let all: Settings = std.json.decode(reply)?
+                std.text.join([setting_text(s) for s in all.settings if s.set || !s.key.starts_with("machines.") || all.settings.len() <= 8], "\n")
+            }
+            "set" | "apply" => {
+                let a: Applied = std.json.decode(reply)?
+                let what = std.text.join(a.keys, ", ")
+                let out = if !a.changed { "Already so: $what\n" } else if a.dry { "Would change $what\n" } else { "Changed $what\n" }
+                for id in a.old { out.push("The earlier version is in the trash as $id\n") }
+                out
             }
             "describe" => {
                 let g: Guide = std.json.decode(reply)?

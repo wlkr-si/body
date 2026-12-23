@@ -27,6 +27,7 @@ pub struct Home {
     pub root: str
     pub config: Config
     pub trouble: str = ""
+    priv mark: u64 = 0
 }
 
 pub fn text_of(path: str) -> str needs { std.sys.Fs } {
@@ -63,7 +64,10 @@ pub fn Home.open() -> Home needs { std.sys.Fs, std.sys.Env } {
     home
 }
 
+pub fn Home.follow(mut h: Home) needs { std.sys.Fs } { if stamp("${h.root}/body.json") != h.mark { h.reload() } }
+
 pub fn Home.reload(mut h: Home) needs { std.sys.Fs } {
+    h.mark = stamp("${h.root}/body.json")
     let text = text_of("${h.root}/body.json")
     if text.trim().is_empty() {
         h.config = Config {}

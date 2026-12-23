@@ -11,7 +11,7 @@ priv const TOOLS: str = """
 ]}
 """
 
-priv const HELLO: str = "Body knows the person you work for, what every agent on this machine has remembered, and what the machines can take right now. Call context once at the start of a task. Call recall before asking the user something they may have answered before. Call machine or where_to_run before heavy work."
+priv const HELLO: str = "Body knows the person you work for, what every agent on this machine has remembered, and what the machines can take right now. Call context once at the start of a task. Call recall before asking the user something they may have answered before. Call machine or where_to_run before heavy work. In a shell, body skill explains the rest."
 
 priv fn answer(id: str, result: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}" }
 

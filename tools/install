@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tools/bundle
+tools/bundle "$@"
 target=${BODY_APPLICATIONS:-$HOME/Applications}
 body="$target/Body.app/Contents/Helpers/body"
 mkdir -p "$target" "$HOME/.local/bin"
@@ -11,6 +11,6 @@ if "$body" window --json 2>/dev/null | grep -q '"open":true'; then open=yes; fi
 rm -rf "$target/Body.app"
 cp -R build/Body.app "$target/Body.app"
 ln -sfn "$body" "$HOME/.local/bin/body"
-"$body" up
+"$body" restart
 if [ "$open" = yes ]; then "$body" window show; fi
 echo "Body is in $target. Open it, or run: body context"

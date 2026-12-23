@@ -1,11 +1,14 @@
 # Body
 
+This is the worked example for agent-operable apps, built to the level of [Hex](https://github.com/anomalyco/hex): an agent can run, look at and drive all of it by command. Keep it there.
+
 One understanding of a person and their machines, for every agent. Read [docs/architecture.md](docs/architecture.md) first.
 
-- Run `tools/check` before a commit. `tools/check --core` skips the app. `tools/install` builds, installs and restarts it.
+- Run `tools/check` before a commit. `tools/check --core` skips the app. `tools/install` builds, installs and restarts it, and `tools/install --core` does so without rebuilding the window.
 - `core/` stays pure: no files, clock, network or processes.
 - A new ability is a new `ask` in `engine/engine.blood`. Give it words in `engine/tell.blood`, a command in `cli/main.blood` and, if agents need it, a tool in `cli/mcp.blood` in the same change. The app only sends requests.
-- Everything the window does must also work as a command. Anything that changes a file takes `dry` and puts the earlier version in the trash. Refuse with a `code` from `engine/guide.blood`, which sets the exit code.
+- Everything the window does must also work as a command. Anything that changes a file takes `dry`, says whether it `changed` anything and puts the earlier version in the trash. A new setting is a field in `Config` or a machine field in `engine/settings.blood`, with a kind and a meaning.
+- Keep `skills/body/SKILL.md` true. It ships inside the app and `body skill` prints it. Refuse with a `code` from `engine/guide.blood`, which sets the exit code.
 - Agents press things by their key, such as `tab-memory` or `new`. Give every control a plain, lasting key.
 - Requests answer from memory. Anything that starts a program goes in the lane in `cli/serve.blood`.
 - MCP tools cost every session tokens. Keep them few and their descriptions short.

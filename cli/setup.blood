@@ -39,7 +39,7 @@ priv fn waiting(up: bool) -> bool needs { std.sys.Unix, std.sys.Net, std.sys.Env
 }
 
 @derive(std.Json)
-priv struct Standing { resident: bool, login: str, home: str, dry: bool = false }
+priv struct Standing { resident: bool, login: str, home: str, changed: bool = true, dry: bool = false }
 
 priv fn told(json: bool, now: Standing, said: str) needs { World } fails { std.sys.IoError } {
     std.sys.Stdio.write_out(if json { "${std.json.encode(now)}\n" } else { "$said\n" })?
@@ -50,8 +50,29 @@ priv fn answers() -> bool needs { World } { (try call("{\"ask\":\"status\"}")).i
 @derive(Copy)
 pub struct Manner { pub dry: bool, pub json: bool }
 
+priv fn elsewhere() -> bool needs { std.sys.Fs, std.sys.Env } {
+    let text = body.engine.text_of(spot())
+    !text.is_empty() && !text.contains("<key>BODY_HOME</key><string>${home()}</string>")
+}
+
+priv const TAKEN: str = "Body already starts at login for another home. Leave out BODY_HOME to manage that one, or use body serve to run this one by hand."
+
 pub fn up(how: Manner) -> u8 needs { World } fails { std.sys.IoError } {
+    if elsewhere() { return sorry(TAKEN, "refused", how.json) }
     let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?
+    if answers() && body.engine.text_of(spot()).contains("<string>$program</string>") {
+        told(how.json, Standing { resident: true, login: spot(), home: home(), changed: false, dry: how.dry }, "Body is already resident and starts when you log in.")?
+        return 0
+    }
+    start(program, how)?
+}
+
+pub fn restart(json: bool) -> u8 needs { World } fails { std.sys.IoError } {
+    if elsewhere() { return sorry(TAKEN, "refused", json) }
+    start(std.sys.Fs.resolve(std.sys.Process.self_path()?)?, Manner { dry: false, json })?
+}
+
+priv fn start(program: str, how: Manner) -> u8 needs { World } fails { std.sys.IoError } {
     let root = home()
     if how.dry {
         told(how.json, Standing { resident: answers(), login: spot(), home: root.clone(), dry: true }, "Would write ${spot()}, then start $program and keep it running from login")?
@@ -76,6 +97,11 @@ pub fn up(how: Manner) -> u8 needs { World } fails { std.sys.IoError } {
 }
 
 pub fn down(how: Manner) -> u8 needs { World } fails { std.sys.IoError } {
+    if elsewhere() { return sorry(TAKEN, "refused", how.json) }
+    if !answers() && !std.sys.Fs.exists(spot())? {
+        told(how.json, Standing { resident: false, login: "", home: home(), changed: false, dry: how.dry }, "Body was not resident.")?
+        return 0
+    }
     if how.dry {
         told(how.json, Standing { resident: answers(), login: spot(), home: home(), dry: true }, "Would stop the resident and remove ${spot()}. Your memories stay in ${home()}.")?
         return 0

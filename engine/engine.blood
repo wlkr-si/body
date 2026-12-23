@@ -37,6 +37,8 @@ pub struct Request {
     pub title: str = ""
     pub about: str = ""
     pub sort: str = ""
+    pub key: str = ""
+    pub value: str = ""
     pub needs: Vec<str> = []
     pub heavy: bool = false
     pub fresh: bool = false
@@ -214,7 +216,8 @@ priv fn Engine.machines(mut e: Engine) -> Vec<body.Machine> needs { Outside } {
         e.net.refresh(e.path, e.home.config.tailnet)
         if e.tools.tools.is_empty() { e.tools = probe(e.home, e.path, false) }
     }
-    fleet(e.home, e.net, e.host, e.fixed, e.tools.offers(), e.vitals.judge().state)
+    let peers = if e.home.config.tailnet { e.net.clone() } else { Net.new() }
+    fleet(e.home, peers, e.host, e.fixed, e.tools.offers(), e.vitals.judge().state)
 }
 
 priv fn Engine.now(e: Engine) -> Now {
@@ -339,8 +342,20 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
         "trash" => std.json.encode(trash(e.home)),
         "restore" => {
             let kept = restore(e.home, r.id, r.dry)?
+            e.home.reload()
             e.shelf.refresh(e.home, true)
             std.json.encode(kept)
+        }
+        "settings" => std.json.encode(settings(e.home, r.key)?),
+        "set" => {
+            let done = apply(e.home, [Change { value: typed(r.key, r.value)?, key: r.key.clone() }], r.dry)?
+            e.home.reload()
+            std.json.encode(done)
+        }
+        "apply" => {
+            let done = apply(e.home, bundle_of_changes(r.text)?, r.dry)?
+            e.home.reload()
+            std.json.encode(done)
         }
         "describe" => std.json.encode(guide()),
         "links" => std.json.encode(e.linked()),
@@ -349,7 +364,6 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
             std.json.encode(e.tools)
         }
         "status" => {
-            e.home.reload()
             e.shelf.refresh(e.home, false)
             std.json.encode(e.status())
         }
@@ -365,5 +379,12 @@ priv fn Engine.slip(mut e: Engine, ask: str, why: str, code: str) -> str needs {
 
 pub fn Engine.answer(mut e: Engine, text: str) -> str needs { Outside } {
     let r: Request = try { std.json.decode(text)? } catch { std.json.Bad { .. } => return e.slip("", "Send one JSON object with an ask field.", "usage") }
+    e.home.follow()
     try { e.reply(r)? } catch { Refused { why, code } => e.slip(r.ask, why, code) }
+}
+
+pub fn Engine.last(e: Engine) -> str {
+    if e.slips.is_empty() { return "" }
+    let s = e.slips[e.slips.len() - 1]
+    "${if s.ask.is_empty() { "a request" } else { s.ask.clone() }} ${s.code}"
 }

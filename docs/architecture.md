@@ -38,6 +38,8 @@ Rune can describe and drive a window over a socket, so Body uses that and adds n
 
 Body never deletes. Replacing or forgetting a memory, or changing who you are, moves the earlier file to `~/.body/trash` with the time in its name. Restoring moves it back and puts whatever it replaces in the trash, so a restore can be undone too.
 
+Settings are `body.json` and `fleet.json` seen as one list of keys. The list is built from the structures the program reads, so a setting cannot exist without a key. A change is checked against both files before either is written, and a file Body cannot read is never written over.
+
 ## The resident
 
 One process and one loop. It takes a reading every five seconds, keeps 24 hours of them in memory and writes them to disk every five minutes, 16 bytes each. Anything that can be slow, such as Tailscale, Executor or asking 30 tools for their version, happens on a second thread, so a request never waits for it.

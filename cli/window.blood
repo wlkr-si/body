@@ -29,6 +29,7 @@ pub struct Window {
     pub height: u64 = 0
     pub door: str
     pub app: str
+    pub changed: bool = false
 }
 
 @derive(std.Json)
@@ -39,7 +40,7 @@ priv const PRESSABLE: [str; 9] = ["button", "tab", "option", "textbox", "link", 
 
 pub fn window_door() -> str needs { std.sys.Env } { "${home()}/run/window.sock" }
 
-priv fn bundle_of() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+pub fn bundle_of() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let me = std.sys.Fs.resolve(std.sys.Process.self_path() ?? "") ?? ""
     let spots = [me.replace("/Contents/Helpers/body", ""), "${std.sys.Env.var("HOME") ?? ""}/Applications/Body.app", "/Applications/Body.app"]
     for spot in spots {

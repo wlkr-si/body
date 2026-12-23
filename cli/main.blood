@@ -107,6 +107,8 @@ pub enum Command {
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
+    @cli.Command(help: "Read and change every setting, your machines included")
+    Settings { act: Tune },
     @cli.Command(help: "Which MCP servers each agent has, plus Executor and Yoke")
     Links {
         @cli.Command(help: "Print JSON")
@@ -142,6 +144,8 @@ pub enum Command {
     },
     @cli.Command(help: "See and drive the open window without taking the mouse, the keyboard or the front")
     Window { act: Act },
+    @cli.Command(help: "A short guide for agents: when to use Body and what to ask first")
+    Skill,
     @cli.Command(help: "Every command, request and exit code")
     Describe {
         @cli.Command(help: "Print JSON")
@@ -177,8 +181,56 @@ pub enum Command {
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
+    @cli.Command(help: "Stop the resident and start it again")
+    Restart {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "What the resident has said")
+    Logs {
+        @cli.Command(short: "n", help: "How many lines", default: "40")
+        lines: u64,
+        @cli.Command(short: "f", help: "Keep printing new lines")
+        follow: bool = false,
+    },
     @cli.Command(help: "Stop the resident and remove it from login")
     Down {
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+}
+
+@derive(cli.Command)
+pub enum Tune {
+    @cli.Command(help: "Every setting with its value, kind and meaning")
+    List {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "One setting, or everything under a key such as machines.attic")
+    Get {
+        @cli.Command(positional: true, help: "The key")
+        key: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Change one, such as: body settings set machines.attic.can docker,always-on")
+    Set {
+        @cli.Command(positional: true, help: "The key")
+        key: str,
+        @cli.Command(positional: true, help: "The value; none clears it")
+        value: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Change many from a JSON object of key and value, all or none")
+    Apply {
+        @cli.Command(positional: true, help: "A file, or - for standard input")
+        source: str,
         @cli.Command(help: "Say what would change without changing it")
         dry_run: bool = false,
         @cli.Command(help: "Print JSON")
@@ -304,13 +356,15 @@ priv fn describe(json: bool) -> u8 needs { World } fails { std.sys.IoError } {
     let g = body.engine.guide()
     if !json {
         std.sys.Stdio.write_out(cli.help(s, cli.ROOT_CMD, .Short))?
-        if s.find_child(cli.ROOT_CMD, "window") is .Some(id) { std.sys.Stdio.write_out("\n${cli.help(s, id, .Short)}")? }
+        for group in ["settings", "window"] {
+            if s.find_child(cli.ROOT_CMD, group) is .Some(id) { std.sys.Stdio.write_out("\n${cli.help(s, id, .Short)}")? }
+        }
         std.sys.Stdio.write_out("\n${body.engine.tell("describe", std.json.encode(g))}")?
         return 0
     }
     let commands: Vec<Known> = []
     for one in s.cmds {
-        for (above, lead) in [(Option.Some(cli.ROOT_CMD), "body"), (s.find_child(cli.ROOT_CMD, "window"), "body window")] {
+        for (above, lead) in [(Option.Some(cli.ROOT_CMD), "body"), (s.find_child(cli.ROOT_CMD, "window"), "body window"), (s.find_child(cli.ROOT_CMD, "settings"), "body settings")] {
             let .Some(parent) = above else { continue }
             if one.name.is_empty() || one.name == "body" { continue }
             if s.find_child(parent, one.name) is .Some(id) {
@@ -328,15 +382,16 @@ priv fn describe(json: bool) -> u8 needs { World } fails { std.sys.IoError } {
 @derive(std.Json)
 priv struct Shown { path: str, width: u64, height: u64, tree: str }
 
-priv fn done(json: bool, said: str) needs { World } fails { std.sys.IoError } {
-    if json { std.sys.Stdio.write_out("${std.json.encode(look_at_window())}\n")? } else { std.sys.Stdio.write_out("$said\n")? }
+priv fn done(json: bool, changed: bool) needs { World } fails { std.sys.IoError } {
+    let w = look_at_window()
+    w.changed = changed
+    std.sys.Stdio.write_out(if json { "${std.json.encode(w)}\n" } else { "${w.line()}\n" })?
 }
 
 priv fn step(json: bool, one: Step) -> u8 needs { World } fails { std.sys.IoError } {
     try {
         act(window_door(), one)?
-        let w = look_at_window()
-        done(json, "Done. ${w.line()}")?
+        done(json, true)?
         0
     } catch {
         body.engine.Refused { why, code } => sorry(why, code, json),
@@ -352,20 +407,22 @@ priv fn window(what: Act) -> u8 needs { World } fails { std.sys.IoError } {
     let json = match what { .Look { json } | .Show { json, .. } | .Hide { json } | .Shot { json, .. } | .Quit { json } => json, _ => false }
     try {
         match what {
-            .Look { .. } => done(json, look_at_window().line())?,
+            .Look { .. } => done(json, false)?,
             .Show { page, front, .. } => {
-                let w = open_window(page.clone() ?? "", front)?
-                done(json, w.line())?
+                let was = look_at_window()
+                let now = open_window(page.clone() ?? "", front)?
+                done(json, was.open != now.open || was.page != now.page || front)?
             }
             .Hide { .. } => {
-                if look_at_window().open {
+                let was = look_at_window()
+                if was.open {
                     act(window_door(), .Key { chord: "cmd+w" })?
                     for _try in 0..40u64 {
                         if !look_at_window().open { break }
                         std.time.sleep(std.time.millis(50))
                     }
                 }
-                done(json, look_at_window().line())?
+                done(json, was.open)?
             }
             .Shot { out, replace, .. } => {
                 clear_way(here(out), replace)?
@@ -409,6 +466,51 @@ priv fn shot(json: bool, shoot: Shoot) -> u8 needs { World } fails { std.sys.IoE
     }
 }
 
+priv fn settle_setting(what: Tune) -> u8 needs { World } fails { std.sys.IoError, std.Malformed } {
+    match what {
+        .List { json } => show(body.engine.Request { ask: "settings" }, json)?,
+        .Get { key, json } => show(body.engine.Request { ask: "settings", key: key.clone() }, json)?,
+        .Set { key, value, dry_run, json } => show(body.engine.Request { ask: "set", key: key.clone(), value: value.clone(), dry: dry_run }, json)?,
+        .Apply { source, dry_run, json } => {
+            let text = if source == "-" { words_of(source)? } else { body.engine.text_of(here(source)) }
+            if text.trim().is_empty() { return sorry("There is nothing to apply in $source.", "not-found", json) }
+            show(body.engine.Request { ask: "apply", text, dry: dry_run }, json)?
+        }
+    }
+}
+
+priv fn status(json: bool) -> u8 needs { World } fails { std.sys.IoError } {
+    let reply = ask(std.json.encode(body.engine.Request { ask: "status" }))
+    if body.engine.failure(reply) is .Some(t) { return sorry(t.error, t.code, json) }
+    let w = look_at_window()
+    std.sys.Stdio.write_out(if json { "${body.part(reply, 0, reply.len() - 1)},\"window\":${std.json.encode(w)}}\n" } else { "${body.engine.tell("status", reply)}${w.line()}\n" })?
+    0
+}
+
+priv fn skill() -> u8 needs { World } fails { std.sys.IoError } {
+    let text = body.engine.text_of("${bundle_of()}/Contents/Resources/SKILL.md")
+    if text.is_empty() { return sorry("The guide ships inside Body.app, which is not installed. Use body describe.", "not-found", false) }
+    std.sys.Stdio.write_out(text)?
+    0
+}
+
+priv fn logs(lines: u64, follow: bool) -> u8 needs { World } fails { std.sys.IoError } {
+    let path = "${home()}/run/body.log"
+    let text = body.engine.text_of(path)
+    let all = text.trim_end().split("\n")
+    for i in all.len().saturating_sub(lines)..all.len() { if !all[i].is_empty() { std.sys.Stdio.write_out("${all[i]}\n")? } }
+    if text.trim().is_empty() && !follow { std.sys.Stdio.eprintln("body: nothing is in $path yet") }
+    let seen = text.len()
+    while follow {
+        std.time.sleep(std.time.millis(500))
+        let now = body.engine.text_of(path)
+        if now.len() < seen { seen = 0 }
+        if now.len() > seen { std.sys.Stdio.write_out(body.part(now, seen, now.len()))? }
+        seen = now.len()
+    }
+    0
+}
+
 priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std.Malformed } {
     match command {
         .Context { folder, json } => show(body.engine.Request { ask: "context", folder: here(folder) }, json)?,
@@ -427,6 +529,7 @@ priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std
         }
         .Trash { json } => show(body.engine.Request { ask: "trash" }, json)?,
         .Restore { id, dry_run, json } => show(body.engine.Request { ask: "restore", id: id.clone(), dry: dry_run }, json)?,
+        .Settings { act: what } => settle_setting(what)?,
         .Links { json } => show(body.engine.Request { ask: "links" }, json)?,
         .Stack { fresh, json } => show(body.engine.Request { ask: "stack", fresh }, json)?,
         .Shot { out, page, steps, tree, replace, theme, size, scale, json } => {
@@ -434,8 +537,9 @@ priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std
             shot(json, Shoot { path, page: page.clone(), theme: theme.clone(), size: size.clone(), scale: scale.clone(), steps: steps.clone(), tree, replace })?
         }
         .Window { act: what } => window(what)?,
+        .Skill => skill()?,
         .Describe { json } => describe(json)?,
-        .Status { json } => show(body.engine.Request { ask: "status" }, json)?,
+        .Status { json } => status(json)?,
         .Ask { request } => {
             let reply = ask(request)
             std.sys.Stdio.write_out("$reply\n")?
@@ -448,6 +552,8 @@ priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std
         }
         .Serve => serve()?,
         .Up { dry_run, json } => up(Manner { dry: dry_run, json })?,
+        .Restart { json } => restart(json)?,
+        .Logs { lines, follow } => logs(lines, follow)?,
         .Down { dry_run, json } => down(Manner { dry: dry_run, json })?,
     }
 }
