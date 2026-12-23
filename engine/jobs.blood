@@ -3,7 +3,7 @@ namespace body.engine
 @derive(Copy)
 priv struct Spent { started: u64, spent: u64 }
 
-priv struct Named { started: u64, name: str, agent: str, app: str }
+priv struct Named { started: u64, name: str, agent: str, app: str, within: str }
 
 pub struct Watch {
     pub cpu: f64 = 0.0
@@ -17,12 +17,6 @@ pub struct Watch {
 
 priv const FEWEST_CORES: f64 = 0.03
 priv const FEWEST_BYTES: u64 = 262_144_000
-
-priv fn bundle(path: str) -> str {
-    let at = path.find(".app/") ?? 0
-    if at == 0 { return "" }
-    leaf(body.part(path, 0, at))
-}
 
 priv fn agent(path: str, comm: str) -> str {
     if path.contains("/claude/versions/") || comm == "claude" { return "Claude Code" }
@@ -39,14 +33,15 @@ priv fn agent(path: str, comm: str) -> str {
     }
 }
 
-priv fn Watch.known(mut w: Watch, p: body.probe.Proc) needs { std.sys.Fs, body.probe.Kernel } {
+priv fn Watch.known(mut w: Watch, home: Home, p: body.probe.Proc) needs { std.sys.Fs, body.probe.Kernel } {
     let pid = p.pid.to_u64()
     if w.names.get_view(pid) is .Some(n) && n.started == p.started { return }
     let path = body.probe.program(p.pid)
-    let app = bundle(path)
+    let from = body.probe.app(p.pid, path, home.user)
+    let app = if from.own { from.name.clone() } else { "" }
     let who = agent(path, p.comm)
-    let name = if !who.is_empty() { who.clone() } else if p.comm.starts_with("com.apple.Virtualization") { "Virtual machine" } else if !app.is_empty() { app.clone() } else if path.is_empty() { p.comm.clone() } else { leaf(path) }
-    w.names.insert(pid, Named { started: p.started, name, agent: who, app })
+    let name = if !who.is_empty() { who.clone() } else if (p.comm.starts_with("com.apple.Virtualization") || p.comm.starts_with("qemu-system")) { "Virtual machine" } else if !app.is_empty() { app.clone() } else if path.is_empty() { p.comm.clone() } else { leaf(path) }
+    w.names.insert(pid, Named { started: p.started, name, agent: who, app, within: from.name })
 }
 
 priv fn Watch.place(mut w: Watch, home: Home, pid: u32) -> str needs { std.sys.Fs, body.probe.Kernel } {
@@ -84,7 +79,7 @@ pub fn Watch.look(mut w: Watch, home: Home, fixed: body.probe.Fixed, most: u64) 
         let cores = std.num.min(used.to_f64() / elapsed, fixed.cores.to_f64())
         known += cores
         if cores < FEWEST_CORES && p.resident < FEWEST_BYTES { continue }
-        w.known(p)
+        w.known(home, p)
         let name = if w.names.get_view(pid) is .Some(n) { n.name.clone() } else { p.comm.clone() }
         let app = if w.names.get_view(pid) is .Some(n) { n.app.clone() } else { "" }
         let project = w.place(home, p.pid)
@@ -93,7 +88,7 @@ pub fn Watch.look(mut w: Watch, home: Home, fixed: body.probe.Fixed, most: u64) 
         for _step in 0..24u64 {
             if at <= 1 || (!project.is_empty() && !via.is_empty()) { break }
             let spot: u64 = if spots.get_view(at) is .Some(i) { i.to_owned() } else { break }
-            w.known(list[spot])
+            w.known(home, list[spot])
             if w.names.get_view(at) is .Some(n) {
                 if via.is_empty() && !n.agent.is_empty() && n.agent != name { via = n.agent.clone() }
                 if via.is_empty() && app.is_empty() && !n.app.is_empty() && !n.app.starts_with("Python") { via = n.app.clone() }
@@ -101,6 +96,7 @@ pub fn Watch.look(mut w: Watch, home: Home, fixed: body.probe.Fixed, most: u64) 
             if project.is_empty() { project = w.place(home, at.to_u32()) }
             at = list[spot].parent.to_u64()
         }
+        if via.is_empty() && app.is_empty() { if w.names.get_view(pid) is .Some(n) && n.agent.is_empty() { via = n.within.clone() } }
         let key = "$name|$project|$via"
         let slot: u64 = if slots.get_view(key) is .Some(i) { i.to_owned() } else { jobs.len() }
         if slot == jobs.len() {
@@ -112,7 +108,7 @@ pub fn Watch.look(mut w: Watch, home: Home, fixed: body.probe.Fixed, most: u64) 
         jobs[slot].count += 1
     }
     let rest = w.cpu * fixed.cores.to_f64() - known
-    if !first && rest > 0.1 { jobs.push(body.Job { name: "macOS and other users", cores: rest }) }
+    if !first && rest > 0.1 { jobs.push(body.Job { name: body.probe.REST.clone(), cores: rest }) }
     jobs.sort_by({ a, b => if weight(a) > weight(b) { .Less } else if weight(a) < weight(b) { .Greater } else { .Equal } })
     jobs.truncate(most)
     w.names.retain({ pid, _ => spots.contains(pid) })

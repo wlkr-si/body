@@ -35,6 +35,10 @@ pub struct Proc {
     pub resident: u64
 }
 
+pub struct App { pub name: str = "", pub own: bool = false }
+
+pub const REST: str = match std.os.target() { .Linux => "Linux and short-lived programs", _ => "macOS and other users" }
+
 pub fn ticks() -> Ticks needs { Kernel, std.sys.Fs } {
     match std.os.target() {
         .Linux => linux_ticks(),
@@ -81,6 +85,13 @@ pub fn folder(pid: u32) -> str needs { Kernel, std.sys.Fs } {
     match std.os.target() {
         .Linux => linux_folder(pid),
         _ => mac_folder(pid),
+    }
+}
+
+pub fn app(pid: u32, program: str, user: str) -> App needs { std.sys.Fs } {
+    match std.os.target() {
+        .Linux => linux_app(pid, program, user),
+        _ => mac_app(program),
     }
 }
 

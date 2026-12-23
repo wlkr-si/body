@@ -228,3 +228,46 @@ priv fn linked(path: str) -> str needs { std.sys.Fs } {
 priv fn linux_program(pid: u32) -> str needs { std.sys.Fs } { linked("/proc/$pid/exe") }
 
 priv fn linux_folder(pid: u32) -> str needs { std.sys.Fs } { linked("/proc/$pid/cwd") }
+
+priv fn plain(text: str) -> str {
+    let out: str = ""
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < 128 && std.text.is_ascii_alnum(c) { out.push_byte(c) }
+    }
+    std.text.ascii_lower_str(out)
+}
+
+priv fn akin(program: str, app: str) -> bool {
+    let (a, b) = (plain(program), plain(app))
+    a.len() >= 3 && b.len() >= 3 && (b.contains(a) || a.starts_with(b))
+}
+
+priv fn last_after(text: str, mark: str) -> str {
+    let at = text.rfind(mark) ?? { return text.clone() }
+    body.part(text, at + mark.len(), text.len())
+}
+
+priv fn unit_app(group: str) -> str {
+    for unit in group.split("/") {
+        if !unit.starts_with("app-") && !unit.starts_with("dbus-") { continue }
+        let name = if unit.ends_with(".scope") { body.part(unit, 0, unit.rfind("-") ?? 0) } else if unit.ends_with(".service") { body.part(unit, 0, unit.find("@") ?? unit.len() - 8) } else { "" }
+        if !name.is_empty() { return last_after(name, "-").replace("\\x2d", "-") }
+    }
+    ""
+}
+
+priv const ENTRIES: [str; 7] = ["~/.local/share/applications", "~/.config/autostart", "~/.local/share/flatpak/exports/share/applications", "/var/lib/flatpak/exports/share/applications", "/usr/local/share/applications", "/usr/share/applications", "/etc/xdg/autostart"]
+
+priv fn linux_app(pid: u32, program: str, user: str) -> App needs { std.sys.Fs } {
+    let id = unit_app(line("/proc/$pid/cgroup"))
+    if id.is_empty() { return App {} }
+    for spot in ENTRIES {
+        for l in words("${spot.replace("~", user)}/$id.desktop").lines() {
+            if !l.starts_with("Name=") { continue }
+            let name = body.part(l, 5, l.len()).trim()
+            return App { own: akin(last_after(program, "/"), name), name }
+        }
+    }
+    App {}
+}

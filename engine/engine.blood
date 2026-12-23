@@ -121,7 +121,7 @@ bundle Outside = { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.
 
 pub fn Engine.open(resident: bool) -> Engine needs { Outside } {
     let fixed = body.probe.fixed()
-    let host = std.sys.Env.hostname() ?? "this-mac"
+    let host = std.sys.Env.hostname() ?? "this-machine"
     let cut = host.find(".") ?? host.len()
     let home = Home.open()
     let tools = cached(home)
@@ -217,7 +217,7 @@ priv fn Engine.machines(mut e: Engine) -> Vec<body.Machine> needs { Outside } {
         if e.tools.tools.is_empty() { e.tools = probe(e.home, e.path, false) }
     }
     let peers = if e.home.config.tailnet { e.net.clone() } else { Net.new() }
-    fleet(e.home, peers, e.host, e.fixed, e.tools.offers(), e.vitals.judge().state)
+    fleet(e.home, peers, e.host, e.fixed, e.tools.offers(e.fixed.kind), e.vitals.judge().state)
 }
 
 priv fn Engine.now(e: Engine) -> Now {

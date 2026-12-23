@@ -111,8 +111,12 @@ pub fn above(path: str) -> str {
     if at == 0 { "/" } else { body.part(path, 0, at) }
 }
 
+pub fn left_alone(path: str) -> bool needs { std.sys.Fs } {
+    body.guarded(path, if std.os.target() is .Linux { body.distant(text_of("/proc/self/mounts")) } else { [] })
+}
+
 pub fn origin(path: str) -> str needs { std.sys.Fs } {
-    if body.guarded(path) { return "" }
+    if left_alone(path) { return "" }
     let at = path.clone()
     for _step in 0..24u64 {
         if at.len() <= 1 { return "" }

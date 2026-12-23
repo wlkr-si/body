@@ -59,7 +59,8 @@ pub fn cached(home: Home) -> Stack needs { std.sys.Fs } {
 }
 
 pub fn probe(home: Home, given: str, fresh: bool) -> Stack needs { std.sys.Fs, std.sys.Process } {
-    let path = "$given:${home.user}/Library/Android/sdk/platform-tools:${home.user}/Library/Android/sdk/emulator"
+    let sdk = if std.os.target() is .Linux { "${home.user}/Android/Sdk" } else { "${home.user}/Library/Android/sdk" }
+    let path = "$given:$sdk/platform-tools:$sdk/emulator"
     let old = if fresh { Stack {} } else { cached(home) }
     let out = Stack {}
     let asks: Vec<std.sys.Command> = []
@@ -105,8 +106,8 @@ pub fn Stack.has(s: Stack, name: str) -> bool {
     false
 }
 
-pub fn Stack.offers(s: Stack) -> Vec<str> {
-    let out: Vec<str> = ["macos"]
+pub fn Stack.offers(s: Stack, kind: str) -> Vec<str> {
+    let out: Vec<str> = [kind.clone()]
     if s.has("xcodebuild") { out.append_move(["xcode", "ios"]) }
     if s.has("docker") { out.push("docker") }
     if s.has("emulator") { out.push("android") }

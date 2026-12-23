@@ -184,3 +184,10 @@ priv fn mac_folder(pid: u32) -> str needs { Mach } {
     if Mach.pid_info(pid.to_i32(), CWD, 0, mut room) != CWD_SIZE.to_i32() { return "" }
     cstr(b, 152, 1024)
 }
+
+priv fn mac_app(program: str) -> App {
+    let at = program.find(".app/") ?? 0
+    if at == 0 { return App {} }
+    let path = body.part(program, 0, at)
+    App { name: body.part(path, (path.rfind("/") ?? { return App { name: path, own: true } }) + 1, at), own: true }
+}

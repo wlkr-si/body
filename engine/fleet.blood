@@ -11,6 +11,7 @@ pub struct Net {
 
 pub fn Net.new() -> Net { Net {} }
 
+priv const MORE_PROGRAMS: str = match std.os.target() { .Linux => "/usr/local/bin:/usr/bin", _ => "/usr/local/bin:/opt/homebrew/bin:/Applications/Tailscale.app/Contents/MacOS" }
 priv const KEEP: u64 = 20_000_000_000
 
 priv fn since(text: str, now: u64) -> str {
@@ -42,7 +43,7 @@ pub fn Net.refresh(mut n: Net, path: str, wanted: bool) needs { std.sys.Fs, std.
     let now = std.sys.Clock.now()
     if n.at > 0 && now.saturating_sub(n.at) < KEEP { return }
     n.at = now
-    let program = find("$path:/usr/local/bin:/opt/homebrew/bin:/Applications/Tailscale.app/Contents/MacOS", "tailscale")
+    let program = find("$path:$MORE_PROGRAMS", "tailscale")
     if program.is_empty() { return }
     let text = try {
         std.sys.Process.run(std.sys.Command { program, args: ["status", "--json"], cwd: "/", stdout: .Capture, stderr: .Null, timeout_ns: 3_000_000_000 })?.stdout
@@ -91,7 +92,7 @@ pub fn fleet(home: Home, net: Net, host: str, fixed: body.probe.Fixed, offers: V
     if !out.any({ m => m.here }) { out.insert(0, body.Machine { name: self_name.clone(), here: true, online: .Some(true) }) ?? () }
     for m in mut out {
         if !m.here { continue }
-        m.system = "macos"
+        m.system = fixed.kind.clone()
         m.cores = fixed.cores
         m.memory_gb = (fixed.memory / 1_073_741_824).to_u32()
         m.state = state.clone()

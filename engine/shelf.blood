@@ -201,7 +201,7 @@ priv fn Shelf.walk(mut s: Shelf, projects: str, dir: str, encoded: str, at: u64,
         if !std.text.matches_at(encoded, at + 1, want) { continue }
         if end < encoded.len() && encoded.byte(end) != '-' { continue }
         let next = "$dir/$name"
-        let found = if body.guarded(next) { guessed_folder(projects, next, encoded, end) } else { s.walk(projects, next, encoded, end, depth + 1) }
+        let found = if left_alone(next) { guessed_folder(projects, next, encoded, end) } else { s.walk(projects, next, encoded, end, depth + 1) }
         if !found.is_empty() { return found }
     }
     ""

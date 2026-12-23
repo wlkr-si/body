@@ -2,7 +2,20 @@ namespace body
 
 priv const KEPT: [str; 8] = ["Desktop", "Documents", "Downloads", "Library", "Pictures", "Movies", "Music", ".Trash"]
 
-pub fn guarded(path: str) -> bool {
+priv const DISTANT: [str; 9] = ["fuse", "nfs", "nfs4", "cifs", "smb3", "9p", "ceph", "afs", "autofs"]
+
+pub fn distant(mounts: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in mounts.lines() {
+        let words = line.split(" ")
+        if words.len() < 3 { continue }
+        if words[2].starts_with("fuse.") || DISTANT.any({ d => d == words[2] }) { out.push(words[1].replace("\\040", " ")) }
+    }
+    out
+}
+
+pub fn guarded(path: str, away: Vec<str>) -> bool {
+    if away.any({ a => within(a, path) }) { return true }
     if path == "/Volumes" || path.starts_with("/Volumes/") { return true }
     if !path.starts_with("/Users/") { return false }
     let home = path.find_from("/", 7) ?? 0
