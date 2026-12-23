@@ -5,6 +5,7 @@ priv const CODEX_AGAIN: u64 = 600_000_000_000
 priv const CODEX_WRITE: u64 = 3_000_000_000
 priv const CODEX_MOVED: str = "Something changed while Body was asking"
 priv const CODEX_OFF: str = "Body's hook is turned off in Codex"
+priv const CODEX_MAYBE: str = "Codex has a hook turned off that could be Body's"
 
 pub struct Approver {
     priv mark: u64 = 0
@@ -50,18 +51,18 @@ priv fn own_layer(read: std.json.Value) -> std.json.Value fails { Refused } {
 priv fn ours_in(listed: std.json.Value, state: std.json.Value, file: str, seals: Vec<Seal>) -> Vec<str> fails { Refused } {
     let hooks: Vec<std.json.Value> = []
     for entry in listed_in(listed, "data") { hooks.append_move(listed_in(entry, "hooks")) }
-    let keys = [word(h, "key") for h in hooks]
     let out: Vec<str> = []
     for s in seals {
-        for key in names(state) {
-            let was = within(state, key)
-            if !key.starts_with(s.family) || raw_in(was, "enabled", "true") != "false" { continue }
-            let hash = word(was, "trusted_hash")
-            if key == s.key || hash == s.hash || (hash.is_empty() && !keys.contains(key)) { fail Refused { why: CODEX_OFF, code: "refused" } }
-        }
         let same = [h.clone() for h in hooks if word(h, "sourcePath") == file && word(h, "command") == s.command]
         if same.len() != 1 || word(same[0], "source") != "user" || word(same[0], "key") != s.key || word(same[0], "currentHash") != s.hash { fail Refused { why: "Codex does not list Body's hooks as Body wrote them", code: "failed" } }
         if raw_in(same[0], "enabled", "true") == "false" { fail Refused { why: CODEX_OFF, code: "refused" } }
+        let others = [word(h, "currentHash") for h in hooks if !word(h, "command").ends_with(s.tail)]
+        for key in names(state) {
+            let was = within(state, key)
+            if raw_in(was, "enabled", "true") != "false" { continue }
+            let hash = word(was, "trusted_hash")
+            if hash == s.hash || (key.starts_with(s.family) && (hash.is_empty() || !others.contains(hash))) { fail Refused { why: CODEX_MAYBE, code: "refused" } }
+        }
         let trust = word(same[0], "trustStatus")
         if trust == "untrusted" || trust == "modified" { out.push("${std.json.encode(s.key)}:{\"trusted_hash\":${std.json.encode(s.hash)}}") }
     }

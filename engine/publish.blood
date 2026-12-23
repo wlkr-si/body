@@ -160,7 +160,7 @@ priv fn trusted(config: str, key: str, hash: str) -> bool {
     known && on
 }
 
-priv struct Seal { family: str, key: str, command: str, hash: str }
+priv struct Seal { family: str, key: str, command: str, tail: str, hash: str }
 
 priv fn seals_for(home: Home, text: str, hooks: Vec<body.Hook>) -> Vec<Seal> needs { std.sys.Fs } {
     let file = real("${home.user}/.codex/hooks.json")
@@ -171,7 +171,7 @@ priv fn seals_for(home: Home, text: str, hooks: Vec<body.Hook>) -> Vec<Seal> nee
             let matcher = if h.event == "SessionStart" { body.matcher_of(text, h, p) } else { "" }
             let tail = if matcher.is_empty() { "" } else { ",\"matcher\":${std.json.encode(matcher)}" }
             let hash = sum("{\"event_name\":\"$label\",\"hooks\":[{\"async\":false,\"command\":${std.json.encode(h.command)},\"timeout\":5,\"type\":\"command\"}]$tail}")
-            out.push(Seal { family: "$file:$label:", key: "$file:$label:${p.group}:${p.at}", command: h.command.clone(), hash: "sha256:$hash" })
+            out.push(Seal { family: "$file:$label:", key: "$file:$label:${p.group}:${p.at}", command: h.command.clone(), tail: h.tail.clone(), hash: "sha256:$hash" })
         }
     }
     out
