@@ -181,6 +181,7 @@ priv fn wholes() -> Vec<Whole> {
 }
 
 priv fn binned(home: Home, id: str) -> Option<(Binned, str, str)> needs { std.sys.Fs } {
+    if script_binned(home, id) is .Some(found) { return .Some(found) }
     let dot = id.find(".") ?? 0
     let cut = if dot > 0 { dot } else { id.rfind("-") ?? 0 }
     if cut == 0 { return .None }
@@ -227,6 +228,7 @@ pub fn restore(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.s
     let .Some(found) = binned(home, id) else { fail Refused { why: "Nothing in the trash is called '$id'. Use trash to list it.", code: "not-found" } }
     let (b, path, kind) = found
     if b.was.starts_with("agents/") { return bring_back(home, b, path, kind, dry)? }
+    if kind == "script" { return restore_script(home, b, dry)? }
     let replaced = there(path)
     if id.starts_with("$OUTSIDE.") && body.guarded(path) { fail Refused { why: "$path is in a folder macOS guards, so Body leaves it alone. The earlier version is at ${b.path}." } }
     if dry { return Kept { id: b.was.clone(), path, replaced, dry } }

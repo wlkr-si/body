@@ -23,6 +23,7 @@ pub struct Engine {
     priv started: u64 = 0
     priv slips: Vec<Slip> = []
     priv chats: Chats = Chats {}
+    pub book: ScriptBook = ScriptBook {}
 }
 
 priv const MOST_SAMPLES: u64 = 17_280
@@ -263,7 +264,9 @@ priv fn Engine.status(e: Engine) -> Status needs { std.sys.Process, std.sys.Fs }
         }
         if !seen { counts.push(Count { from: d.from.clone(), kind: d.kind.name(), count: 1 }) }
     }
-    Status { version: VERSION, resident: e.resident, pid: std.sys.Process.pid(), since: e.started, home: e.home.short(e.home.root), counts, samples: e.samples.len(), log: e.home.short("${e.home.root}/run/body.log"), trouble: e.home.troubles(), recent: e.slips.clone() }
+    let trouble = e.home.troubles()
+    trouble.append_move(script_troubles(e.home))
+    Status { version: VERSION, resident: e.resident, pid: std.sys.Process.pid(), since: e.started, home: e.home.short(e.home.root), counts, samples: e.samples.len(), log: e.home.short("${e.home.root}/run/body.log"), trouble, recent: e.slips.clone() }
 }
 
 priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {

@@ -1,16 +1,493 @@
 namespace body.engine
 
-pub fn Engine.due(mut e: Engine, runs: str) -> Vec<str> needs { Outside } {
-    let _ = (e.resident, runs.len())
-    []
+priv const SCRIPT_MOST_CODE: u64 = 65536
+priv const SCRIPT_MOST_RUNS: u64 = 20
+priv const SCRIPT_MOST_SAID: u64 = 4000
+priv const SCRIPT_MOST_ERROR: u64 = 500
+priv const SCRIPT_STRIKES: u64 = 3
+
+priv const SCRIPT_SCHEDULES: str = "Runs is start, message, hand, every 15m, every 2h or daily 09:00"
+
+@derive(std.Json)
+pub struct Ran {
+    pub at: u64 = 0
+    pub ms: u64 = 0
+    pub ok: bool = false
+    pub said: str = ""
+    pub error: str = ""
+    pub by: str = "hand"
+}
+
+@derive(std.Json)
+pub struct Script {
+    pub id: str
+    pub about: str = ""
+    pub runs: str = "hand"
+    pub programs: Vec<str> = []
+    pub folders: Vec<str> = []
+    pub on: bool = true
+    pub why: str = ""
+    pub text: str = ""
+    pub failures: u64 = 0
+    pub last: Option<Ran> = .None
+}
+
+@derive(std.Json)
+pub struct Scripts { pub scripts: Vec<Script> }
+
+@derive(std.Json)
+pub struct ScriptShown { pub script: Script, pub runs: Vec<Ran> }
+
+@derive(std.Json)
+pub struct ScriptSwitched { pub id: str, pub on: bool, pub changed: bool, pub dry: bool, pub old: str = "" }
+
+@derive(std.Json)
+pub struct ScriptMarked { pub id: str, pub on: bool, pub failures: u64 }
+
+@derive(std.Json)
+priv struct ScriptCard {
+    pub about: str = ""
+    pub runs: str = "hand"
+    pub programs: Vec<str> = []
+    pub folders: Vec<str> = []
+    pub on: bool = true
+    pub why: str = ""
+    pub since: u64 = 0
+}
+
+@derive(std.Json)
+priv struct ScriptLog { pub id: str, pub failures: u64 = 0, pub scheduled: u64 = 0, pub runs: Vec<Ran> = [] }
+
+@derive(std.Json)
+priv struct ScriptLogs { pub scripts: Vec<ScriptLog> = [] }
+
+@derive(std.Json)
+priv struct ScriptPacked { pub card: ScriptCard, pub text: str }
+
+priv struct ScriptEntry { id: str, card: ScriptCard, scheduled: u64 }
+
+pub struct ScriptBook {
+    priv mark: u64 = 0
+    priv entries: Vec<ScriptEntry> = []
+    priv tried: Map<str, u64> = Map.new()
+    priv running: str = ""
+}
+
+pub struct ScriptEnded { pub id: str, pub at: u64, pub ms: u64, pub error: str }
+
+priv fn scripts_folder(home: Home) -> str { "${home.root}/scripts" }
+
+priv fn script_code_path(home: Home, id: str) -> str { "${home.root}/scripts/$id.js" }
+
+priv fn script_card_path(home: Home, id: str) -> str { "${home.root}/scripts/$id.json" }
+
+priv fn script_logs_path(home: Home) -> str { "${home.root}/run/scripts.json" }
+
+priv fn script_name_ok(id: str) -> bool { !id.is_empty() && id == body.slug(id) }
+
+priv fn script_clock() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / 1_000_000_000 }
+
+priv fn script_card(home: Home, id: str) -> Option<ScriptCard> needs { std.sys.Fs } {
+    if !script_name_ok(id) || stamp(script_code_path(home, id)) == 0 { return .None }
+    try { Option.Some(std.json.decode<ScriptCard>(text_of(script_card_path(home, id)))?) } catch { std.json.Bad { .. } => Option<ScriptCard>.None }
+}
+
+priv fn known_script(home: Home, id: str) -> ScriptCard needs { std.sys.Fs } fails { Refused } {
+    if !script_name_ok(id) { fail Refused { why: "A script name is lower case letters, numbers and dashes, such as disk-watch, not '$id'.", code: "usage" } }
+    let .Some(c) = script_card(home, id) else { fail Refused { why: "There is no script called '$id'. Use scripts to list them.", code: "not-found" } }
+    c
+}
+
+priv fn script_names(home: Home) -> Vec<str> needs { std.sys.Fs } {
+    let out = [body.part(f.name, 0, f.name.len() - 5) for f in entries(scripts_folder(home)) if !f.hidden && f.name.ends_with(".json")]
+    out.sort()
+    out
+}
+
+priv fn script_logs(home: Home) -> ScriptLogs needs { std.sys.Fs } {
+    try { std.json.decode<ScriptLogs>(text_of(script_logs_path(home)))? } catch { std.json.Bad { .. } => ScriptLogs {} }
+}
+
+priv fn script_log_of(book: ScriptLogs, id: str) -> ScriptLog {
+    for l in book.scripts { if l.id == id { return l.clone() } }
+    ScriptLog { id: id.clone() }
+}
+
+priv fn keep_script_log(home: Home, id: str, move log: Option<ScriptLog>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let book = script_logs(home)
+    let others = [l.clone() for l in book.scripts if l.id != id]
+    if log is .Some(l) { others.push(l.clone()) }
+    settle_in(home.root)?
+    std.sys.Fs.write_atomic(script_logs_path(home), std.json.encode(ScriptLogs { scripts: others }))?
+}
+
+priv fn forgive_script(home: Home, id: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let log = script_log_of(script_logs(home), id)
+    if log.failures == 0 { return }
+    log.failures = 0
+    keep_script_log(home, id, .Some(log))?
+}
+
+priv fn keep_script_card(home: Home, id: str, c: ScriptCard) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(script_card_path(home, id), "${std.json.format_pretty(std.json.encode(c)) ?? std.json.encode(c)}\n")?
+}
+
+priv fn keep_script(home: Home, id: str, c: ScriptCard, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    settle_in(home.root)?
+    if !std.sys.Fs.exists(scripts_folder(home))? { std.sys.Fs.create_dir_mode(scripts_folder(home), PRIVATE)? }
+    std.sys.Fs.write_atomic(script_code_path(home, id), text)?
+    keep_script_card(home, id, c)?
+}
+
+priv fn pack_script(home: Home, id: str, c: ScriptCard, text: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let dir = "${home.root}/trash"
+    if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, PRIVATE)? }
+    let at = std.sys.Clock.wall().ns.to_u64() / 1_000_000
+    while std.sys.Fs.exists("$dir/script_$id-$at.script")? { at += 1 }
+    std.sys.Fs.write_atomic("$dir/script_$id-$at.script", std.json.encode(ScriptPacked { card: c.clone(), text: text.clone() }))?
+    "script_$id-$at"
+}
+
+priv fn unpack_script(path: str) -> Option<ScriptPacked> needs { std.sys.Fs } {
+    try { Option.Some(std.json.decode<ScriptPacked>(text_of(path))?) } catch { std.json.Bad { .. } => Option<ScriptPacked>.None }
+}
+
+pub fn script_binned(home: Home, id: str) -> Option<(Binned, str, str)> needs { std.sys.Fs } {
+    if !id.starts_with("script_") { return .None }
+    let cut = id.rfind("-") ?? 0
+    if cut < 8 { return .None }
+    let name = body.part(id, 7, cut)
+    let at = std.num.parse_u64(id[cut + 1..]) ?? 0
+    let path = "${home.root}/trash/$id.script"
+    if !script_name_ok(name) || at == 0 || stamp(path) == 0 { return .None }
+    .Some((Binned { id: id.clone(), was: "script/$name", title: name.clone(), at: at / 1000, path }, script_code_path(home, name), "script"))
+}
+
+pub fn restore_script(home: Home, b: Binned, dry: bool) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let name = body.part(b.was, 7, b.was.len())
+    let path = script_code_path(home, name)
+    let .Some(old_one) = unpack_script(b.path) else { fail Refused { why: "${b.path} cannot be read, so it was left alone." } }
+    let replaced = stamp(path) != 0
+    if dry { return Kept { id: b.was.clone(), path, replaced, dry } }
+    try {
+        let old = if replaced { pack_script(home, name, script_card(home, name) ?? ScriptCard { on: false }, text_of(path))? } else { "" }
+        let c = old_one.card.clone()
+        c.since = script_clock()
+        keep_script(home, name, c, old_one.text)?
+        forgive_script(home, name)?
+        std.sys.Fs.remove(b.path)?
+        Kept { id: b.was.clone(), path, replaced, old }
+    } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" } }
+}
+
+priv fn strict_number(text: str) -> u64 {
+    let n = std.num.parse_u64(text) ?? 0
+    if "$n" == text { n } else { 0 }
+}
+
+priv fn every_of(runs: str) -> Option<u64> {
+    if !runs.starts_with("every ") || runs.len() < 8 { return .None }
+    let unit = runs.byte(runs.len() - 1)
+    let n = strict_number(body.part(runs, 6, runs.len() - 1))
+    if unit == 'm' && n >= 1 && n <= 1440 { return .Some(n * 60) }
+    if unit == 'h' && n >= 1 && n <= 168 { return .Some(n * 3600) }
+    .None
+}
+
+priv fn clock_digits(text: str, at: u64) -> u64 {
+    let a = text.byte(at)
+    let b = text.byte(at + 1)
+    if !std.text.is_ascii_digit(a) || !std.text.is_ascii_digit(b) { return 99 }
+    (a - '0').to_u64() * 10 + (b - '0').to_u64()
+}
+
+priv fn daily_of(runs: str) -> Option<u64> {
+    if !runs.starts_with("daily ") || runs.len() != 11 || runs.byte(8) != ':' { return .None }
+    let hour = clock_digits(runs, 6)
+    let minute = clock_digits(runs, 9)
+    if hour > 23 || minute > 59 { return .None }
+    .Some(hour * 3600 + minute * 60)
+}
+
+priv fn runs_ok(runs: str) -> bool {
+    runs == "start" || runs == "message" || runs == "hand" || every_of(runs).is_some() || daily_of(runs).is_some()
+}
+
+priv fn script_offset(at: u64) -> i64 needs { std.sys.Clock } {
+    try { std.sys.Clock.zone_offset(std.time.Timestamp { ns: at.to_i64() * 1_000_000_000 })? } catch { std.sys.IoError { .. } => 0 }
+}
+
+priv fn script_slot(of_day: u64, now: u64) -> u64 needs { std.sys.Clock } {
+    let off = script_offset(now)
+    let day = (now.to_i64() + off) / 86400
+    for back in 0..3i64 {
+        let local = (day - back) * 86400 + of_day.to_i64()
+        let at = local - script_offset((local - off).to_u64())
+        if at <= now.to_i64() { return at.to_u64() }
+    }
+    0
+}
+
+priv fn script_grant(home: Home, given: str) -> str fails { Refused } {
+    let full = home.full(given.trim())
+    if !full.starts_with("/") { fail Refused { why: "A script's folder is a full path or starts with ~/, not '$given'.", code: "usage" } }
+    let path = std.path.normalize(full)
+    if body.within(path, home.user) { fail Refused { why: "A script cannot be given your whole home folder or anything above it. Name one folder inside it." } }
+    if body.guarded(path) { fail Refused { why: "Body leaves Desktop, Documents, Downloads, cloud folders and other drives alone, so a script cannot be given $given." } }
+    path
+}
+
+priv fn write_script(home: Home, r: Request) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let id = r.id.clone()
+    if !script_name_ok(id) { fail Refused { why: "A script name is lower case letters, numbers and dashes, such as disk-watch, not '$id'.", code: "usage" } }
+    if r.text.trim().is_empty() { fail Refused { why: "There is no script to write. Pass text.", code: "usage" } }
+    if r.text.len() > SCRIPT_MOST_CODE { fail Refused { why: "A script holds up to 64 KB." } }
+    let about = body.shorten(r.about.replace("\n", " ").replace("\r", " ").trim(), 200)
+    let runs = if r.runs.trim().is_empty() { "hand" } else { r.runs.trim() }
+    if !runs_ok(runs) { fail Refused { why: "$SCRIPT_SCHEDULES, not '$runs'.", code: "usage" } }
+    let programs = [p.trim().clone() for p in r.programs if !p.trim().is_empty()]
+    let folders: Vec<str> = []
+    for f in r.folders { folders.push(script_grant(home, f)?) }
+    for piece in [r.text.clone(), r.about.clone(), std.text.join(programs, " "), std.text.join(folders, " ")] {
+        if body.veil(piece) != piece { fail Refused { why: SECRET } }
+    }
+    let text = "${r.text.trim_end()}\n"
+    let path = script_code_path(home, id)
+    let was = script_card(home, id)
+    let replaced = stamp(path) != 0
+    let now = script_clock()
+    let fresh = ScriptCard { about, runs, programs, folders, since: now }
+    let same = false
+    if was is .Some(w) {
+        if w.why.is_empty() { fresh.on = w.on }
+        let held = w.clone()
+        held.since = now
+        same = text_of(path) == text && std.json.encode(held) == std.json.encode(fresh)
+    }
+    let changed = !same || script_log_of(script_logs(home), id).failures > 0
+    if r.dry || !changed { return Kept { id, path, replaced, changed, dry: r.dry } }
+    try {
+        let old = if replaced && !same { pack_script(home, id, was ?? ScriptCard { on: false }, text_of(path))? } else { "" }
+        if !same { keep_script(home, id, fresh, text)? }
+        forgive_script(home, id)?
+        Kept { id, path, replaced, old }
+    } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" } }
+}
+
+priv fn switch_script(home: Home, r: Request) -> ScriptSwitched needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let was = known_script(home, r.id)?
+    let .Some(on) = r.on else { fail Refused { why: "Say whether the script is on: true or false.", code: "usage" } }
+    let differs = was.on != on || !was.why.is_empty()
+    let changed = differs || (on && script_log_of(script_logs(home), r.id).failures > 0)
+    let done = ScriptSwitched { id: r.id.clone(), on, changed, dry: r.dry }
+    if r.dry || !changed { return done }
+    try {
+        if differs {
+            done.old = pack_script(home, r.id, was, text_of(script_code_path(home, r.id)))?
+            let c = was.clone()
+            c.on = on
+            c.why = ""
+            if on { c.since = script_clock() }
+            keep_script_card(home, r.id, c)?
+        }
+        if on { forgive_script(home, r.id)? }
+        done
+    } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" } }
+}
+
+priv fn drop_script(home: Home, r: Request) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let was = known_script(home, r.id)?
+    let path = script_code_path(home, r.id)
+    if r.dry { return Kept { id: r.id.clone(), path, dry: true } }
+    try {
+        let old = pack_script(home, r.id, was, text_of(path))?
+        std.sys.Fs.remove(script_card_path(home, r.id))?
+        std.sys.Fs.remove(path)?
+        keep_script_log(home, r.id, .None)?
+        Kept { id: r.id.clone(), path, old }
+    } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not move $where.", code: "failed" } }
+}
+
+priv fn record_run(home: Home, id: str, move ran: Ran) -> ScriptMarked needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let c = known_script(home, id)?
+    let now = script_clock()
+    if ran.at == 0 || ran.at > now + 60 { ran.at = now }
+    ran.said = body.shorten(body.veil(ran.said), SCRIPT_MOST_SAID)
+    ran.error = body.shorten(body.veil(ran.error), SCRIPT_MOST_ERROR)
+    ran.by = body.shorten(body.veil(ran.by), 20)
+    let log = script_log_of(script_logs(home), id)
+    log.failures = if ran.ok { 0 } else { log.failures + 1 }
+    if ran.by == "schedule" { log.scheduled = ran.at }
+    let strikes = log.failures
+    let last_error = body.shorten(body.first_line(ran.error), 160)
+    log.runs.push(ran)
+    if log.runs.len() > SCRIPT_MOST_RUNS { log.runs = log.runs.slice(log.runs.len() - SCRIPT_MOST_RUNS, log.runs.len()) }
+    try {
+        keep_script_log(home, id, .Some(log))?
+        if strikes >= SCRIPT_STRIKES && c.on {
+            c.on = false
+            c.why = "Turned off because $strikes runs in a row failed${if last_error.is_empty() { "." } else { ": $last_error" }}"
+            keep_script_card(home, id, c)?
+        }
+    } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" } }
+    ScriptMarked { id: id.clone(), on: c.on, failures: strikes }
+}
+
+priv fn script_view(id: str, c: ScriptCard, log: ScriptLog) -> Script {
+    Script {
+        id: id.clone(), about: body.veil(c.about), runs: body.veil(c.runs), programs: [body.veil(p) for p in c.programs], folders: [body.veil(f) for f in c.folders],
+        on: c.on, why: body.veil(c.why), failures: log.failures,
+        last: if log.runs.is_empty() { .None } else { .Some(log.runs[log.runs.len() - 1].clone()) },
+    }
+}
+
+priv fn all_scripts(home: Home) -> Scripts needs { std.sys.Fs } {
+    let book = script_logs(home)
+    let out: Vec<Script> = []
+    for id in script_names(home) {
+        if script_card(home, id) is .Some(c) { out.push(script_view(id, c, script_log_of(book, id))) }
+    }
+    Scripts { scripts: out }
+}
+
+priv fn one_script(home: Home, id: str) -> ScriptShown needs { std.sys.Fs } fails { Refused } {
+    let c = known_script(home, id)?
+    let log = script_log_of(script_logs(home), id)
+    let script = script_view(id, c, log)
+    script.text = body.veil(text_of(script_code_path(home, id)))
+    let runs: Vec<Ran> = []
+    for i in 0..log.runs.len() { runs.push(log.runs[log.runs.len() - 1 - i].clone()) }
+    ScriptShown { script, runs }
+}
+
+pub fn script_troubles(home: Home) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for id in script_names(home) {
+        if script_card(home, id) is .Some(c) {
+            if !c.on && !c.why.is_empty() { out.push("Script $id: ${body.veil(c.why)}") }
+        } else if script_name_ok(id) && stamp(script_code_path(home, id)) != 0 {
+            out.push("Script $id cannot be read. Fix ${home.short(script_card_path(home, id))} or write it again.")
+        }
+    }
+    out
+}
+
+priv fn Engine.reread(mut e: Engine) needs { std.sys.Fs } {
+    let mark = stamp(script_logs_path(e.home))
+    for f in entries(scripts_folder(e.home)) { mark = mark.wrapping_mul(1_000_003).wrapping_add(stamp("${scripts_folder(e.home)}/${f.name}")) }
+    if mark == e.book.mark { return }
+    let log = script_logs(e.home)
+    let found: Vec<ScriptEntry> = []
+    for id in script_names(e.home) {
+        if script_card(e.home, id) is .Some(c) { found.push(ScriptEntry { id: id.clone(), card: c.clone(), scheduled: script_log_of(log, id).scheduled }) }
+    }
+    e.book.entries = found
+    e.book.mark = mark
+}
+
+pub fn Engine.due(mut e: Engine, runs: str) -> Vec<str> needs { std.sys.Fs } {
+    e.reread()
+    [s.id.clone() for s in e.book.entries if s.card.on && s.card.runs == runs]
+}
+
+pub fn Engine.next_script(mut e: Engine) -> str needs { std.sys.Fs, std.sys.Clock } {
+    if !e.book.running.is_empty() { return "" }
+    e.reread()
+    let now = script_clock()
+    let pick: str = ""
+    let oldest = std.u64.MAX
+    for s in e.book.entries {
+        if !s.card.on { continue }
+        let after = std.num.max(std.num.max(s.card.since, s.scheduled), e.book.tried.lookup(s.id) ?? 0)
+        let at: u64 = 0
+        if every_of(s.card.runs) is .Some(gap) {
+            at = after + gap
+        } else if daily_of(s.card.runs) is .Some(of_day) {
+            at = script_slot(of_day, now)
+            if at <= after { continue }
+        } else { continue }
+        if at <= now && at < oldest {
+            oldest = at
+            pick = s.id.clone()
+        }
+    }
+    if !pick.is_empty() {
+        e.book.tried.insert(pick.clone(), now)
+        e.book.running = pick.clone()
+    }
+    pick
+}
+
+pub fn Engine.script_ended(mut e: Engine, o: ScriptEnded) -> str needs { std.sys.Fs, std.sys.Clock } {
+    e.book.running = ""
+    if o.error.is_empty() || script_log_of(script_logs(e.home), o.id).scheduled >= o.at { return "" }
+    try {
+        let done = record_run(e.home, o.id, Ran { at: o.at, ms: o.ms, error: o.error.clone(), by: "schedule" })?
+        "script ${done.id} failed: ${body.shorten(body.veil(o.error), 200)}"
+    } catch { Refused { why } => "script ${o.id} failed and could not be recorded: $why" }
 }
 
 pub fn Engine.on_scripts(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {
-    let _ = e.resident
-    fail Refused { why: "'${r.ask}' is not built yet.", code: "failed" }
+    match r.ask {
+        "scripts" => std.json.encode(all_scripts(e.home)),
+        "script" => std.json.encode(one_script(e.home, r.id)?),
+        "write-script" => std.json.encode(write_script(e.home, r)?),
+        "switch-script" => std.json.encode(switch_script(e.home, r)?),
+        "drop-script" => std.json.encode(drop_script(e.home, r)?),
+        _ => {
+            let ran: Ran = try { std.json.decode(r.text)? } catch { std.json.Bad { .. } => fail Refused { why: "Send how the run went as JSON in text, such as {\"ok\":true}.", code: "usage" } }
+            std.json.encode(record_run(e.home, r.id, ran)?)
+        }
+    }
+}
+
+priv fn last_run_line(last: Option<Ran>) -> str {
+    let .Some(r) = last else { return "Not run yet" }
+    if r.ok { "Last run worked, ${day(r.at)}, by ${r.by}" } else { "Last run failed, ${day(r.at)}, by ${r.by}: ${body.first_line(r.error)}" }
+}
+
+priv fn script_lines(s: Script) -> str {
+    let out = "${s.id}: ${if s.on { "on" } else { "off" }}, runs ${s.runs}\n"
+    if !s.about.is_empty() { out.push("  ${s.about}\n") }
+    out.push("  ${last_run_line(s.last)}\n")
+    if !s.why.is_empty() { out.push("  ${s.why}\n") }
+    out
 }
 
 pub fn scripts_told(ask: str, reply: str) -> str fails { std.json.Bad } {
-    let _ = ask.len()
-    reply.clone()
+    match ask {
+        "scripts" => {
+            let all: Scripts = std.json.decode(reply)?
+            if all.scripts.is_empty() { "No scripts yet. Write one with: body scripts write NAME FILE\n" } else { std.text.join([script_lines(s) for s in all.scripts], "") }
+        }
+        "script" => {
+            let one: ScriptShown = std.json.decode(reply)?
+            let s = one.script.clone()
+            let out = script_lines(s)
+            if !s.programs.is_empty() { out.push("  May run: ${std.text.join(s.programs, ", ")}\n") }
+            if !s.folders.is_empty() { out.push("  May read and write: ${std.text.join(s.folders, ", ")}\n") }
+            for r in one.runs {
+                out.push("- ${day(r.at)} ${if r.ok { "worked" } else { "failed" }}, ${r.ms} ms, by ${r.by}")
+                let said = body.first_line(if r.ok { r.said.clone() } else { r.error.clone() })
+                out.push(if said.is_empty() { "\n" } else { ": $said\n" })
+            }
+            out.push("\n${s.text}")
+            out
+        }
+        "write-script" => {
+            let k: Kept = std.json.decode(reply)?
+            let did = if !k.changed { "Already saved" } else if k.dry { "Would save" } else if k.replaced { "Updated" } else { "Added" }
+            "$did [${k.id}] at ${k.path}\n${if k.old.is_empty() { "" } else { "The earlier version is in the trash as ${k.old}\n" }}"
+        }
+        "switch-script" => {
+            let s: ScriptSwitched = std.json.decode(reply)?
+            let way = if s.on { "on" } else { "off" }
+            if !s.changed { "${s.id} is already $way\n" } else if s.dry { "Would turn ${s.id} $way\n" } else { "Turned ${s.id} $way\n" }
+        }
+        "drop-script" => {
+            let k: Kept = std.json.decode(reply)?
+            if k.dry { "Would drop [${k.id}]\n" } else { "Dropped [${k.id}]. Bring it back with: body restore ${k.old}\n" }
+        }
+        _ => reply.clone(),
+    }
 }
