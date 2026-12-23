@@ -40,6 +40,7 @@ fn keys(s: &mut Body, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Command('n') => s.compose(tx),
         Key::Command('s') if s.tab == Tab::Context && s.rules.sheet.is_some() => rules::save(s, tx),
+        Key::Command('s') if s.tab == Tab::Yoke => team::save(s),
         Key::Command('w') => tx.close_window(),
         Key::Down if s.tab == Tab::Memory && s.draft.is_none() => s.step(1, tx),
         Key::Up if s.tab == Tab::Memory && s.draft.is_none() => s.step(-1, tx),
@@ -126,6 +127,7 @@ fn main() {
             s.signal.shown.store(shown, Ordering::Relaxed);
             if shown {
                 s.signal.wake();
+                s.back();
             }
         })
         .menu_item(MenuItem::new("New Memory", |s: &mut Body, tx: &mut Tx| s.compose(tx)).id("new").menu("File"));

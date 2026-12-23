@@ -15,7 +15,6 @@ pub struct Look {
     pub soft: Color,
     pub faint: Color,
     pub fill: Color,
-    pub lift: Color,
     pub live: Color,
     pub warn: Color,
     pub alarm: Color,
@@ -36,7 +35,6 @@ pub fn look(dark: bool) -> Look {
                 soft: shade("#696969"),
                 faint: shade("#757575"),
                 fill: shade("#f3f3f3"),
-                lift: shade("#ffffff"),
                 live: shade("#12c464"),
                 warn: shade("#dc6803"),
                 alarm: shade("#d92d20"),
@@ -48,7 +46,6 @@ pub fn look(dark: bool) -> Look {
                 soft: shade("#a0a0a0"),
                 faint: shade("#8a8a8a"),
                 fill: shade("#141414"),
-                lift: shade("#2c2c2c"),
                 live: shade("#33f282"),
                 warn: shade("#fdb022"),
                 alarm: shade("#f97066"),
@@ -164,8 +161,10 @@ pub fn segmented(
     chosen: Option<usize>,
     act: impl Fn(&mut Body, usize, &mut Tx) + Clone + 'static,
 ) -> El {
-    const PAD: f32 = 16.0;
+    const PAD: f32 = 14.0;
     const INSET: f32 = 2.0;
+    const MOST: f32 = 272.0;
+    let clear = k.ink.alpha(0.0);
     let mut kit = kit(k);
     kit.ty.ui = TextStyle { weight: 500.0, ..SMALL };
     kit.segments_fit_labels = true;
@@ -177,16 +176,17 @@ pub fn segmented(
     let control = SegmentedControl::new(&names, chosen)
         .key(key)
         .label(label)
-        .width(Some(width))
+        .width(Some(width.min(MOST)))
+        .no_focus_follows()
         .look(SegmentedLook {
-            track_fill: k.fill,
+            track_fill: k.ink.alpha(0.06),
             track_border_width: 0.0,
-            track_border_color: k.fill,
-            indicator_fill: k.lift,
+            track_border_color: clear,
+            indicator_fill: if k.dark { k.ink.alpha(0.16) } else { k.page },
             indicator_border_width: 0.0,
-            indicator_border_color: k.lift,
+            indicator_border_color: clear,
             indicator_elevated: false,
-            hover_fill: k.ink.alpha(0.0),
+            hover_fill: clear,
             active_ink: k.ink,
             inactive_ink: k.soft,
             flat: true,

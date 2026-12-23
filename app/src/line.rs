@@ -198,7 +198,7 @@ pub fn user() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into())
 }
 
-fn send(request: &Value) -> std::io::Result<String> {
+pub fn send(request: &Value) -> std::io::Result<String> {
     let mut line = UnixStream::connect(home().join("run/body.sock"))?;
     line.set_read_timeout(Some(Duration::from_secs(10)))?;
     line.set_write_timeout(Some(Duration::from_secs(2)))?;

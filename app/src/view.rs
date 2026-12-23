@@ -1,4 +1,4 @@
-use rune::{Cx, El, ScrollSpec, col, el, row, text};
+use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
 
 use crate::look::{self, Look};
 use crate::pages;
@@ -83,12 +83,35 @@ pub fn view(s: &Body, cx: &mut Cx<Body>) -> El {
     let k = look::look(cx.system_dark());
     cx.focus_ring(2.0, 2.0, k.live);
     let name = TABS.iter().find(|(tab, _)| *tab == s.tab).map_or("Body", |(_, name)| name);
-    col().key("window").label(name).w_full().h_full().fill(k.page).child(content(s, k, cx)).child(notice(s, k))
+    let over = if s.tab == Tab::Yoke && !gone(s) { pages::yoke::over(s, k) } else { vec![] };
+    col()
+        .key("window")
+        .label(name)
+        .on_window_focus(|s: &mut Body, on, _: &mut Tx| {
+            if on {
+                s.back();
+            }
+        })
+        .w_full()
+        .h_full()
+        .fill(k.page)
+        .child(content(s, k, cx))
+        .child(notice(s, k))
+        .children(over)
+}
+
+fn gone(s: &Body) -> bool {
+    let kept = match s.tab {
+        Tab::Context => s.rules.sheet.is_some(),
+        Tab::Yoke => s.team.dirty(),
+        _ => false,
+    };
+    s.away && !kept
 }
 
 fn content(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
     let page = col().key("body").w_full().h_full().child(bar(s, k, cx));
-    if s.away && !(s.tab == Tab::Context && s.rules.sheet.is_some()) {
+    if gone(s) {
         return page.child(away(s, k));
     }
     if s.tab == Tab::Memory {
@@ -109,6 +132,7 @@ fn content(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
             .min_h(0.0)
             .scroll(ScrollSpec::default())
             .scroll_edge_fade(16.0)
+            .scroll_margin(if s.tab == Tab::Yoke { 80.0 } else { 16.0 })
             .child(row().w_full().justify_center().child(col().w_full().max_w(1080.0).px(28.0).child(body))),
     )
 }

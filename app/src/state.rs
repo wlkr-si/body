@@ -198,6 +198,12 @@ impl Body {
         }
     }
 
+    pub fn back(&mut self) {
+        if self.tab == Tab::Yoke {
+            crate::team::open(self);
+        }
+    }
+
     pub fn search(&mut self) {
         self.searches += 1;
         let turn = self.searches;
