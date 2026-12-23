@@ -2,7 +2,7 @@ Package {
     name: "body.probe"
     deps: [Dep { name: "body", caps: [] }]
     ffi: Ffi {
-        symbols: ["proc_listallpids", "proc_pidinfo", "proc_pidpath", "proc_pid_rusage", "sysctlbyname", "mach_timebase_info", "mach_host_self", "host_statistics", "host_statistics64", "statfs", "notify_register_check", "notify_get_state", "IOPSGetPercentRemaining", "IOPSGetTimeRemainingEstimate"]
+        symbols: ["proc_listallpids", "proc_pidinfo", "proc_pidpath", "proc_pid_rusage", "proc_pidfdinfo", "proc_listpids", "sandbox_check", "sysctlbyname", "mach_timebase_info", "mach_host_self", "host_statistics", "host_statistics64", "statfs", "notify_register_check", "notify_get_state", "IOPSGetPercentRemaining", "IOPSGetTimeRemainingEstimate"]
         macos: Link { frameworks: ["IOKit", "CoreFoundation"] }
     }
 }

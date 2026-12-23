@@ -1,0 +1,70 @@
+namespace body.probe
+
+priv const FD_PATH: i32 = 2
+priv const FD_PATH_SIZE: u64 = 1200
+priv const OF_PARENT: i32 = 6
+priv const MOST_CHILDREN: u64 = 1024
+priv const BY_NAME: i32 = 0x4000_0002
+
+pub const IN_CAGE: str = "/run/user/si.wlkr.body.script"
+
+pub fn spelled(fd: i32) -> str needs { Kernel, std.sys.Process, std.sys.Fs } {
+    if std.os.target() is .Linux { std.sys.Fs.read_link("/proc/self/fd/$fd") ?? "" } else { mac_spelled(fd) }
+}
+
+pub fn caged(mark: str) -> Vec<u32> needs { Kernel } { if std.os.target() is .Linux { [] } else { mac_caged(mark) } }
+
+pub fn in_cage(mark: str) -> bool needs { Kernel, std.sys.Process, std.sys.Fs } {
+    if std.os.target() is .Linux { std.sys.Fs.exists(IN_CAGE) ?? false } else { mac_in_cage(mark) }
+}
+
+pub fn children(of: u32) -> Vec<u32> needs { Kernel, std.sys.Fs } { if std.os.target() is .Linux { linux_children(of) } else { mac_children(of) } }
+
+priv fn linux_children(of: u32) -> Vec<u32> needs { std.sys.Fs } {
+    let out: Vec<u32> = []
+    for t in parts("/proc/$of/task") {
+        for w in words("$t/children").split(" ") {
+            let pid = std.num.parse_u64(w.trim()) ?? 0
+            if pid > 1 { out.push(pid.to_u32()) }
+        }
+    }
+    out
+}
+
+priv fn mac_spelled(fd: i32) -> str needs { Mach, std.sys.Process } {
+    if !(std.os.target() is .MacOs) { return "" }
+    let b = std.bytes.Bytes.zeroed(FD_PATH_SIZE)
+    let room = b.slice_mut(0, FD_PATH_SIZE)
+    if Mach.fd_info(std.sys.Process.pid().to_i32(), fd, FD_PATH, mut room, FD_PATH_SIZE.to_i32()) != FD_PATH_SIZE.to_i32() { return "" }
+    cstr(b, 176, 1024)
+}
+
+pub fn marker(mark: str) -> str { "si.wlkr.body.run.$mark" }
+
+priv fn marked(pid: i32, mark: std.ffi.CStr) -> bool needs { Mach } {
+    if !(std.os.target() is .MacOs) { return false }
+    Mach.barred(pid, c"mach-lookup", BY_NAME, mark) == 1 && Mach.barred(pid, c"mach-lookup", BY_NAME, c"si.wlkr.body.free") == 0
+}
+
+priv fn mac_caged(mark: str) -> Vec<u32> needs { Mach } {
+    if !(std.os.target() is .MacOs) { return [] }
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(marker(mark)) ?? c"si.wlkr.body.free"
+        let pids: Vec<i32> = Vec.filled(PIDS, 0)
+        let n = Mach.list_pids(mut pids, (PIDS * 4).to_i32())
+        pids.truncate(std.num.min(std.num.max(n, 0).to_u64(), PIDS))
+        [p.to_u32() for p in pids if p > 1 && marked(p, name)]
+    }
+}
+
+priv fn mac_in_cage(mark: str) -> bool needs { Mach, std.sys.Process } {
+    provide { std.mem.Arena } { marked(std.sys.Process.pid().to_i32(), std.ffi.CStr.from_str(marker(mark)) ?? c"si.wlkr.body.free") }
+}
+
+priv fn mac_children(of: u32) -> Vec<u32> needs { Mach } {
+    if !(std.os.target() is .MacOs) { return [] }
+    let pids: Vec<i32> = Vec.filled(MOST_CHILDREN, 0)
+    let n = Mach.list_some(OF_PARENT, of, mut pids, (MOST_CHILDREN * 4).to_i32())
+    pids.truncate(std.num.max(n, 0).to_u64() / 4)
+    [p.to_u32() for p in pids if p > 1]
+}

@@ -1,19 +1,42 @@
 namespace body
 
-pub struct Brief {
+pub const LIVE_MOST: u64 = 7_900
+pub const STANDING_MOST: u64 = 24_000
+priv const WHOLE_MOST: u64 = 5_000
+priv const ASKING: str = "Chats usually begin with a note from Body: live facts about this machine, this project and earlier chats. If yours did not, run `body context --live` before you start. For more, run `body now` before heavy work, `body place NEEDS` to pick a machine, `body recall WORDS` before asking something that may have been answered, and `body remember TEXT` to keep a fact that will matter again. Body's MCP tools machine, where_to_run, recall and remember do the same."
+
+pub struct Piece { pub title: str, pub about: str = "", pub text: str, pub at: str }
+
+pub struct Pointed { pub title: str, pub about: str = "", pub at: str }
+
+pub struct Standing {
     pub me: str = ""
+    pub always: Vec<Piece> = []
+    pub needed: Vec<Pointed> = []
+}
+
+pub struct Brief {
     pub machine: Machine
+    pub busy: bool = true
     pub about: str
     pub vitals: Vitals
     pub jobs: Vec<Job>
     pub fleet: Vec<Machine>
     pub tools: Vec<str>
     pub links: Vec<str>
-    pub pointers: Vec<(str, str)>
     pub project: str = ""
-    pub near: Vec<Hit>
-    pub general: Vec<Hit>
-    pub counts: str = ""
+    pub near: Vec<Hit> = []
+    pub general: Vec<Hit> = []
+    pub always: Vec<Piece> = []
+    pub needed: Vec<Pointed> = []
+}
+
+priv struct Section {
+    title: str
+    lead: str = ""
+    lines: Vec<str>
+    part: str = ""
+    gives: u64 = 0
 }
 
 pub fn Job.line(j: Job) -> str {
@@ -25,11 +48,6 @@ pub fn Job.line(j: Job) -> str {
     if j.memory > 0 { parts.push(size(j.memory)) }
     out.push(": ${std.text.join(parts, ", ")}")
     out
-}
-
-priv fn section(mut out: str, title: str) {
-    if !out.is_empty() { out.push("\n") }
-    out.push("## $title\n")
 }
 
 pub fn Machine.line(m: Machine) -> str {
@@ -48,53 +66,122 @@ pub fn Machine.line(m: Machine) -> str {
     out
 }
 
-pub fn Brief.write(b: Brief) -> str {
-    let out: str = ""
-    if !b.me.is_empty() {
-        section(mut out, "Who you are working for")
-        out.push(b.me.trim())
-        out.push("\n")
-    }
-    let verdict = b.vitals.judge()
-    section(mut out, "This machine, right now")
-    out.push("${b.machine.name}: ${b.about}.\n")
-    out.push(verdict.line)
-    if verdict.reasons.len() > 0 { out.push(": ${std.text.join(verdict.reasons, "; ")}") }
-    out.push(". ${verdict.advice()}\n")
-    out.push("Processor ${percent(b.vitals.cpu)}, load ${tenth(b.vitals.load)}. Memory ${percent(b.vitals.memory_share())} used of ${size(b.vitals.memory_total)}, pressure ${b.vitals.memory_pressure}. Disk ${size(b.vitals.disk_free)} free (${percent(b.vitals.disk_share())}).\n")
-    if b.jobs.len() > 0 {
-        out.push("Using the most:\n")
-        for j in b.jobs { out.push("- ${j.line()}\n") }
-    }
-    let others = [m.line() for m in b.fleet if !m.here && m.declared]
-    if others.len() > 0 {
-        section(mut out, "Other machines")
-        for line in others { out.push("- $line\n") }
-        out.push("Ask Body where a job should run before starting heavy work.\n")
-    }
-    if b.tools.len() > 0 {
-        section(mut out, "Installed here")
-        out.push("${std.text.join(b.tools, ", ")}\n")
-    }
-    if b.links.len() > 0 {
-        section(mut out, "Connections")
-        for line in b.links { out.push("- $line\n") }
-    }
-    if b.near.len() > 0 {
-        section(mut out, "Remembered about ${b.project}")
-        for h in b.near { out.push("- ${h.title}: ${shorten(if h.about.is_empty() { h.excerpt.clone() } else { h.about.clone() }, 170)} [${h.id}]\n") }
-    }
-    if b.general.len() > 0 {
-        section(mut out, "Remembered everywhere")
-        for h in b.general { out.push("- ${h.title}: ${shorten(if h.about.is_empty() { h.excerpt.clone() } else { h.about.clone() }, 170)} [${h.id}]\n") }
-    }
-    if b.pointers.len() > 0 {
-        section(mut out, "Read when relevant")
-        for p in b.pointers { out.push("- ${p.0}: ${p.1}\n") }
-    }
-    if !b.counts.is_empty() {
-        section(mut out, "Ask Body for more")
-        out.push("${b.counts}\n")
+priv fn clip(s: str, most: u64) -> str { shorten(veil(s).replace("\n", " ").trim(), most) }
+
+priv fn Pointed.line(p: Pointed) -> str {
+    let about = clip(p.about, 170)
+    "- ${clip(p.title, 120)}${if about.is_empty() { "" } else { ": $about" }} (${clip(p.at, 200)})"
+}
+
+priv fn Piece.whole(p: Piece) -> str {
+    let text = veil(p.text).trim()
+    if text.starts_with("#") { text } else { "## ${clip(p.title, 120)}\n$text" }
+}
+
+priv fn noted(h: Hit) -> str { "- ${clip(h.title, 120)}: ${clip(if h.about.is_empty() { h.excerpt.clone() } else { h.about.clone() }, 170)} [${h.id}]" }
+
+priv fn Section.write(s: Section) -> str {
+    if s.lines.is_empty() { return "" }
+    let out = if s.title.is_empty() { "" } else { "## ${s.title}\n" }
+    if !s.lead.is_empty() { out.push("${s.lead}\n") }
+    for line in s.lines { out.push("$line\n") }
+    out
+}
+
+priv fn joined(all: Vec<Section>) -> str { std.text.join([s.write() for s in all if !s.lines.is_empty()], "\n") }
+
+priv fn fitted(move all: Vec<Section>, most: u64) -> str {
+    let out = joined(all)
+    while out.len() > most {
+        let pick = all.len()
+        for i in 0..all.len() {
+            if all[i].gives == 0 || all[i].lines.is_empty() { continue }
+            if pick == all.len() || all[i].gives < all[pick].gives { pick = i }
+        }
+        if pick == all.len() { return shorten(out, most) }
+        let _ = all[pick].lines.pop() ?? ""
+        out = joined(all)
     }
     out
+}
+
+priv fn few(move lines: Vec<str>) -> Vec<str> { lines.slice(0, std.num.min(lines.len(), 40)) }
+
+priv fn Brief.sections(b: Brief) -> Vec<Section> {
+    let out: Vec<Section> = []
+    if b.busy {
+        let verdict = b.vitals.judge()
+        let why = if verdict.reasons.len() > 0 { ": ${std.text.join(verdict.reasons, "; ")}" } else { "" }
+        out.push(Section {
+            title: "This machine, right now", part: "part/machine",
+            lines: [
+                clip("${b.machine.name}: ${b.about}.", 300),
+                clip("${verdict.line}$why. ${verdict.advice()}", 600),
+                "Processor ${percent(b.vitals.cpu)}, load ${tenth(b.vitals.load)}. Memory ${percent(b.vitals.memory_share())} used of ${size(b.vitals.memory_total)}, pressure ${b.vitals.memory_pressure}. Disk ${size(b.vitals.disk_free)} free (${percent(b.vitals.disk_share())}).",
+            ],
+        })
+        out.push(Section { title: "Using the most", part: "part/machine", gives: 2, lines: few(["- ${clip(j.line(), 200)}" for j in b.jobs]) })
+    }
+    out.push(Section {
+        title: "Other machines", lead: "Ask Body where a job should run before starting heavy work.", part: "part/fleet", gives: 6,
+        lines: few(["- ${clip(m.line(), 400)}" for m in b.fleet if !m.here && m.declared]),
+    })
+    out.push(Section { title: "Installed here", part: "part/tools", gives: 1, lines: if b.tools.is_empty() { [] } else { [clip(std.text.join(b.tools, ", "), 900)] } })
+    out.push(Section { title: "Connections", part: "part/links", gives: 3, lines: few(["- ${clip(l, 400)}" for l in b.links]) })
+    out.push(Section { title: "Remembered about ${clip(b.project, 80)}", gives: 7, lines: few([noted(h) for h in b.near]) })
+    out.push(Section { title: "Remembered everywhere", gives: 4, lines: few([noted(h) for h in b.general]) })
+    let room = WHOLE_MOST
+    let long: Vec<str> = []
+    for p in b.always {
+        let text = p.whole()
+        if text.len() > room {
+            long.push(Pointed { title: p.title.clone(), about: p.about.clone(), at: p.at.clone() }.line())
+            continue
+        }
+        room -= text.len()
+        out.push(Section { title: "", lines: [text], gives: 9 })
+    }
+    out.push(Section { title: "Read these before you start", lead: "They apply to this project and are too long to add here.", gives: 8, lines: few(move long) })
+    out.push(Section { title: "Read when relevant to this project", gives: 8, lines: few([p.line() for p in b.needed]) })
+    out
+}
+
+pub fn Brief.live(b: Brief) -> str { fitted(b.sections(), LIVE_MOST) }
+
+pub fn Brief.part(b: Brief, part: str) -> str {
+    let all = b.sections()
+    all.retain({ s => s.part == part })
+    joined(all).trim()
+}
+
+pub fn Brief.weight(b: Brief, part: str) -> u64 {
+    let n: u64 = 0
+    for s in b.sections() { if s.part == part { n += s.write().len() } }
+    n
+}
+
+pub fn Standing.long(s: Standing) -> Vec<u64> {
+    let room = STANDING_MOST.saturating_sub(s.me.len())
+    let sizes = [p.text.len() for p in s.always]
+    let out: Vec<u64> = []
+    let total: u64 = 0
+    for n in sizes { total += n }
+    while total > room && out.len() < sizes.len() {
+        let pick = sizes.len()
+        for i in 0..sizes.len() { if !out.contains(i) && (pick == sizes.len() || sizes[i] > sizes[pick]) { pick = i } }
+        total -= sizes[pick]
+        out.push(pick)
+    }
+    out
+}
+
+pub fn Standing.write(s: Standing) -> str {
+    let all: Vec<Section> = []
+    let long = s.long()
+    if !s.me.trim().is_empty() { all.push(Section { title: "Who you are working for", lines: [veil(s.me).trim()] }) }
+    for i in 0..s.always.len() { if !long.contains(i) && !s.always[i].text.trim().is_empty() { all.push(Section { title: "", lines: [s.always[i].whole()] }) } }
+    all.push(Section { title: "Read these before you start", lead: "They always apply and are too long to add here.", lines: [Pointed { title: s.always[i].title.clone(), about: s.always[i].about.clone(), at: s.always[i].at.clone() }.line() for i in long] })
+    all.push(Section { title: "Read when relevant", lead: "Read one in full when your work touches it.", lines: [p.line() for p in s.needed] })
+    all.push(Section { title: "Body", lines: [ASKING] })
+    joined(all).trim()
 }

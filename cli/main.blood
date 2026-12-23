@@ -7,6 +7,8 @@ pub enum Command {
     Context {
         @cli.Command(short: "C", help: "Project folder; defaults to the current one", default: "")
         folder: str,
+        @cli.Command(help: "Only what is true now, without what the global file already says")
+        live: bool = false,
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
@@ -109,6 +111,21 @@ pub enum Command {
     },
     @cli.Command(help: "Read and change every setting, your machines included")
     Settings { act: Tune },
+    @cli.Command(help: "What loads into every chat: rules, memories and live facts")
+    Rules { act: Rule },
+    @cli.Command(help: "The global file Body keeps for each agent")
+    Agents { act: Keep },
+    @cli.Command(help: "Your team of models: who leads, who works and how")
+    Yoke { act: Team },
+    @cli.Command(help: "Scripts Body runs for you, written in Psychoscript")
+    Scripts { act: Job },
+    @cli.Command(help: "What an agent app runs when a chat starts or a message is sent: start or message")
+    Hook {
+        @cli.Command(positional: true, help: "start or message")
+        event: str,
+        @cli.Command(help: "Which agent is asking", default: "")
+        agent: str,
+    },
     @cli.Command(help: "Which MCP servers each agent has, plus Executor and Yoke")
     Links {
         @cli.Command(help: "Print JSON")
@@ -125,7 +142,7 @@ pub enum Command {
     Shot {
         @cli.Command(positional: true, help: "Where to write the PNG; leave out with --tree")
         out: Option<str>,
-        @cli.Command(help: "now, memory, fleet, tools, context, compose, me or away", default: "")
+        @cli.Command(help: "now, memory, fleet, tools, context, yoke, compose, me or away", default: "")
         page: str,
         @cli.Command(long: "do", help: "A step to take first, in order: show PAGE, press NAME, type TEXT, key CHORD, scroll POINTS or wait TEXT")
         steps: Vec<str> = [],
@@ -203,6 +220,182 @@ pub enum Command {
 }
 
 @derive(cli.Command)
+pub enum Rule {
+    @cli.Command(root: true, help: "Everything that can load into a chat, and when it does")
+    List {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Choose when one loads, such as: body rules load rule/stack needed")
+    Load {
+        @cli.Command(positional: true, help: "An id from body rules")
+        id: str,
+        @cli.Command(positional: true, help: "always, needed or off")
+        load: str,
+        @cli.Command(long: "project", help: "Only in this project; repeat for more")
+        projects: Vec<str> = [],
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Change a rule, or write a new one with --title")
+    Write {
+        @cli.Command(positional: true, help: "A file, or - for standard input")
+        source: str,
+        @cli.Command(help: "The rule to change; leave out for a new one", default: "")
+        id: str,
+        @cli.Command(help: "Title of a new rule", default: "")
+        title: str,
+        @cli.Command(help: "Refuse if the rule changed since it had this mark", default: "")
+        mark: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Move a rule to the trash")
+    Drop {
+        @cli.Command(positional: true, help: "An id from body rules")
+        id: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+}
+
+@derive(cli.Command)
+pub enum Keep {
+    @cli.Command(root: true, help: "Each agent's global file and whether it is current")
+    List {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Let Body write these agents' global files")
+    On {
+        @cli.Command(positional: true, help: "claude, codex, gemini, opencode or pi")
+        names: Vec<str>,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Take Body's part out of these agents' files and stop")
+    Off {
+        @cli.Command(positional: true, help: "claude, codex, gemini, opencode or pi")
+        names: Vec<str>,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Write them all now")
+    Publish {
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+}
+
+@derive(cli.Command)
+pub enum Team {
+    @cli.Command(root: true, help: "The team as agents read it, with the steps to follow")
+    Show {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "The stored team and the models it can choose from, as JSON")
+    Settings {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Save a team from JSON")
+    Save {
+        @cli.Command(positional: true, help: "A file, or - for standard input")
+        source: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+}
+
+@derive(cli.Command)
+pub enum Job {
+    @cli.Command(root: true, help: "Every script, when it runs and how it last went")
+    List {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "One script in full, with its recent runs")
+    Show {
+        @cli.Command(positional: true, help: "The script")
+        name: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Add or replace a script written in Psychoscript")
+    Write {
+        @cli.Command(positional: true, help: "A short name")
+        name: str,
+        @cli.Command(positional: true, help: "A file, or - for standard input")
+        source: str,
+        @cli.Command(help: "One line about it", default: "")
+        about: str,
+        @cli.Command(help: "start, message, hand, every 15m or daily 09:00", default: "hand")
+        runs: str,
+        @cli.Command(long: "program", help: "A program it may run; repeat for more")
+        programs: Vec<str> = [],
+        @cli.Command(long: "folder", help: "A folder it may read and write; repeat for more")
+        folders: Vec<str> = [],
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Run one now and print what it says")
+    Run {
+        @cli.Command(positional: true, help: "The script")
+        name: str,
+        @cli.Command(short: "C", help: "Project folder; defaults to the current one", default: "")
+        folder: str,
+        @cli.Command(help: "Why it is running; Body sets this", default: "hand")
+        by: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Turn a script on")
+    On {
+        @cli.Command(positional: true, help: "The script")
+        name: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Turn a script off")
+    Off {
+        @cli.Command(positional: true, help: "The script")
+        name: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Move a script to the trash")
+    Drop {
+        @cli.Command(positional: true, help: "The script")
+        name: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+}
+
+@derive(cli.Command)
 pub enum Tune {
     @cli.Command(help: "Every setting with its value, kind and meaning")
     List {
@@ -247,7 +440,7 @@ pub enum Act {
     },
     @cli.Command(help: "Open it behind your other windows")
     Show {
-        @cli.Command(positional: true, help: "now, memory, fleet, tools or context")
+        @cli.Command(positional: true, help: "now, memory, fleet, tools, context or yoke")
         page: Option<str>,
         @cli.Command(help: "Bring it to the front as well")
         front: bool = false,
@@ -327,7 +520,7 @@ pub fn sorry(why: str, code: str, json: bool) -> u8 needs { std.sys.Stdio } {
     body.engine.exit_of(code)
 }
 
-priv fn show(r: body.engine.Request, json: bool) -> u8 needs { World } fails { std.sys.IoError } {
+pub fn show(r: body.engine.Request, json: bool) -> u8 needs { World } fails { std.sys.IoError } {
     let reply = ask(std.json.encode(r))
     if body.engine.failure(reply) is .Some(t) { return sorry(t.error, t.code, json) }
     let text = if json { reply } else { body.engine.tell(r.ask, reply).trim_end() }
@@ -335,13 +528,13 @@ priv fn show(r: body.engine.Request, json: bool) -> u8 needs { World } fails { s
     0
 }
 
-priv fn here(folder: str) -> str needs { std.sys.Env } {
+pub fn here(folder: str) -> str needs { std.sys.Env } {
     if folder.starts_with("/") || folder.starts_with("~") { return folder.clone() }
     let now = std.sys.Env.var("PWD") ?? ""
     if folder.is_empty() || folder == "." { now } else { std.path.normalize("$now/$folder") }
 }
 
-priv fn words_of(text: str) -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+pub fn words_of(text: str) -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     if text == "-" { std.sys.Stdio.read_all_bytes(1_048_576)?.to_str()? } else { text.clone() }
 }
 
@@ -356,7 +549,7 @@ priv fn describe(json: bool) -> u8 needs { World } fails { std.sys.IoError } {
     let g = body.engine.guide()
     if !json {
         std.sys.Stdio.write_out(cli.help(s, cli.ROOT_CMD, .Short))?
-        for group in ["settings", "window"] {
+        for group in ["rules", "agents", "yoke", "scripts", "settings", "window"] {
             if s.find_child(cli.ROOT_CMD, group) is .Some(id) { std.sys.Stdio.write_out("\n${cli.help(s, id, .Short)}")? }
         }
         std.sys.Stdio.write_out("\n${body.engine.tell("describe", std.json.encode(g))}")?
@@ -364,7 +557,7 @@ priv fn describe(json: bool) -> u8 needs { World } fails { std.sys.IoError } {
     }
     let commands: Vec<Known> = []
     for one in s.cmds {
-        for (above, lead) in [(Option.Some(cli.ROOT_CMD), "body"), (s.find_child(cli.ROOT_CMD, "window"), "body window"), (s.find_child(cli.ROOT_CMD, "settings"), "body settings")] {
+        for (above, lead) in [(Option.Some(cli.ROOT_CMD), "body"), (s.find_child(cli.ROOT_CMD, "window"), "body window"), (s.find_child(cli.ROOT_CMD, "settings"), "body settings"), (s.find_child(cli.ROOT_CMD, "rules"), "body rules"), (s.find_child(cli.ROOT_CMD, "agents"), "body agents"), (s.find_child(cli.ROOT_CMD, "yoke"), "body yoke"), (s.find_child(cli.ROOT_CMD, "scripts"), "body scripts")] {
             let .Some(parent) = above else { continue }
             if one.name.is_empty() || one.name == "body" { continue }
             if s.find_child(parent, one.name) is .Some(id) {
@@ -472,7 +665,7 @@ priv fn settle_setting(what: Tune) -> u8 needs { World } fails { std.sys.IoError
         .Get { key, json } => show(body.engine.Request { ask: "settings", key: key.clone() }, json)?,
         .Set { key, value, dry_run, json } => show(body.engine.Request { ask: "set", key: key.clone(), value: value.clone(), dry: dry_run }, json)?,
         .Apply { source, dry_run, json } => {
-            let text = if source == "-" { words_of(source)? } else { body.engine.text_of(here(source)) }
+            let text = given(source)?
             if text.trim().is_empty() { return sorry("There is nothing to apply in $source.", "not-found", json) }
             show(body.engine.Request { ask: "apply", text, dry: dry_run }, json)?
         }
@@ -513,7 +706,7 @@ priv fn logs(lines: u64, follow: bool) -> u8 needs { World } fails { std.sys.IoE
 
 priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std.Malformed } {
     match command {
-        .Context { folder, json } => show(body.engine.Request { ask: "context", folder: here(folder) }, json)?,
+        .Context { folder, live, json } => show(body.engine.Request { ask: if live { "start" } else { "context" }, folder: here(folder) }, json)?,
         .Now { json } => show(body.engine.Request { ask: "now" }, json)?,
         .Trend { minutes, points, json } => show(body.engine.Request { ask: "trend", minutes, points }, json)?,
         .Fleet { json } => show(body.engine.Request { ask: "fleet" }, json)?,
@@ -530,6 +723,11 @@ priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std
         .Trash { json } => show(body.engine.Request { ask: "trash" }, json)?,
         .Restore { id, dry_run, json } => show(body.engine.Request { ask: "restore", id: id.clone(), dry: dry_run }, json)?,
         .Settings { act: what } => settle_setting(what)?,
+        .Rules { act: what } => rules(what)?,
+        .Agents { act: what } => keep_agents(what)?,
+        .Yoke { act: what } => team(what)?,
+        .Scripts { act: what } => scripts(what)?,
+        .Hook { event, agent } => hook(event, agent),
         .Links { json } => show(body.engine.Request { ask: "links" }, json)?,
         .Stack { fresh, json } => show(body.engine.Request { ask: "stack", fresh }, json)?,
         .Shot { out, page, steps, tree, replace, theme, size, scale, json } => {
@@ -562,6 +760,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host, body.probe.Mach, body.probe.Linux, std.tasks.PoolTasks } {
         std.sys.Process.ignore_sigpipe()
         let json = std.os.args().any({ a => a == "--json" })
+        if body.probe.in_cage(CAGED) { return sorry("A script reaches Body with body(), not by running it.", "refused", json) }
         try {
             run(if json { cli.parse_spec<Command>(cli.with_error_style(cli.describe<Command>("body"), .Compact { prefix: "" }), std.os.args())? } else { cli.parse<Command>(std.os.args())? })?
         } catch {

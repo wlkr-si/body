@@ -35,8 +35,8 @@ pub struct Window {
 @derive(std.Json)
 pub struct Picture { pub path: str, pub width: u64, pub height: u64 }
 
-priv const PAGES: [str; 5] = ["now", "memory", "fleet", "tools", "context"]
-priv const PRESSABLE: [str; 9] = ["button", "tab", "option", "textbox", "link", "checkbox", "radio", "switch", "menuitem"]
+priv const PAGES: [str; 6] = ["now", "memory", "fleet", "tools", "context", "yoke"]
+priv const PRESSABLE: [str; 10] = ["button", "tab", "option", "textbox", "slider", "link", "checkbox", "radio", "switch", "menuitem"]
 
 pub fn window_door() -> str needs { std.sys.Env } { "${home()}/run/window.sock" }
 
@@ -157,7 +157,7 @@ priv fn press(door: str, target: str) needs { World } fails { body.engine.Refuse
     for round in 0..30u64 {
         let s = screen(door)?
         let p = s.seek(target)?
-        let act = if p.role == "textbox" { "focus" } else { "click" }
+        let act = if p.role == "textbox" || p.role == "slider" { "focus" } else { "click" }
         try {
             let _ = rune(door, "action", "{\"revision\":${s.revision},\"key\":${std.json.encode(p.path)},\"action\":\"$act\"}")?
             break

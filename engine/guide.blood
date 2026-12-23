@@ -42,6 +42,23 @@ pub fn abilities() -> Vec<Ability> {
         Ability { ask: "apply", about: "Change many settings from a JSON object in text, all or none; null clears one", takes: ["text", "dry"], changes: true },
         Ability { ask: "links", about: "Which MCP servers each agent has, plus Executor and Yoke" },
         Ability { ask: "stack", about: "Installed tools and versions", takes: ["fresh"] },
+        Ability { ask: "rules", about: "Everything that can load into a chat, and whether each loads always, when needed or never", takes: ["kind"] },
+        Ability { ask: "load", about: "Choose when one entry loads: always, needed or off, and for which projects", takes: ["id", "load", "projects", "dry"], changes: true },
+        Ability { ask: "write-rule", about: "Change a rule by id, or write a new one; mark refuses if it changed since it was read", takes: ["id", "title", "text", "mark", "dry"], changes: true },
+        Ability { ask: "drop-rule", about: "Move a rule to the trash", takes: ["id", "dry"], changes: true },
+        Ability { ask: "agents", about: "Each agent's global file and whether it matches what Body would write" },
+        Ability { ask: "publish", about: "Write every agent's global file now, or those named in agent; on turns them on or off first", takes: ["agent", "on", "dry"], changes: true },
+        Ability { ask: "start", about: "What a new chat gets on top of the global file", takes: ["agent", "folder", "session"] },
+        Ability { ask: "message", about: "What a chat should hear with its next message; usually nothing", takes: ["agent", "folder", "session"] },
+        Ability { ask: "team", about: "The Yoke team as agents read it, with the steps to follow" },
+        Ability { ask: "yoke", about: "The Yoke team as it is stored, and the models it can choose from" },
+        Ability { ask: "set-team", about: "Save the Yoke team from a JSON object in text; updated refuses if it changed since it was read", takes: ["text", "dry"], changes: true },
+        Ability { ask: "scripts", about: "Every script, when it runs and how it last went" },
+        Ability { ask: "script", about: "One script in full, with its recent runs", takes: ["id"] },
+        Ability { ask: "write-script", about: "Add or replace a script", takes: ["id", "text", "about", "runs", "programs", "folders", "dry"], changes: true },
+        Ability { ask: "switch-script", about: "Turn a script on or off", takes: ["id", "on", "dry"], changes: true },
+        Ability { ask: "drop-script", about: "Move a script to the trash", takes: ["id", "dry"], changes: true },
+        Ability { ask: "ran", about: "Record how a script run went; Body sends this itself", takes: ["id", "text"] },
         Ability { ask: "status", about: "What Body has loaded, any trouble with its files, and recent errors" },
         Ability { ask: "describe", about: "This list" },
     ]
@@ -55,6 +72,7 @@ pub fn endings() -> Vec<Ending> {
         Ending { code: "refused", exit: 3, about: "Body understood and will not do it, such as storing a password" },
         Ending { code: "not-found", exit: 4, about: "Nothing has that name" },
         Ending { code: "not-running", exit: 5, about: "The window or the resident is not there to answer" },
+        Ending { code: "conflict", exit: 6, about: "It changed since you read it; read it again first" },
     ]
 }
 

@@ -1,0 +1,31 @@
+namespace body.cli
+
+pub fn scripts(what: Job) -> u8 needs { World } fails { std.sys.IoError, std.Malformed } {
+    match what {
+        .List { json } => show(body.engine.Request { ask: "scripts" }, json)?,
+        .Show { name, json } => show(body.engine.Request { ask: "script", id: name.clone() }, json)?,
+        .Write { name, source, about, runs, programs, folders, dry_run, json } => {
+            show(body.engine.Request { ask: "write-script", id: name.clone(), text: given(source)?, about: about.clone(), runs: runs.clone(), programs: programs.clone(), folders: [if f.is_empty() { "" } else { here(f) } for f in folders], dry: dry_run }, json)?
+        }
+        .On { name, dry_run, json } => show(body.engine.Request { ask: "switch-script", id: name.clone(), on: .Some(true), dry: dry_run }, json)?,
+        .Off { name, dry_run, json } => show(body.engine.Request { ask: "switch-script", id: name.clone(), on: .Some(false), dry: dry_run }, json)?,
+        .Drop { name, dry_run, json } => show(body.engine.Request { ask: "drop-script", id: name.clone(), dry: dry_run }, json)?,
+        .Run { name, folder, by, json } => start_script(name, Given { by: by.clone(), folder: here(folder) }, json)?,
+    }
+}
+
+priv fn start_script(name: str, given: Given, json: bool) -> u8 needs { World } fails { std.sys.IoError } {
+    let s = try { fetched(name)? } catch { body.engine.Refused { why, code } => return sorry(why, code, json) }
+    if !s.on && given.by != "hand" { return sorry("'$name' is off${if s.why.is_empty() { "" } else { ": ${s.why}" }}.", "refused", json) }
+    let asked = std.sys.Env.var_non_empty("BODY_RUN") is .Some(_)
+    if asked && limits(given.by).most < 100 { return sorry("There was no time left to run '$name'.", "failed", json) }
+    if asked { std.sys.Stdio.write_out(BEGAN)? }
+    let told = perform_in_time(s, given, json)
+    record(name, told.ran)
+    if json { std.sys.Stdio.write_out("${std.json.encode(told.ran)}\n")? } else {
+        for note in told.notes { std.sys.Stdio.eprintln(note) }
+        if !told.ran.ok { return sorry(told.ran.error, "failed", false) }
+        if !told.ran.said.is_empty() { std.sys.Stdio.write_out("${told.ran.said}\n")? }
+    }
+    if told.ran.ok { 0 } else { 1 }
+}

@@ -37,7 +37,11 @@ pub struct Verdict {
     pub state: str
     pub line: str
     pub reasons: Vec<str>
+    pub disk: str = ""
 }
+
+@derive(Copy)
+pub struct Heard { pub loud: bool = false, pub disk: u8 = 0 }
 
 pub fn Vitals.memory_share(v: Vitals) -> f64 { if v.memory_total == 0 { 0.0 } else { v.memory_used.to_f64() / v.memory_total.to_f64() } }
 
@@ -65,7 +69,7 @@ pub fn tenth(x: f64) -> str {
     out
 }
 
-pub fn Vitals.judge(v: Vitals) -> Verdict {
+priv fn Vitals.strain(v: Vitals) -> Verdict {
     let per_core = v.load / v.cores.to_f64()
     let hard: Vec<str> = []
     let soft: Vec<str> = []
@@ -75,6 +79,8 @@ pub fn Vitals.judge(v: Vitals) -> Verdict {
         hard.push("load is ${tenth(v.load)} on ${v.cores} cores")
     } else if per_core >= 2.5 {
         soft.push("load was high a moment ago and is settling")
+    } else if per_core >= 1.5 && !settling {
+        soft.push("load is ${tenth(v.load)} on ${v.cores} cores")
     } else if full {
         soft.push("the processor has been ${percent(v.sustained)} busy")
     }
@@ -88,7 +94,6 @@ pub fn Vitals.judge(v: Vitals) -> Verdict {
         "warm" => soft.push("the machine is running warm"),
         _ => {}
     }
-    if v.disk_share() < 0.05 { hard.push("only ${size(v.disk_free)} of disk is free") }
     if v.on_battery {
         if v.battery is .Some(left) && left < 0.2 { soft.push("the battery is at ${percent(left)}") }
     }
@@ -100,10 +105,63 @@ pub fn Vitals.judge(v: Vitals) -> Verdict {
     Verdict { state: "calm", line: "Calm", reasons: [] }
 }
 
+pub fn Vitals.judge(v: Vitals) -> Verdict {
+    let out = v.strain()
+    if v.disk_share() < 0.05 {
+        let reasons: Vec<str> = ["only ${size(v.disk_free)} of disk is free"]
+        reasons.append_move(out.reasons.clone())
+        return Verdict { state: "strained", line: "Overloaded", reasons, disk: "full" }
+    }
+    if v.disk_share() < 0.1 { out.disk = "low" }
+    out
+}
+
+priv const STOP: str = "Do not start builds, emulators, browsers or large test runs here. Use another machine, or wait."
+priv const SPARE: str = "avoid large downloads and builds, and clean up what you make."
+priv const FULL: str = "stop anything that writes much and tell the person you work for."
+
+pub fn Vitals.news(v: Vitals, mut heard: Heard) -> str {
+    let out: Vec<str> = []
+    let strain = v.strain()
+    if strain.state == "strained" && !heard.loud {
+        heard.loud = true
+        out.push("This machine is now overloaded: ${std.text.join(strain.reasons, "; ")}. $STOP")
+    } else if strain.state == "calm" && heard.loud {
+        heard.loud = false
+        out.push("This machine has calmed down.")
+    }
+    let share = v.disk_share()
+    let free = size(v.disk_free)
+    if share < 0.05 && heard.disk < 2 {
+        heard.disk = 2
+        out.push("The disk is almost full, $free left: $FULL")
+    } else if share < 0.1 && heard.disk < 1 {
+        heard.disk = 1
+        out.push("The disk is getting low, $free left: $SPARE")
+    } else if share >= 0.12 && heard.disk > 0 {
+        heard.disk = 0
+        out.push("The disk has room again, $free free.")
+    } else if share >= 0.06 && heard.disk == 2 {
+        heard.disk = 1
+        out.push("The disk has a little more room, $free free, but is still low: $SPARE")
+    }
+    std.text.join(out, " ")
+}
+
 pub fn Verdict.advice(v: Verdict) -> str {
+    let out = v.room()
+    match v.disk {
+        "full" => out.push(" The disk is almost full: $FULL"),
+        "low" => out.push(" The disk is getting low: $SPARE"),
+        _ => {}
+    }
+    out
+}
+
+priv fn Verdict.room(v: Verdict) -> str {
     match v.state {
-        "strained" => "Do not start builds, emulators, browsers or large test runs here. Use another machine, or wait.",
+        "strained" => STOP.clone(),
         "busy" => "Small work is fine here. Put heavy builds and emulators on another machine if one fits.",
-        _ => "There is room for heavy work here.",
+        _ => if v.disk.is_empty() { "There is room for heavy work here." } else { "The processor and memory have room." },
     }
 }

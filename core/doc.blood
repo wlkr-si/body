@@ -45,10 +45,16 @@ priv fn plain(s: str) -> str {
     t
 }
 
-pub fn Front.read(text: str) -> Front {
-    if !text.starts_with("---\n") { return Front { body: text.trim() } }
+pub fn front_end(text: str) -> u64 {
+    if !text.starts_with("---\n") && !text.starts_with("---\r\n") { return 0 }
     let end = text.find_from("\n---", 3) ?? 0
-    if end == 0 { return Front { body: text.trim() } }
+    if end == 0 { 0 } else { text.find_from("\n", end + 1) ?? text.len() }
+}
+
+pub fn Front.read(text: str) -> Front {
+    let rest = front_end(text)
+    if rest == 0 { return Front { body: text.trim() } }
+    let end = text.find_from("\n---", 3) ?? 0
     let out = Front { body: "" }
     let block = ""
     for line in text[4..std.num.max(end, 4)].lines() {
@@ -73,7 +79,6 @@ pub fn Front.read(text: str) -> Front {
             _ => {}
         }
     }
-    let rest = text.find_from("\n", end + 1) ?? text.len()
     out.body = text[rest..].trim()
     out
 }
@@ -91,6 +96,22 @@ pub fn first_line(text: str) -> str {
         if !t.is_empty() && !t.starts_with("#") && !t.starts_with("@") && !t.starts_with("---") { return shorten(t, 200) }
     }
     ""
+}
+
+pub fn opening(text: str) -> str {
+    let out: str = ""
+    for line in text.lines() {
+        let t = line.trim()
+        let skip = t.is_empty() || t.starts_with("#") || t.starts_with("@") || t.starts_with("---")
+        if out.is_empty() {
+            if !skip { out = t }
+            continue
+        }
+        if skip || t.starts_with("- ") || t.starts_with("|") || t.starts_with("```") { break }
+        out.push(" ")
+        out.push(t)
+    }
+    shorten(out, 200)
 }
 
 pub fn shorten(s: str, most: u64) -> str {

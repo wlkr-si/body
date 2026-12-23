@@ -1,5 +1,8 @@
 namespace body.cli
 
+priv const TEMPORARY: str = "(subpath \"/private/tmp\") (subpath \"/private/var/tmp\") (regex #\"^/private/var/folders/[^/]+/[^/]+/T(/|$)\") (subpath \"/dev/fd\") (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") (literal \"/dev/stdout\") (literal \"/dev/stderr\")"
+priv const MAC_CLOSED: [str; 11] = ["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", ".Trash", "Library/Mobile Documents", "Library/CloudStorage", "Library/Containers", "Library/Group Containers"]
+
 priv fn mac_wording(program: str, home_dir: str, path: str) -> str {
     let clean = path.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     """
@@ -50,3 +53,20 @@ priv fn mac_open_behind(app: str) needs { World } fails { std.sys.IoError } {
 }
 
 priv fn mac_bring_forward(door: str) needs { World } fails { body.engine.Refused } { let _ = rune(door, "window.foreground", "{\"confirm\":true}")? }
+
+priv fn under(paths: Vec<str>) -> str { std.text.join(["(subpath ${std.json.encode(p)})" for p in paths], " ") }
+
+priv fn mac_walls(whole: str, own: str, open: Vec<str>, marks: Vec<str>) -> Vec<str> {
+    let mine = under([own.clone()])
+    let names = std.text.join(["(global-name ${std.json.encode(body.probe.marker(m))})" for m in marks], " ")
+    names.push(" (global-name ${std.json.encode(body.probe.marker(CAGED))})")
+    ["/usr/bin/sandbox-exec", "-p", """
+(version 1)(allow default)
+(deny file-write* appleevent-send job-creation lsopen user-preference-write)
+(allow file-write* $TEMPORARY ${under(open)})
+(deny file-read* file-write* ${under(["$whole/$c" for c in MAC_CLOSED])} (subpath "/Volumes"))
+(deny file-write* $mine)(deny network-outbound (remote unix-socket $mine))
+(deny mach-lookup $names)
+(allow process-exec* (with no-sandbox) (literal "/bin/ps"))
+"""]
+}

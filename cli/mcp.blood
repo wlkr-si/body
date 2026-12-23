@@ -2,7 +2,7 @@ namespace body.cli
 
 priv const TOOLS: str = """
 {"tools":[
-{"name":"context","title":"Context","description":"Who you are working for, what this machine can take right now, the other machines, installed tools, connections, and what is remembered about this project. Call it once at the start of a task.","inputSchema":{"type":"object","properties":{"folder":{"type":"string","description":"The project folder. Defaults to where this session started."}}},"annotations":{"readOnlyHint":true}},
+{"name":"context","title":"Context","description":"Who you are working for, what this machine can take right now, the other machines, installed tools, connections, and what is remembered about this project. Call it when the chat did not begin with a note from Body.","inputSchema":{"type":"object","properties":{"folder":{"type":"string","description":"The project folder. Defaults to where this session started."}}},"annotations":{"readOnlyHint":true}},
 {"name":"recall","title":"Recall","description":"Search everything every agent on this machine has remembered, plus skills and rules. Pass id to read one entry in full.","inputSchema":{"type":"object","properties":{"query":{"type":"string","description":"A few words"},"id":{"type":"string","description":"An id from an earlier result"},"kind":{"type":"string","enum":["memory","skill","rule"]},"most":{"type":"integer","minimum":1,"maximum":50,"default":8}}},"annotations":{"readOnlyHint":true}},
 {"name":"remember","title":"Remember","description":"Keep one fact, decision or preference so every agent can find it later. The same title replaces the earlier version. Never store passwords or keys.","inputSchema":{"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string","description":"The fact, why it matters and when to apply it"},"type":{"type":"string","enum":["fact","preference","decision","project","reference"],"default":"fact"},"folder":{"type":"string","description":"The project it belongs to. Leave out if it applies everywhere."}},"required":["title","text"]},"annotations":{"destructiveHint":false,"idempotentHint":true}},
 {"name":"forget","title":"Forget","description":"Move one of Body's own memories to its trash folder. Memories other agents wrote are edited in their own files.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]},"annotations":{"destructiveHint":true,"idempotentHint":true}},
@@ -11,7 +11,7 @@ priv const TOOLS: str = """
 ]}
 """
 
-priv const HELLO: str = "Body knows the person you work for, what every agent on this machine has remembered, and what the machines can take right now. Call context once at the start of a task. Call recall before asking the user something they may have answered before. Call machine or where_to_run before heavy work. In a shell, body skill explains the rest."
+priv const HELLO: str = "Body knows the person you work for, what every agent on this machine has remembered, and what the machines can take right now. Chats usually begin with a note from Body; call context only when this one did not. Call recall before asking the user something they may have answered before. Call machine or where_to_run before heavy work. In a shell, body skill explains the rest."
 
 priv fn answer(id: str, result: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}" }
 

@@ -109,7 +109,7 @@ pub fn tell(ask: str, reply: str) -> str {
             }
             "restore" => {
                 let k: Kept = std.json.decode(reply)?
-                "${if k.dry { "Would restore" } else { "Restored" }} [${k.id}] at ${k.path}\n${earlier(k)}"
+                "${if !k.changed { "Already the same" } else if k.dry { "Would restore" } else { "Restored" }} [${k.id}] at ${k.path}\n${earlier(k)}"
             }
             "settings" => {
                 let all: Settings = std.json.decode(reply)?
@@ -143,6 +143,11 @@ pub fn tell(ask: str, reply: str) -> str {
                 for r in s.recent { out.push("Recent: ${if r.ask.is_empty() { "a request" } else { r.ask.clone() }}, ${r.code}: ${r.error}\n") }
                 out
             }
+            "rules" | "load" | "write-rule" | "drop-rule" => rules_told(ask, reply)?,
+            "agents" | "publish" => agents_told(ask, reply)?,
+            "start" | "message" => chat_told(ask, reply)?,
+            "team" | "yoke" | "set-team" => yoke_told(ask, reply)?,
+            "scripts" | "script" | "write-script" | "switch-script" | "drop-script" => scripts_told(ask, reply)?,
             _ => reply.clone(),
         }
     } catch { std.json.Bad { .. } => reply.clone() }

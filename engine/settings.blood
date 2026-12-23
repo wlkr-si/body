@@ -36,6 +36,11 @@ priv fn about_settings() -> Vec<Field> {
         Field { key: "general", kind: "list", about: "Projects whose preferences apply everywhere" },
         Field { key: "pointers", kind: "json", about: "Files to point agents at: a list of title and path" },
         Field { key: "tailnet", kind: "bool", about: "Ask Tailscale which machines are online" },
+        Field { key: "agents", kind: "list", about: "Agents whose global file Body writes and keeps current: claude, codex, gemini, opencode, pi" },
+        Field { key: "loads", kind: "json", about: "What agents get: a list of id, load (always, needed or off) and projects. Easier with body rules load" },
+        Field { key: "rules", kind: "text", about: "The folder new rules are written to; ~/.body/rules unless set" },
+        Field { key: "codex_approval", kind: "bool", about: "Approve Body's own two hooks in Codex for you, and again when they change; off unless you turn it on" },
+        Field { key: "yoke", kind: "text", about: "The folder with Yoke's team.json and models.json; found from the yoke command unless set" },
     ]
 }
 
@@ -62,12 +67,16 @@ priv fn names(v: std.json.Value) -> Vec<str> {
     []
 }
 
-priv fn opened(path: str) -> std.json.Value needs { std.sys.Fs } fails { Refused } {
-    let text = text_of(path)
-    if text.trim().is_empty() { return std.json.Value.parse("{}") ?? std.json.Value.Null }
-    let v = std.json.Value.parse(text) ?? std.json.Value.Null
+priv fn opened(home: Home, name: str) -> (std.json.Value, Held) needs { std.sys.Fs } fails { Refused } {
+    let path = "${home.root}/$name"
+    let was = whole_file(home, path)?
+    if was.text.trim().is_empty() {
+        if name == "body.json" && !home.trouble.is_empty() { fail Refused { why: "${home.trouble}. Bring an earlier one back from the trash, or start again by turning every agent off." } }
+        return (std.json.Value.parse("{}") ?? std.json.Value.Null, was)
+    }
+    let v = std.json.Value.parse(was.text) ?? std.json.Value.Null
     if !v.is_object() { fail Refused { why: "$path cannot be read, so it was left alone. Fix it, or bring an earlier one back from the trash." } }
-    v
+    (v, was)
 }
 
 priv fn put(v: std.json.Value, key: str, raw: str) -> std.json.Value {
@@ -132,7 +141,8 @@ priv fn whole(raw: str, name: str) -> std.json.Value fails { Refused } {
 
 pub fn settings(home: Home, under: str) -> Settings needs { std.sys.Fs } fails { Refused } {
     let out: Vec<Setting> = []
-    let conf = opened("${home.root}/body.json")?
+    let (conf, _) = opened(home, "body.json")?
+    let (fleet, _) = opened(home, "fleet.json")?
     let plain = std.json.Value.parse(std.json.encode(Config {})) ?? std.json.Value.Null
     for key in names(plain) {
         let f = described(about_settings(), key)
@@ -140,7 +150,7 @@ pub fn settings(home: Home, under: str) -> Settings needs { std.sys.Fs } fails {
         let value = if given is .Some(x) { x.to_owned() } else if plain.get_view(key) is .Some(d) { d.to_owned() } else { std.json.Value.Null }
         out.push(Setting { set: given is .Some(_), key: key.clone(), value, kind: f.kind, about: f.about })
     }
-    for m in owners(opened("${home.root}/fleet.json")?) {
+    for m in owners(fleet) {
         for f in about_machine() {
             let given = m.get_view(f.key)
             out.push(Setting { key: "$MACHINES${name_in(m)}.${f.key}", value: if given is .Some(x) { x.to_owned() } else { std.json.Value.Null }, kind: f.kind.clone(), about: f.about.clone(), set: given is .Some(_) })
@@ -193,9 +203,8 @@ pub fn bundle_of_changes(text: str) -> Vec<Change> fails { Refused } {
 }
 
 pub fn apply(home: Home, changes: Vec<Change>, dry: bool) -> Applied needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
-    let (conf_path, fleet_path) = ("${home.root}/body.json", "${home.root}/fleet.json")
-    let conf = opened(conf_path)?
-    let fleet = opened(fleet_path)?
+    let (conf, conf_file) = opened(home, "body.json")?
+    let (fleet, fleet_file) = opened(home, "fleet.json")?
     let (conf_was, fleet_was) = (std.json.encode(conf), std.json.encode(fleet))
     for c in changes {
         let _ = kind_of(c.key)?
@@ -213,14 +222,12 @@ pub fn apply(home: Home, changes: Vec<Change>, dry: bool) -> Applied needs { std
     let keys = [c.key.clone() for c in changes]
     let changed = conf_now != conf_was || fleet_now != fleet_was
     if dry || !changed { return Applied { keys, changed, dry } }
-    try {
-        settle_in(home.root)?
-        let old: Vec<str> = []
-        for (path, was, now, stem) in [(conf_path, conf_was, conf_now, "body."), (fleet_path, fleet_was, fleet_now, "fleet.")] {
-            if was == now { continue }
-            if stamp(path) != 0 { old.push(retire(home, path, stem, "json")?) }
-            std.sys.Fs.write_atomic(path, "${std.json.format_pretty(now) ?? now.clone()}\n")?
-        }
-        Applied { keys, changed, old }
-    } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" } }
+    let old: Vec<str> = []
+    for (name, file, was, now, id, title) in [("body", conf_file, conf_was, conf_now, "settings", "Settings"), ("fleet", fleet_file, fleet_was, fleet_now, "machines", "Machines")] {
+        if was == now { continue }
+        let path = "${home.root}/$name.json"
+        let kept = save_whole(home, path, file, "${std.json.format_pretty(now) ?? now.clone()}\n", Outer { was: id.clone(), title: title.clone(), path: path.clone() }, "$name.", "json")?
+        if !kept.is_empty() { old.push(kept) }
+    }
+    Applied { keys, changed, old }
 }

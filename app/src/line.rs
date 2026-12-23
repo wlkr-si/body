@@ -199,7 +199,7 @@ pub fn user() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into())
 }
 
-fn send(request: &Value) -> std::io::Result<String> {
+pub fn send(request: &Value) -> std::io::Result<String> {
     let mut line = system::Line::connect(home().join("run/body.sock"))?;
     line.set_read_timeout(Some(Duration::from_secs(10)))?;
     line.set_write_timeout(Some(Duration::from_secs(2)))?;
@@ -209,9 +209,13 @@ fn send(request: &Value) -> std::io::Result<String> {
     Ok(reply)
 }
 
+pub fn tell(request: &Value) -> Result<Value, Failed> {
+    let reply = send(request).map_err(|_| Failed::Away)?;
+    serde_json::from_str(&reply).map_err(|_| Failed::Away)
+}
+
 pub fn ask<T: DeserializeOwned>(request: Value) -> Result<T, Failed> {
-    let reply = send(&request).map_err(|_| Failed::Away)?;
-    let value: Value = serde_json::from_str(&reply).map_err(|_| Failed::Away)?;
+    let value = tell(&request)?;
     if let Some(error) = value.get("error").and_then(Value::as_str) {
         return Err(Failed::Said(error.to_owned()));
     }

@@ -1,1 +1,1 @@
-Workspace { members: ["core", "probe", "engine", "cli"] }
+Workspace { members: ["core", "probe", "engine", "cli", "vendor/psychoscript"] }

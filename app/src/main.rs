@@ -3,8 +3,10 @@
 mod line;
 mod look;
 mod pages;
+mod rules;
 mod state;
 mod system;
+mod team;
 mod tray;
 mod view;
 
@@ -27,7 +29,7 @@ static FONTS: &[&[u8]] = &[
 
 fn keys(s: &mut Body, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
-        Key::Command(n @ '1'..='5') => {
+        Key::Command(n @ '1'..='6') => {
             tx.instant();
             s.go(TABS[n as usize - '1' as usize].0, tx);
         }
@@ -36,11 +38,12 @@ fn keys(s: &mut Body, event: &KeyEvent, tx: &mut Tx) -> bool {
             s.go(Tab::Memory, tx);
         }
         Key::Command('n') => s.compose(tx),
+        Key::Command('s') if s.tab == Tab::Context && s.rules.sheet.is_some() => rules::save(s, tx),
+        Key::Command('s') if s.tab == Tab::Yoke => team::save(s),
         Key::Command('w') => tx.close_window(),
         Key::Down if s.tab == Tab::Memory && s.draft.is_none() => s.step(1, tx),
         Key::Up if s.tab == Tab::Memory && s.draft.is_none() => s.step(-1, tx),
         Key::Escape if s.draft.is_some() => s.draft = None,
-        Key::Escape if s.me.is_some() => s.me = None,
         Key::Escape if s.notice.is_some() => s.notice = None,
         _ => return false,
     }
@@ -101,6 +104,7 @@ fn main() {
             ("fleet", |s| s.tab = Tab::Fleet),
             ("tools", |s| s.tab = Tab::Tools),
             ("context", |s| s.tab = Tab::Context),
+            ("yoke", |s| s.tab = Tab::Yoke),
             ("away", |s| s.away = true),
             ("compose", |s| {
                 s.tab = Tab::Memory;
@@ -108,7 +112,7 @@ fn main() {
             }),
             ("me", |s| {
                 s.tab = Tab::Context;
-                s.open_me();
+                rules::begin(s, rules::ME);
             }),
         ],
         ..AppSpec::without_init("Body", (1080.0, 760.0), view::view)
@@ -121,6 +125,7 @@ fn main() {
             s.signal.shown.store(shown, Ordering::Relaxed);
             if shown {
                 s.signal.wake();
+                s.back();
             }
         })
         .menu_item(MenuItem::new("New Memory", |s: &mut Body, tx: &mut Tx| s.compose(tx)).id("new").menu("File"));

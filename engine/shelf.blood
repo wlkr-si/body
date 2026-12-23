@@ -8,7 +8,12 @@ pub struct Shelf {
     priv round: u64 = 0
     priv looked: u64 = 0
     priv salt: u64 = 0
+    priv mark: u64 = 0
+    pub racks: Vec<Rack> = []
+    pub unread: Vec<str> = []
 }
+
+pub struct Rack { pub folder: str, pub name: str, pub from: str }
 
 @derive(Copy)
 priv struct Mark { stamp: u64, round: u64 }
@@ -24,6 +29,13 @@ pub fn Shelf.refresh(mut s: Shelf, home: Home, force: bool) needs { std.sys.Fs, 
     s.looked = now
     s.round += 1
     s.lists = Map.new()
+    s.unread = []
+    if s.mark != home.mark {
+        s.mark = home.mark
+        s.racks = racks(home)
+        for d in s.docs { if d.kind is .Rule { let _ = s.stamps.remove(d.path) } }
+        s.docs.retain({ d => !(d.kind is .Rule) })
+    }
     s.folder_of(home, "${home.root}/memory", .Own, "Body", "")
     let projects = "${home.user}/.claude/projects"
     for e in entries(projects) {
@@ -39,11 +51,24 @@ pub fn Shelf.refresh(mut s: Shelf, home: Home, force: bool) needs { std.sys.Fs, 
             s.one(home, "$base/${e.name}/SKILL.md", .Skill, "Skills", e.name)
         }
     }
-    for path in [".claude/CLAUDE.md", ".codex/AGENTS.md", ".gemini/GEMINI.md", ".config/opencode/AGENTS.md"] {
-        s.one(home, "${home.user}/$path", .Rule, "Rules", "")
+    for r in s.racks {
+        let found = try { std.sys.Fs.list(r.folder)? } catch { std.sys.IoError { kind, .. } => {
+            if !(kind is .NotFound) { s.unread.push(r.folder.clone()) }
+            continue
+        } }
+        for e in found {
+            if e.hidden || !e.name.ends_with(".md") || e.name == "MEMORY.md" { continue }
+            s.one(home, "${r.folder}/${e.name}", .Rule, r.from, r.name)
+        }
     }
+    let unread = s.unread.len()
+    for (path, name) in [(".claude/CLAUDE.md", "claude"), (".codex/AGENTS.md", "codex"), (".gemini/GEMINI.md", "gemini"), (".config/opencode/AGENTS.md", "opencode"), (".pi/agent/AGENTS.md", "pi")] {
+        s.one(home, "${home.user}/$path", .Rule, "Rules", name)
+    }
+    s.unread.truncate(unread)
     for source in home.config.sources {
         let path = home.full(source.path)
+        if source.kind == "rule" && !path.ends_with(".md") { continue }
         let shape: Shape = match source.kind { "rule" => .Rule, "skill" => .Skill, _ => .Note }
         let from = if source.from.is_empty() { leaf(path) } else { source.from.clone() }
         if path.ends_with(".md") { s.one(home, path, shape, from, "") } else { s.folder_of(home, path, shape, from, "") }
@@ -79,7 +104,11 @@ priv fn Shelf.one(mut s: Shelf, home: Home, path: str, shape: Shape, from: str, 
     } else {
         s.stamps.insert(path.clone(), Mark { stamp: now, round })
     }
-    let text = text_of(path)
+    let text = try { std.text.from_utf8_lossy(std.sys.Fs.read_regular_bounded(path, MOST_FILE)?.view_of()) } catch { std.sys.IoError { kind, .. } => {
+        let _ = s.stamps.remove(path)
+        if shape is .Rule && !(kind is .IsDir) { s.unread.push(path.clone()) }
+        return
+    } }
     let when = changed(path)
     match shape {
         .Own => s.own(path, text, when),
@@ -87,7 +116,7 @@ priv fn Shelf.one(mut s: Shelf, home: Home, path: str, shape: Shape, from: str, 
         .Groups => s.groups(home, path, text, when),
         .Sections => s.sections(path, text, when),
         .Skill => s.skill(path, text, when, hint),
-        .Rule => s.rule(path, text, when, from),
+        .Rule => s.rule(home, path, text, when, from, hint),
         .Note => {
             let front = body.Front.read(text)
             let name = leaf(path).replace(".md", "")
@@ -154,8 +183,9 @@ priv fn told_folder(projects: str, encoded: str) -> str needs { std.sys.Fs } {
         if !e.name.ends_with(".jsonl") { continue }
         let b = std.bytes.Bytes.new()
         try {
-            let fd = std.sys.Fs.open("$projects/$encoded/${e.name}", .Read)?
+            let fd = std.sys.Fs.open("$projects/$encoded/${e.name}", .ReadNonBlock)?
             defer std.sys.Fs.close_quiet(move fd)
+            if !(std.sys.Fs.stat_fd(fd)?.kind is .File) { continue }
             let _ = std.sys.Fs.read_at(fd, 0, 65536, mut b)?
         } catch { std.sys.IoError { .. } => continue }
         let text = std.text.from_utf8_lossy(b.view_of())
@@ -283,12 +313,61 @@ priv fn Shelf.skill(mut s: Shelf, path: str, text: str, when: u64, hint: str) {
     s.add(body.Doc { id, kind: .Skill, from: "Skills", title: name, about: front.about, text: front.body, path: path.clone(), changed: when })
 }
 
-priv fn Shelf.rule(mut s: Shelf, path: str, text: str, when: u64, from: str) {
-    let front = body.Front.read(text)
-    if body.first_line(front.body).is_empty() { return }
-    for d in s.docs { if d.kind is .Rule && d.text == front.body { return } }
-    let title = body.heading(front.body)
+priv fn racks(home: Home) -> Vec<Rack> needs { std.sys.Fs } {
+    let own = "${home.root}/rules"
+    let out: Vec<Rack> = [Rack { folder: own, name: "", from: "Body" }]
+    let given = [(home.full(s.path), s.from.clone()) for s in home.config.sources if s.kind == "rule" && !s.path.ends_with(".md")]
+    if !home.config.rules.is_empty() { given.push((home.full(home.config.rules), "")) }
+    for (path, label) in given {
+        let folder = std.path.normalize(path)
+        if !folder.starts_with("/") || left_alone(folder) || out.any({ r => r.folder == folder }) { continue }
+        let short = body.slug(leaf(folder))
+        let name = if out.any({ r => r.name == short }) { body.slug(home.short(folder)) } else { short }
+        out.push(Rack { from: if label.is_empty() { leaf(folder) } else { label.clone() }, folder, name })
+    }
+    out
+}
+
+pub fn rule_id(rack: str, file: str) -> str {
+    let name = file.replace(".md", "")
+    "rule/${body.slug(if rack.is_empty() { name } else { "$rack $name" })}"
+}
+
+pub fn Shelf.rack_of(s: Shelf, path: str) -> Option<Rack> {
+    let folder = above(path)
+    for r in s.racks { if r.folder == folder { return .Some(r.clone()) } }
+    .None
+}
+
+pub fn Shelf.mark_of(s: Shelf, path: str) -> str { if s.stamps.get_view(path) is .Some(m) { "${m.stamp}" } else { "" } }
+
+priv fn spread(path: str) -> u64 {
+    let n: u64 = 5381
+    for i in 0..path.len() { n = n.wrapping_mul(33).wrapping_add(path.byte(i).to_u64()) }
+    n % 1_000_000
+}
+
+priv fn Shelf.rule(mut s: Shelf, home: Home, path: str, text: str, when: u64, from: str, hint: str) needs { std.sys.Fs } {
+    let kept = s.rack_of(path) is .Some(_)
+    let ours = text.contains(body.CLOSES) && !agent_of(home, path).is_empty()
+    let front = body.Front.read(if ours { body.outside_block(text) } else { text.clone() })
+    if (ours && body.broken_block(text)) || (!kept && body.first_line(front.body).is_empty()) { return }
+    let twins = [d.path.clone() for d in s.docs if d.kind is .Rule && d.text == front.body]
+    if !kept && !twins.is_empty() {
+        let _ = s.stamps.remove(path)
+        return
+    }
+    for twin in twins {
+        if s.rack_of(twin) is .Some(_) { continue }
+        let _ = s.stamps.remove(twin)
+        s.docs.retain({ d => d.path != twin })
+    }
     let name = leaf(path)
-    let shown = if title.is_empty() { name.clone() } else { title }
-    s.add(body.Doc { id: "rule/${body.slug("${leaf(above(path))} ${name.replace(".md", "")}")}", kind: .Rule, from: from.clone(), title: shown, about: body.first_line(front.body), text: front.body, path: path.clone(), changed: when })
+    let title = if !front.name.is_empty() { front.name.clone() } else { body.heading(front.body) }
+    let id = rule_id(if kept || !hint.is_empty() { hint } else { leaf(above(path)) }, name)
+    if s.docs.any({ d => d.id == id }) { id = "$id-${spread(path)}" }
+    s.add(body.Doc {
+        id, kind: .Rule, from: from.clone(), title: if title.is_empty() { title_of(name.replace(".md", "")) } else { title },
+        about: if front.about.is_empty() { body.opening(front.body) } else { front.about.clone() }, text: front.body, path: path.clone(), changed: when,
+    })
 }

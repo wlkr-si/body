@@ -5,6 +5,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
 jobs=${BODY_JOBS:-4}
 mkdir -p build
+blood pkg fetch
 blood build body.cli.main --opt 3 -o build/body
 if [ "$(uname)" = Linux ]; then
   app=build/Body
@@ -19,7 +20,7 @@ if [ "$(uname)" = Linux ]; then
   exit
 fi
 app=build/Body.app
-window=app/target/release/Body
+window=${CARGO_TARGET_DIR:-app/target}/release/Body
 if [ "${1:-}" = "--core" ] && [ -x "$app/Contents/MacOS/Body" ]; then
   window=build/window
   cp "$app/Contents/MacOS/Body" "$window"

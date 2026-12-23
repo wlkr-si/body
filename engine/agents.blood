@@ -98,44 +98,7 @@ priv fn opencode(v: std.json.Value) -> Vec<Link> {
     named(mcp)
 }
 
-priv fn model(models: std.json.Value, provider: str, id: str) -> (str, str) {
-    let .Some(all) = models.get_view("providers") else { return (id.clone(), "") }
-    for i in 0..all.len() {
-        let .Some(p) = all.at_view(i) else { break }
-        if word(p, "id") != provider { continue }
-        let .Some(list) = p.get_view("models") else { continue }
-        for j in 0..list.len() {
-            let .Some(m) = list.at_view(j) else { break }
-            if word(m, "id") == id { return ("${word(m, "label")} (${word(p, "name")})", word(m, "tier")) }
-        }
-    }
-    (id.clone(), "")
-}
-
-priv fn crew(v: std.json.Value, models: std.json.Value, key: str) -> Vec<Crew> {
-    let out: Vec<Crew> = []
-    let .Some(list) = v.get_view(key) else { return out }
-    for i in 0..list.len() {
-        let .Some(m) = list.at_view(i) else { break }
-        let (label, tier) = model(models, word(m, "provider"), word(m, "model"))
-        let own = word(m, "tier")
-        out.push(Crew { label, tier: if own.is_empty() { tier } else { own }, use_for: word(m, "useFor") })
-    }
-    out
-}
-
 pub fn word(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(s) { s.as_str() ?? "" } else { "" } }
-
-priv fn yoke(path: str) -> Yoke needs { std.sys.Fs } {
-    let none = Yoke { installed: false, page: "", parallel: 0, orchestrators: [], workers: [] }
-    if path.is_empty() { return none }
-    let real = std.sys.Fs.resolve(path) ?? path.clone()
-    let raw = json("${above(real)}/team.json")
-    let v = if raw.get_view("team") is .Some(t) { t.to_owned() } else { raw.clone() }
-    let parallel = if v.get_view("parallel") is .Some(p) { p.as_u64() ?? 0 } else { 0 }
-    let models = json("${above(real)}/models.json")
-    Yoke { installed: true, page: word(v, "page"), parallel, orchestrators: crew(v, models, "orchestrators"), workers: crew(v, models, "workers") }
-}
 
 priv fn executor_apps(path: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
     let program = find(path, "executor")
@@ -175,7 +138,7 @@ pub fn Helper.look(path: str, apps_too: bool, old: Helper) -> Helper needs { std
     Helper { running, apps: if !running { [] } else if apps_too || !old.running { executor_apps(path) } else { old.apps.clone() } }
 }
 
-pub fn links(home: Home, path: str, helper: Helper) -> Links needs { std.sys.Fs } {
+pub fn links(home: Home, path: str, helper: Helper, catalog: Catalog) -> Links needs { std.sys.Fs } {
     let all: Vec<Agent> = []
     Agent.add(mut all, home, "Claude Code", ".claude.json", under(json("${home.user}/.claude.json"), "mcpServers"))
     Agent.add(mut all, home, "Codex", ".codex/config.toml", toml(text_of("${home.user}/.codex/config.toml")))
@@ -189,7 +152,7 @@ pub fn links(home: Home, path: str, helper: Helper) -> Links needs { std.sys.Fs 
     Links {
         agents: all,
         executor: Executor { installed: !find(path, "executor").is_empty(), running: helper.running, endpoint: "http://127.0.0.1:4312/mcp", used_by: used, apps: helper.apps.clone() },
-        yoke: yoke(find(path, "yoke")),
+        yoke: catalog.brief(home),
     }
 }
 

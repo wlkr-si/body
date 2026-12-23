@@ -75,3 +75,34 @@ priv fn linux_open_behind(app: str) needs { World } fails { body.engine.Refused,
 }
 
 priv fn linux_bring_forward() needs { World } fails { body.engine.Refused, std.sys.IoError } { hyprland("hl.dispatch(hl.dsp.focus({ window = \"class:$LABEL\" }))")? }
+
+priv const BWRAP: str = "/usr/bin/bwrap"
+priv const LINUX_CLOSED: [str; 7] = ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", ".local/share/Trash"]
+priv const DISPLAYS: str = "/tmp/.X11-unix"
+priv const LINUX_TEMPORARY: [str; 2] = ["/tmp", "/var/tmp"]
+
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.lstat(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false } }
+
+priv fn linux_walls(whole: str, own: str, open: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { body.engine.Refused } {
+    if !(std.sys.Fs.exists(BWRAP) ?? false) { fail body.engine.Refused { why: "A script needs bubblewrap to run programs safely, and it is not installed. Install the bubblewrap package.", code: "failed" } }
+    let out: Vec<str> = [BWRAP.clone(), "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-ipc", "--ro-bind", "/", "/", "--dev", "/dev"]
+    for t in LINUX_TEMPORARY { if is_folder(t) { out.append_move(["--bind", t.clone(), t.clone()]) } }
+    let shut = [m.clone() for m in body.distant(body.engine.text_of("/proc/self/mounts")) if !body.within("/run/user", m)]
+    for c in LINUX_CLOSED {
+        let at = body.engine.real("$whole/$c")
+        if !at.is_empty() && at != whole && !body.within(at, whole) && is_folder(at) { shut.push(at) }
+    }
+    if is_folder("$own/run") { shut.push("$own/run") }
+    if is_folder(DISPLAYS) { shut.push(DISPLAYS.clone()) }
+    shut = [s.clone() for s in shut if !shut.any({ o => o != s && body.within(o, s) })]
+    for s in shut { out.append_move(["--perms", "0111", "--tmpfs", s.clone()]) }
+    out.append_move(["--perms", "0555", "--tmpfs", "/run/user", "--dir", body.probe.IN_CAGE.clone()])
+    if std.sys.Env.var_non_empty("SSH_AUTH_SOCK") is .Some(key) { if key.starts_with("/run/user/") && (std.sys.Fs.exists(key) ?? false) { out.append_move(["--ro-bind", key.clone(), key.clone()]) } }
+    for f in open {
+        if LINUX_TEMPORARY.any({ t => body.within(t, f) }) || open.any({ o => o != f && body.within(o, f) }) { continue }
+        out.append_move(["--bind", f.clone(), f.clone()])
+    }
+    for s in shut { out.append_move(["--remount-ro", s.clone()]) }
+    out.append_move(["--remount-ro", "/run/user", "--"])
+    out
+}
