@@ -1,6 +1,6 @@
 ---
 name: body
-description: Ask Body who you are working for, what any agent has remembered, how busy this Mac is and which machine should run a job, or run, look at and drive the Body app by command. Use at the start of a task, before heavy work, before asking the person something they may have answered already, or when asked to set up, change, check or fix Body.
+description: Ask Body who you are working for, what any agent has remembered, how busy this Mac is and which machine should run a job. Change the rules every agent gets, what loads into a chat, the Yoke team or the scripts Body runs, or look at and drive the Body app by command. Use at the start of a task, before heavy work, before asking the person something they may have answered already, or when asked to set up, change, check or fix Body.
 ---
 
 # Body
@@ -23,41 +23,117 @@ body remember "The fact, why it matters and when to use it" --title "Short title
 - Run `now` before a build, an emulator or a large test run. When it says Overloaded, use `place` to pick another machine, or wait.
 - Remember one fact in each entry. The same title replaces the earlier version. Passwords and keys are refused: remember where they are kept instead.
 
-## Change it
+## Ask the person first
 
-Read first, and change only what the person asked for.
+Change only what they asked for, and try it with `--dry-run`. Ask before you turn an agent on or off, change what loads, edit a rule or who they are (`body me --set`), save the Yoke team, write a script or give it another program or folder, turn a script back on, forget a memory or stop the resident.
 
 ```sh
 body me
 body settings list
-body settings get machines.attic
 body settings set machines.attic.can docker,always-on --dry-run
 body settings apply changes.json --dry-run
+```
+
+## Agents
+
+Body writes a marked block in each global file it is turned on for, and keeps it current. In Claude Code and Codex it also adds a hook that tells each new chat about the machine and the project.
+
+```sh
+body agents
+body agents on claude codex --dry-run
+body agents off codex
+```
+
+The names are `claude`, `codex`, `gemini` (also Antigravity), `opencode` and `pi`. When Codex shows `waiting`, the person has to approve the hook: open Codex and enter `/hooks`. Never edit inside the block. Change the rule it came from.
+
+## What loads
+
+`always` puts the text in every chat, `needed` lists it to be read when relevant, `off` leaves it out.
+
+```sh
+body rules
+body rules load rule/releases needed --project lighthouse
+body rules load part/tools off
+```
+
+Every `always` entry costs tokens in every chat, so prefer `needed`. An entry limited to a project, and the live parts (`part/...`), reach only agents with a hook. `body rules load` without `--project` removes the project limit.
+
+## Edit a rule
+
+```sh
+body rules --json
+body read rule/releases --json
+body rules write new.md --id rule/releases --mark MARK --dry-run
+body rules write new.md --title "House style"
+body rules drop rule/releases
+```
+
+Take `mark` and `editable` from `rules` and `text` from `read`. Put the whole new text in a file and write it with the mark. Exit code 6 means it changed meanwhile: read it again and redo your edit. `--id me` edits who they are. A rule that is not editable belongs to another file: tell the person which.
+
+## The Yoke team
+
+`body yoke` prints the team to follow. To change it, take `team` from `body yoke settings`, edit it, keep its `updated` and save it. Choose providers, models and effort values from `models` in the same reply.
+
+```sh
+body yoke settings
+body yoke save team.json --dry-run
+```
+
+A pick is `{"provider","model","options":{}}`, with `useFor`, `tier` (`low`, `middle` or `top`) and `effort` (`{"option","min","max"}`) if wanted. Both `orchestrators` and `workers` need at least one, and `parallel` is 1 to 8.
+
+## Scripts
+
+A script is the body of an async function in Psychoscript. It returns the text to say, or nothing.
+
+```js
+const { vitals } = await body("now");
+const git = await run("git", ["status", "--short"], { cwd: "~/dev/lighthouse" });
+await write("~/dev/notes/status.txt", git.out);
+return vitals.disk_free < 20e9 ? "Under 20 GB free." : "";
+```
+
+```sh
+body scripts write disk-watch disk.js --about "Warns about disk" --runs start --program git --folder ~/dev/notes --dry-run
+body scripts run disk-watch
+body scripts
+body scripts show disk-watch
+```
+
+- `body(request)` can read anything and `remember`. `run(program, args, {cwd, input})` gives `{code, out, err}`. `read`, `write` and `list` work only inside its folders. `event` holds `by`, `folder`, `agent` and `session`. `console.log` is for your own notes. There are no imports and no other way out.
+- `--runs` is `hand`, `start`, `message`, `every 15m`, `every 2h` or `daily 09:00`. It has about 2 seconds at a chat's start, half a second with a message and 2 minutes by hand or on a schedule. What a `start` or `message` script returns goes into the chat.
+- A listed program runs with the person's own access, beyond the script's folders and on the network. Grant the narrowest program that does the job, and say what it is when you ask. A shell grants nearly everything.
+- To fix one, read the errors in `show`, then write it again with every option: what you leave out is cleared. Three failures in a row turn it off, and writing a new version turns it on again.
+- `body scripts off NAME`, `on` and `drop` do what they say. Files a script writes over are not kept.
+
+## Undo
+
+```sh
 body trash
 body restore ID
 ```
 
-Ask the person before changing who they are (`body me --set`), forgetting a memory or turning the resident off. Every change to a file keeps the earlier version in the trash.
+The trash holds earlier versions of settings, rules, who they are, memories, scripts and the team, and each agent file as it was before Body first wrote it or before it put back a block someone had edited. To undo a new rule or script, drop it.
 
 ## Look at it and drive it
 
 ```sh
 body shot now.png --page now --theme dark
-body shot --tree --page memory --do "type yoke" --do "key down"
+body shot --tree --page context
+body shot --tree --page memory --do "press search" --do "type yoke" --do "key down"
 body window show memory
 body window tree
 body window press new
 body window shot window.png
 ```
 
-- Start with `body shot --tree`. It opens no window and prints the name of everything that can be pressed, in brackets.
+- Start with `body shot --tree`. It opens no window and prints the name of everything that can be pressed, in brackets. It needs the resident.
 - `body window` drives the window the person sees. It stays behind their work. Use `--front` only when they ask to see it.
-- Presses are real, in `shot` too. To practise, set `BODY_HOME` to an empty folder and run `body serve` there.
+- Presses are real, in `shot` too. To practise, set both `HOME` and `BODY_HOME` to a scratch folder, set the `yoke` setting to a folder inside it and run `body serve` there.
 
 ## When something is wrong
 
-1. `body status` shows whether the resident is running, files it could not read, recent errors and the window.
+1. `body status` shows whether the resident is running, files it could not read, scripts it turned off and the window.
 2. `body logs` shows what the resident has said.
 3. `body restart` starts it again. Memories and settings are files, so nothing is lost.
 
-Exit codes: 1 failed, 2 not understood, 3 refused, 4 not found, 5 not running. The message says what to do next.
+Exit codes: 1 failed, 2 not understood, 3 refused, 4 not found, 5 not running, 6 changed since you read it. The message says what to do next.

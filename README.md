@@ -15,6 +15,8 @@ Claude Code remembers one thing, Codex another, and none of them know your Mac i
 - **Your other machines**, what they can do, and which one should run a job.
 - **What is connected**: MCP servers by agent, installed tools, [Executor](https://executor.sh) and its apps, and Yoke.
 
+It also gives them one set of rules, holds the team of models Yoke runs, and runs small scripts that agents write for you.
+
 Body is not an agent and has no model in it. You keep working in T3 Code, Claude Code, Codex or whatever you like.
 
 ```console
@@ -48,6 +50,55 @@ body connect codex
 
 For anything else that speaks MCP, including T3 Code, the server is `body mcp`.
 
+## One set of rules for every agent
+
+Each agent reads its own global file. Body can write all of them from one place: who you are, the rules you set to load always, a short list of things to read when needed, and how to ask Body for more. It writes nowhere until you turn an agent on.
+
+```sh
+body agents on claude codex gemini opencode pi --dry-run
+body agents on claude codex
+```
+
+| Agent | Global file | Live facts in chats |
+| --- | --- | --- |
+| Claude Code | `~/.claude/CLAUDE.md` | Yes |
+| Codex | `~/.codex/AGENTS.md` | Yes, once you approve the hook: open Codex and enter `/hooks` |
+| Gemini and Antigravity | `~/.gemini/GEMINI.md` | No |
+| OpenCode | `~/.config/opencode/AGENTS.md` | No |
+| Pi | `~/.pi/agent/AGENTS.md` | No |
+
+Body keeps to its own marked block and leaves the rest of each file as it was. `body agents off claude` takes the block out again.
+
+You decide what loads: **always**, **when needed** or **never**, everywhere or only in the projects you name. That goes for rules, memories, skills and the live facts.
+
+```sh
+body rules
+body rules load rule/releases needed --project lighthouse
+body rules write house-style.md --title "House style"
+```
+
+In Claude Code and Codex, a new chat is also told how busy the machine is, how much disk is left, what your other machines can do and what has been remembered about the project. After that Body stays quiet, except when the machine gets overloaded or the disk gets low, and when either is fine again. Anything limited to a project reaches only these two.
+
+## Your Yoke team
+
+Yoke runs a job through a team of models. Body keeps the team on its own page: who leads, who works and how many at once, chosen from the models T3 Code knows about. `body yoke` prints it for agents, and `body window show yoke` opens the page.
+
+## Scripts
+
+Agents can write small [Psychoscript](https://github.com/anomalyco/psychoscript) scripts that run when a chat starts, with a message, on a schedule or by hand.
+
+```js
+const { vitals } = await body("now");
+return `${(vitals.disk_free / 1e9).toFixed(0)} GB free`;
+```
+
+```sh
+body scripts write disk disk.js --runs "daily 09:00"
+body scripts run disk
+```
+
+A script gets only the programs and folders listed for it, and Body turns it off after three failures in a row. **A listed program runs with your own access**: it is not held to the script's folders and it can use the network, so read a script before you let it have a shell.
+
 ## What agents get
 
 | MCP tool | Command | What it answers |
@@ -59,7 +110,7 @@ For anything else that speaks MCP, including T3 Code, the server is `body mcp`.
 | `machine` | `body now` | How busy this machine is, and with what |
 | `where_to_run` | `body place android windows` | Which machine fits a job, and why the others don't |
 
-`body trend`, `body fleet`, `body links`, `body stack`, `body me`, `body trash` and `body status` cover the rest of what the app shows.
+`body trend`, `body fleet`, `body links`, `body stack`, `body me`, `body rules`, `body agents`, `body yoke`, `body scripts`, `body trash` and `body status` cover the rest of what the app shows.
 
 ## Everything works from a terminal
 
@@ -68,6 +119,9 @@ An agent can set Body up, use it, look at it and fix it without touching the mou
 | To do this | Run |
 | --- | --- |
 | Say who you are | `body me --set -` and give it the text |
+| Turn an agent on or off | `body agents on codex`, `body agents off codex` |
+| Change what loads | `body rules`, then `body rules load ID always`, `needed` or `off` |
+| Read and fix a script | `body scripts show NAME`, then `body scripts write NAME FILE` |
 | Change any setting | `body settings list`, then `body settings set machines.attic.can docker,always-on` |
 | Change many at once, all or none | `body settings apply changes.json` |
 | See what a change would do first | Add `--dry-run` to any command that changes a file |
@@ -80,13 +134,13 @@ An agent can set Body up, use it, look at it and fix it without touching the mou
 | Open the real window behind your work | `body window show memory` |
 | Use the real window | `body window tree`, then `press`, `type`, `key`, `scroll`, `wait`, `shot` or `hide` |
 
-Nothing takes the mouse or keyboard, and only `body window show --front` takes the front. No command stops to ask a question. Nothing you have told Body is ever deleted, so there is no `--yes`. Commands that answer take `--json`, errors included, and each kind of error has its own exit code. Asking for something that is already so succeeds and says `"changed":false`.
+Nothing takes the mouse or keyboard, and only `body window show --front` takes the front. No command stops to ask a question. What Body replaces or removes of yours goes to its trash, so there is no `--yes`. Commands that answer take `--json`, errors included, and each kind of error has its own exit code, such as 6 when something changed since you read it. Asking for something that is already so succeeds and says `"changed":false`.
 
-Steps press the real buttons and change your real memories. To practise, set `BODY_HOME` to another folder and run `body serve` there.
+Steps press the real buttons and change your real files. To practise, set both `HOME` and `BODY_HOME` to another folder and run `body serve` there. If you use Yoke, also set the `yoke` setting to a folder inside it, or Body still finds your real team.
 
 ## What it reads
 
-Body never copies your files. It reads them where they are and notices when they change.
+Body reads your files where they are and notices when they change. It copies one only to keep the earlier version before changing it.
 
 | Source | Where |
 | --- | --- |
@@ -96,6 +150,9 @@ Body never copies your files. It reads them where they are and notices when they
 | Rules | Each agent's own instructions file |
 | MCP server names | Claude Code, Codex, OpenCode, Cursor, Gemini, Antigravity and T3 Code settings |
 | Other machines | `tailscale status`, if you use Tailscale |
+| Executor | Its local address and `executor apps list` |
+| Yoke models | What T3 Code keeps about its models, and Yoke's own files |
+| Codex hook approval | `~/.codex/config.toml` |
 
 Its own folder is `~/.body`, plain files you can edit by hand or by command. Body follows either:
 
@@ -103,39 +160,63 @@ Its own folder is `~/.body`, plain files you can edit by hand or by command. Bod
 | --- | --- |
 | `me.md` | Who you are and how to work with you. Agents get it word for word. |
 | `fleet.json` | What each machine is for, what it can do and how to reach it |
-| `body.json` | More folders to read, projects whose preferences apply everywhere, and files to point agents at |
+| `body.json` | Settings: what loads, which agents are on, more folders to read, and files to point agents at |
 | `memory/` | What was remembered through Body, one Markdown file for each fact |
+| `rules/` | Your rules, one Markdown file each |
+| `scripts/` | Each script and what it may use |
+| `trash/` | Earlier versions |
 
-[examples/home](examples/home) has one of each.
+[examples/home](examples/home) is a small made-up one.
 
 ## Private by default
 
-- Nothing leaves the machine. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open. The window listens on a second one in the same folder, so other programs you run can read and press what is in it.
-- Body needs no macOS permissions. It never opens your Desktop, Documents, Downloads, cloud folders or other drives to work out where a project lives. If you add a folder in one of those as a source, macOS asks you once.
-- From agent settings Body reads server names and whether they are on. Commands, addresses, headers and keys are never passed on.
-- Body refuses to remember anything that looks like a key, and hides anything that looks like one in what it reads. That is a safety net, not a vault: it knows common key shapes and will miss others.
+- Body sends nothing off the machine by itself. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open. The window listens on a second one in the same folder, so other programs you run can read and press what is in it.
+- What an agent reads from Body, in its global file, in a chat or by asking, goes wherever that agent sends its chats, usually to its model provider.
+- A script's listed programs run with your own access, so they can reach the network and your files. They cannot write in Body's folder, reach its socket or open the folders below.
+- Body needs no macOS permissions. It never opens your Desktop, Documents, Downloads, cloud folders or other drives to work out where a project lives. If you add a source in one of those, macOS asks you once.
+- From agent settings it passes on only the names of MCP servers and whether they are on. Commands, addresses, headers and keys are never passed on.
+- Body refuses to remember anything that looks like a key, and hides anything that looks like one in what it reads and writes for agents. That is a safety net, not a vault: it knows common key shapes and will miss others.
 - Any agent you connect can read every memory Body can. Connect the ones you trust with that.
+
+Outside its own folder, this is everything Body changes:
+
+| What | When |
+| --- | --- |
+| Its marked block in an agent's global file, from the table above | While that agent is on: kept current after a change and about once a minute. Turning it off takes the block out, and removes the file if Body made it and nothing else is in it |
+| Its own hook in `~/.claude/settings.json` and `~/.codex/hooks.json` | While that agent is on. Turning it off takes the hook out |
+| A rule file in a rules folder you pointed it at | When you change, add, remove or restore that rule |
+| Yoke's `team.json` | When you save or restore the team |
+| `~/Library/LaunchAgents/si.wlkr.body.plist` | `body up` and `body restart` write it, `body down` removes it |
+| `~/Applications/Body.app` and `~/.local/bin/body` | `tools/install` |
+| An agent's MCP settings | `body connect`, which asks the agent's own command to add Body |
+| Folders listed for a script, and whatever its programs touch | When that script runs |
+| A picture | Where you tell `shot` or `window shot` to write it |
+| Any file above that has an earlier version in the trash | When you bring it back with `body restore` |
+
+If one of those agent files is a link, Body writes to the file it points at. The first time Body writes one, it keeps a copy in its trash exactly as it was, anything secret in it included. What a script writes over is not kept.
 
 ## Fast
 
-Measured on an M1 Max with 383 memories and 136 skills. [How these were measured](docs/performance.md).
+Measured on an M1 Max with a made-up home of 383 memories, 136 skills and 10 rules. [How these were measured](docs/performance.md).
 
 | | |
 | --- | --- |
 | Full briefing for an agent | 0.16 ms |
-| Search across everything | 2.3 ms |
-| `body now`, start to finish | 6.7 ms |
-| Resident memory | 14 MB |
-| Resident processor use at rest | 0.15% of one core |
+| Search across everything | 1.0 ms |
+| `body now`, start to finish | 5.7 ms |
+| What a chat's start waits for, with no scripts | 5.8 ms |
+| Resident memory | 6 MB |
+| Resident processor use at rest | 0.13% of one core |
 
 ## Limits
 
 - Body runs on one machine. It knows whether your other machines are online and what you said they can do. It does not know how busy they are, and it does not run anything on them.
 - Processor use by processes that belong to macOS or another user shows as one line.
+- Gemini, Antigravity, OpenCode and Pi get the global file only: no live facts, warnings or chat scripts.
 - [Blood](https://blood-lang.org) and [Rune](https://github.com/anomalyco/rune) are both pre-release. Body uses neither Blood's cryptography nor its TLS.
 
 ## Inside
 
-The engine, command line, MCP server and resident are one Blood program. The window is Rust, drawn by Rune. [How it fits together](docs/architecture.md).
+The engine, command line, MCP server and resident are one Blood program, and scripts run on Psychoscript inside it. The window is Rust, drawn by Rune. [How it fits together](docs/architecture.md).
 
 Found something wrong? [Open an issue](https://github.com/wlkr-si/body/issues). MIT licensed.

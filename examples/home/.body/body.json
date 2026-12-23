@@ -4,6 +4,19 @@
   "general": [
     "~"
   ],
+  "loads": [
+    {
+      "id": "rule/writing",
+      "load": "always"
+    },
+    {
+      "id": "rule/releases",
+      "load": "needed",
+      "projects": [
+        "lighthouse"
+      ]
+    }
+  ],
   "pointers": [
     {
       "title": "Preferred languages and tools",

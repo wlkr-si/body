@@ -2,10 +2,13 @@
 
 ```
 agents ── MCP ──┐
+chats ── hooks ─┤
 you ── command ─┼── body.sock ── resident ── engine ──┬── probe    the macOS kernel
 Body.app ───────┘                                     ├── shelf    memories, skills, rules
    │                                                  ├── links    agent settings, Executor, Yoke
-window.sock ── body window                            └── fleet    fleet.json and Tailscale
+window.sock ── body window                            ├── fleet    fleet.json and Tailscale
+                                                      ├── publish  each agent's global file
+                                                      └── scripts  kept here, run by `body`
 ```
 
 | Folder | Language | What it holds |
@@ -13,7 +16,7 @@ window.sock ── body window                            └── fleet    fle
 | `core/` | Blood | Decisions with no files, clock or network: judging how busy a machine is, search, placing a job, writing the briefing, hiding keys |
 | `probe/` | Blood | Processor, memory, disk, heat, battery and processes, straight from the kernel |
 | `engine/` | Blood | Reads files, keeps state and answers requests |
-| `cli/` | Blood | The `body` command, the MCP server, the resident and login setup |
+| `cli/` | Blood | The `body` command, the MCP server, the resident, chat hooks, the script runner and login setup |
 | `app/` | Rust and Rune | The window and menu bar item |
 | `vendor/` | Blood | Psychoscript, unchanged apart from where it finds `regex`; its package cannot be fetched by commit because its workspace is in a subfolder |
 
@@ -25,7 +28,7 @@ Every surface sends the same thing: one line of JSON with an `ask` field, answer
 body ask '{"ask":"place","needs":["windows"],"heavy":true}'
 ```
 
-The window has no powers of its own: whatever it can do, a request can do. A request that changes a file takes `"dry":true` to say what it would do. A refusal comes back as `{"error":"…","code":"not-found"}`, and the code sets the command's exit code. `body describe` prints both lists from the same tables the program runs on. If the resident is not running, the `body` command answers by itself; it only loses the history.
+The window has no powers of its own: whatever it can do, a request can do. A request that changes a file takes `"dry":true` to say what it would do. A refusal comes back as `{"error":"…","code":"not-found"}`, and the code sets the command's exit code. `body describe` prints both lists from the same tables the program runs on. A change based on something that has moved on, such as a rule edited by someone else, is refused with `conflict`. If the resident is not running, the `body` command answers by itself, but there is no history, no warning in a chat and no scheduled script.
 
 ## Seeing and pressing the window
 
@@ -35,15 +38,23 @@ Rune can describe and drive a window over a socket, so Body uses that and adds n
 
 `body window raw METHOD PARAMS` passes anything else straight to Rune, such as `record.start` or `a11y.audit`.
 
+## What a chat gets
+
+The text comes in two halves. The standing half changes only when you change something: who you are, what loads always and everywhere, a list of what to read when needed and how to ask Body. It goes in each agent's global file, inside a marked block, and nothing outside the block is touched. The live half is true only now: the machine, the disk, the other machines, what is remembered about the project, entries limited to this project and what `start` scripts said. A hook adds it as a chat starts. `body context` gives both.
+
+Claude Code and Codex have hooks Body can use. With later messages the hook says nothing unless the machine has become overloaded or the disk low, or either has recovered, or a `message` script has something to say. A hook never breaks a chat: if anything goes wrong it prints nothing, and it does not wait long for a slow script.
+
+Body writes an agent's files only while that agent is turned on. The resident rewrites them after a change and checks them about once a minute.
+
 ## Changing and undoing
 
-Body never deletes. Replacing or forgetting a memory, or changing who you are, moves the earlier file to `~/.body/trash` with the time in its name. Restoring moves it back and puts whatever it replaces in the trash, so a restore can be undone too.
+Replacing, dropping or forgetting something you told Body keeps the earlier version in `~/.body/trash` with the time in its name: settings, memories, rules, who you are, the Yoke team and scripts. So does the first change to an agent's file, and putting back a block someone edited. Ordinary refreshes of the block keep no copy, because it is built from things that do. Restoring puts whatever it replaces in the trash, so a restore can be undone too. Files a script writes are the exception: nothing is kept of those.
 
 Settings are `body.json` and `fleet.json` seen as one list of keys. The list is built from the structures the program reads, so a setting cannot exist without a key. A change is checked against both files before either is written, and a file Body cannot read is never written over.
 
 ## The resident
 
-One process and one loop. It takes a reading every five seconds, keeps 24 hours of them in memory and writes them to disk every five minutes, 16 bytes each. Anything that can be slow, such as Tailscale, Executor or asking 30 tools for their version, happens on a second thread, so a request never waits for it.
+One process and one loop. It takes a reading every five seconds, keeps 24 hours of them in memory and writes them to disk every five minutes, 16 bytes each. Anything that can be slow, such as Tailscale, Executor, asking 30 tools for their version or a scheduled script, happens on a second thread, so a request never waits for it. Scheduled scripts run one at a time.
 
 ## Judging a machine
 
@@ -55,7 +66,11 @@ Body adds up processor time for each process between two readings, then walks up
 
 ## Running a script
 
-A script runs in a short-lived `body` process, never in the resident. Psychoscript has no files, network or processes of its own, so `cli/run.blood` hands it five things: `body`, `run`, `read`, `write` and `list`. Every path is followed link by link and checked before anything is opened. Programs run inside a macOS sandbox that cannot write in Body's folder, reach its socket or open a folder macOS guards. Scripts for a chat run side by side, each in its own process, so one that breaks or hangs cannot stop the chat.
+A script runs in a short-lived `body` process, never in the resident. Psychoscript has no files, network or processes of its own, so `cli/run.blood` hands it five things: `body`, `run`, `read`, `write` and `list`. `body` can read and remember, and change nothing else. `read`, `write` and `list` stay inside the folders listed for the script, with every path followed link by link and checked before anything is opened. `run` starts only the programs listed for it.
+
+A listed program is not held to those folders. It runs with your own access, network included, inside a macOS sandbox that only stops it writing in Body's folder, reaching Body's socket or opening a folder macOS guards.
+
+Scripts for a chat run side by side, each in its own process, so one that breaks or hangs cannot stop the chat. Every script has a time limit, and three failed runs in a row turn it off.
 
 ## Folders it leaves alone
 
@@ -63,7 +78,7 @@ macOS asks before a program looks in Desktop, Documents, Downloads, cloud folder
 
 ## Search
 
-A few hundred small files fit in memory, so there is no index to build or go stale. Body checks which files changed, reads only those and scores every entry by how rare each word is and where it appears. Memories come before skills, the current project comes first, and anything scoring under a tenth of the best match is left out.
+A few hundred small files fit in memory, so there is no index to build or go stale. Body checks which files changed, reads only those and scores every entry by how rare each word is and where it appears. Memories come before skills, the current project comes first, and anything scoring under a tenth of the best match is left out. So is anything you set never to load.
 
 ## What comes next
 
