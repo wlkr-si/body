@@ -1,11 +1,12 @@
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+
+use crate::system;
 
 #[derive(Clone, Default, Deserialize)]
 pub struct Vitals {
@@ -199,7 +200,7 @@ pub fn user() -> PathBuf {
 }
 
 fn send(request: &Value) -> std::io::Result<String> {
-    let mut line = UnixStream::connect(home().join("run/body.sock"))?;
+    let mut line = system::Line::connect(home().join("run/body.sock"))?;
     line.set_read_timeout(Some(Duration::from_secs(10)))?;
     line.set_write_timeout(Some(Duration::from_secs(2)))?;
     line.write_all(format!("{request}\n").as_bytes())?;
@@ -222,8 +223,7 @@ pub fn simple<T: DeserializeOwned>(what: &str) -> Result<T, Failed> {
 }
 
 pub fn program() -> PathBuf {
-    let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("Helpers/body")));
-    match beside {
+    match std::env::current_exe().ok().and_then(|window| system::command(&window)) {
         Some(path) if path.exists() => path,
         _ => user().join(".local/bin/body"),
     }

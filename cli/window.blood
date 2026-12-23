@@ -42,12 +42,20 @@ pub fn window_door() -> str needs { std.sys.Env } { "${home()}/run/window.sock" 
 
 pub fn bundle_of() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let me = std.sys.Fs.resolve(std.sys.Process.self_path() ?? "") ?? ""
-    let spots = [me.replace("/Contents/Helpers/body", ""), "${std.sys.Env.var("HOME") ?? ""}/Applications/Body.app", "/Applications/Body.app"]
-    for spot in spots {
-        if spot.ends_with(".app") && (std.sys.Fs.exists("$spot/Contents/MacOS/Body") ?? false) { return spot.clone() }
+    let user = std.sys.Env.var("HOME") ?? ""
+    for spot in (if std.os.target() is .Linux { linux_apps(me, user) } else { mac_apps(me, user) }) {
+        if std.sys.Fs.exists(app_program(spot)) ?? false { return spot.clone() }
     }
     ""
 }
+
+priv fn app_program(app: str) -> str { if std.os.target() is .Linux { linux_app_program(app) } else { mac_app_program(app) } }
+
+pub fn guide_of(app: str) -> str { if std.os.target() is .Linux { "$app/SKILL.md" } else { "$app/Contents/Resources/SKILL.md" } }
+
+priv fn open_behind(app: str) needs { World } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_open_behind(app)? } else { mac_open_behind(app)? } }
+
+priv fn bring_forward(door: str) needs { World } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_bring_forward()? } else { mac_bring_forward(door)? } }
 
 priv fn bundle() -> str needs { World } fails { body.engine.Refused } {
     let found = bundle_of()
@@ -61,7 +69,7 @@ priv fn flag(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(
 
 priv fn count(v: std.json.Value, key: str) -> u64 { if v.get_view(key) is .Some(x) { (x.as_f64() ?? 0.0).to_u64() } else { 0 } }
 
-pub fn rune(door: str, method: str, params: str) -> std.json.Value needs { World } fails { body.engine.Refused } {
+pub fn rune(door: str, method: str, params: str) -> std.json.Value needs { std.sys.Unix, std.sys.Net, std.sys.Clock } fails { body.engine.Refused } {
     let reply = try { talk(door, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":${std.json.encode(method)},\"params\":$params}")? } catch {
         Gone { .. } => fail body.engine.Refused { why: "Body's window is not running. Open it with: body window show", code: "not-running" }
     }
@@ -250,9 +258,22 @@ pub fn clear_way(path: str, replace: bool) needs { World } fails { body.engine.R
     try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => fail body.engine.Refused { why: "Could not replace $path.", code: "failed" } }
 }
 
-pub fn snap(door: str, path: str) -> Picture needs { World } fails { body.engine.Refused } {
+pub fn snap(door: str, path: str) -> Picture needs { std.sys.Unix, std.sys.Net, std.sys.Clock } fails { body.engine.Refused } {
     let v = rune(door, "snap", "{\"path\":${std.json.encode(path)}}")?
     Picture { path: read(v, "path"), width: count(v, "width"), height: count(v, "height") }
+}
+
+pub fn snap_open(door: str, path: str) -> Picture needs { World } fails { body.engine.Refused } {
+    scope {
+        let work = fork { try snap(door, path) }
+        for _try in 0..60u64 {
+            if (try std.tasks.sleep(std.time.millis(40))).is_err() { break }
+            if std.sys.Fs.exists(path) ?? false { break }
+            if (try rune(door, "wait", "{\"idle\":true,\"timeout\":0.2}")) is .Err(r) && r.code == "not-running" { break }
+        }
+        let taken = work.join_ok()
+        taken?
+    }
 }
 
 pub fn seen(door: str) -> str needs { World } fails { body.engine.Refused } { screen(door)?.outline() }
@@ -285,20 +306,17 @@ pub fn gone_from(door: str) needs { World } {
 pub fn open_window(page: str, front: bool) -> Window needs { World } fails { body.engine.Refused, std.sys.IoError } {
     let wanted = if page.is_empty() { "" } else { page_named(page)? }
     let app = bundle()?
-    let args: Vec<str> = ["-g", "--env", "RUNE_OPEN_INACTIVE=1"]
-    if std.sys.Env.var_non_empty("BODY_HOME") is .Some(root) { args.append_move(["--env", "BODY_HOME=$root"]) }
-    args.append_move(["-a", app.clone()])
     if !look_at_window().open {
         if (try rune(window_door(), "quit", "{\"confirm\":true}")).is_ok() { gone_from(window_door()) }
         for round in 0..200u64 {
-            if round % 30 == 0 && (try rune(window_door(), "hello", "{}")).is_err() { let _ = launch("/usr/bin/open", args.clone())? }
+            if round % 30 == 0 && (try rune(window_door(), "hello", "{}")).is_err() { open_behind(app)? }
             if look_at_window().open { break }
             std.time.sleep(std.time.millis(50))
         }
     }
     let door = window_door()
     if !wanted.is_empty() { act(door, .Show { page: wanted })? }
-    if front { let _ = rune(door, "window.foreground", "{\"confirm\":true}")? }
+    if front { bring_forward(door)? }
     let now = look_at_window()
     if !now.open { fail body.engine.Refused { why: "Body's window did not open within ten seconds.", code: "failed" } }
     now
@@ -330,7 +348,7 @@ pub fn offscreen(shot: Shoot) -> (Picture, str) needs { World } fails { body.eng
     if !shot.theme.is_empty() { args.append_move(["--theme", shot.theme.clone()]) }
     if !shot.page.is_empty() && !real { args.append_move(["--scene", shot.page.clone()]) }
     scope {
-        let work = fork { try launch("$app/Contents/MacOS/Body", args.clone()) }
+        let work = fork { try launch(app_program(app), args.clone()) }
         let done = try pose(door, shot, steps)
         let _ = rune(door, "quit", "{\"confirm\":true}") ?? std.json.Value.Null
         let ended = work.join_ok()

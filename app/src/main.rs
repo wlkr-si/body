@@ -4,11 +4,10 @@ mod line;
 mod look;
 mod pages;
 mod state;
+mod system;
 mod tray;
 mod view;
 
-use std::os::unix::fs::DirBuilderExt;
-use std::os::unix::net::UnixStream;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
@@ -55,8 +54,7 @@ fn arguments(headless: bool) -> Vec<String> {
     }
     let run = line::home().join("run");
     let door = run.join("window.sock");
-    let ready = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&run).is_ok();
-    if ready && UnixStream::connect(&door).is_err() {
+    if system::private_folder(&run) && system::Line::connect(&door).is_err() {
         given.extend(["--inspect-socket".to_owned(), door.display().to_string()]);
     }
     given

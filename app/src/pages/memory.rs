@@ -117,7 +117,8 @@ fn composer(draft: &Draft, k: Look) -> El {
     )))
 }
 
-pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
+pub fn view(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
+    let wide = cx.window_width() >= 680.0;
     let input = text_input(&s.query, look::LEAD)
         .key("search")
         .label("Search memories, skills and rules")
@@ -151,9 +152,7 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
             entry(k, hit, s.picked.as_deref() == Some(hit.id.as_str()))
         },
     );
-    let list = col()
-        .w(340.0)
-        .h_full()
+    let list = if wide { col().w(340.0).h_full() } else { col().w_full().h(236.0) }
         .gap(10.0)
         .child(row().w_full().justify_between().center_y().child(kinds).child(text(format!("{count}")).font(look::SMALL).color(k.faint)))
         .child(
@@ -172,6 +171,8 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
         Some(draft) => composer(draft, k),
         None => reader(s, k),
     };
+    let page = col().key("page").grow(1.0).scroll(ScrollSpec::default()).scroll_edge_fade(20.0);
+    let page = if wide { page.min_w(0.0).h_full() } else { page.min_h(0.0).w_full() };
     col()
         .key("memory")
         .w_full()
@@ -188,12 +189,11 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
                 .child(look::button(k, "new", "New memory", true, |s, tx| s.compose(tx)).h(40.0)),
         )
         .child(
-            row()
+            if wide { row().gap(32.0) } else { col().gap(24.0) }
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .gap(32.0)
-                .child(list)
-                .child(col().key("page").grow(1.0).min_w(0.0).h_full().scroll(ScrollSpec::default()).scroll_edge_fade(20.0).child(right)),
+                .children((wide || s.draft.is_none()).then_some(list))
+                .child(page.child(right)),
         )
 }

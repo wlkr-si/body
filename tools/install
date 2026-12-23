@@ -2,6 +2,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tools/bundle "$@"
+if [ "$(uname)" = Linux ]; then
+  share=${XDG_DATA_HOME:-$HOME/.local/share}
+  target=$share/body
+  body=$target/bin/body
+  icons=$share/icons/hicolor/scalable/apps
+  mkdir -p "$share/applications" "$icons" "$HOME/.local/bin"
+  open=no
+  if "$body" window --json 2>/dev/null | grep -q '"open":true'; then open=yes; fi
+  "$body" window quit >/dev/null 2>&1 || true
+  rm -rf "$target"
+  cp -R build/Body "$target"
+  cp app/assets/linux/*.svg "$icons/"
+  sed "s|@APP@|$target|" app/body.desktop > "$share/applications/si.wlkr.body.desktop"
+  ln -sfn "$body" "$HOME/.local/bin/body"
+  "$body" restart
+  if [ "$open" = yes ]; then "$body" window show; fi
+  echo "Body is in $target. Open it from the launcher, or run: body context"
+  exit
+fi
 target=${BODY_APPLICATIONS:-$HOME/Applications}
 body="$target/Body.app/Contents/Helpers/body"
 mkdir -p "$target" "$HOME/.local/bin"

@@ -49,3 +49,29 @@ priv fn linux_end() needs { World } fails { std.sys.IoError } {
     std.sys.Fs.remove(linux_spot())?
     let _ = systemd(["daemon-reload"])?
 }
+
+priv fn linux_apps(me: str, user: str) -> Vec<str> needs { std.sys.Env } {
+    [me.replace("/bin/body", ""), "${std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "$user/.local/share"}/body"]
+}
+
+priv fn linux_app_program(app: str) -> str { "$app/bin/body-window" }
+
+priv fn hyprland(call: str) needs { std.sys.Process, std.sys.Env } fails { body.engine.Refused, std.sys.IoError } {
+    let args: Vec<str> = if std.sys.Env.var_non_empty("HYPRLAND_INSTANCE_SIGNATURE") is .Some(_) { [] } else { ["-i", "0"] }
+    args.append_move(["eval", call.clone()])
+    let said = launch("/usr/bin/hyprctl", args)?.stdout.trim()
+    if said != "ok" { fail body.engine.Refused { why: "Hyprland did not answer, so the window stays as it is: $said", code: "failed" } }
+}
+
+priv fn in_shell(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+
+priv fn in_lua(text: str) -> str { "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}\"" }
+
+priv fn linux_open_behind(app: str) needs { World } fails { body.engine.Refused, std.sys.IoError } {
+    let line = "exec env "
+    if std.sys.Env.var_non_empty("BODY_HOME") is .Some(root) { line.push("${in_shell("BODY_HOME=$root")} ") }
+    line.push(in_shell(linux_app_program(app)))
+    hyprland("hl.exec_cmd(${in_lua(line)}, { workspace = \"emptynm silent\", no_initial_focus = true })")?
+}
+
+priv fn linux_bring_forward() needs { World } fails { body.engine.Refused, std.sys.IoError } { hyprland("hl.dispatch(hl.dsp.focus({ window = \"class:$LABEL\" }))")? }

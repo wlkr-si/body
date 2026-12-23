@@ -1,8 +1,33 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
-xcrun actool "$PWD/app/assets/Body.icon" --compile "$out" --app-icon Body --platform macosx --target-device mac \
-  --minimum-deployment-target 15.0 --output-partial-info-plist "$out/partial.plist" --errors --warnings >/dev/null
-cp "$out/Assets.car" "$out/Body.icns" app/assets/
+linux=app/assets/linux
+shapes() { sed 's/.*<g[^>]*>\(.*\)<\/g>.*/\1/' "app/assets/Body.icon/Assets/$1.svg"; }
+cat > "$linux/si.wlkr.body.svg" <<END
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <linearGradient id="tile" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e6e6e8"/></linearGradient>
+  <rect x="64" y="64" width="896" height="896" rx="201" fill="url(#tile)"/>
+  <g transform="translate(64 64) scale(.875)">
+    <g fill="#0f0f12">$(shapes head)$(shapes ribs)</g>
+    <g fill="#08cc61">$(shapes pulse)</g>
+  </g>
+</svg>
+END
+bar() { echo "  <rect x=\"$1\" y=\"$2\" width=\"$3\" height=\"7\" rx=\"3.5\"$([ "$4" -gt "$lit" ] && echo ' opacity=".35"')/>"; }
+for lit in 0 1 2 3; do
+  cat > "$linux/si.wlkr.body-$lit-symbolic.svg" <<END
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
+  <circle cx="22" cy="7" r="5.5"/>
+$(bar 3 15 38 3)
+$(bar 7.5 25 29 2)
+$(bar 12 35 20 1)
+</svg>
+END
+done
+if [ "$(uname)" = Darwin ]; then
+  out=$(mktemp -d)
+  trap 'rm -rf "$out"' EXIT
+  xcrun actool "$PWD/app/assets/Body.icon" --compile "$out" --app-icon Body --platform macosx --target-device mac \
+    --minimum-deployment-target 15.0 --output-partial-info-plist "$out/partial.plist" --errors --warnings >/dev/null
+  cp "$out/Assets.car" "$out/Body.icns" app/assets/
+fi

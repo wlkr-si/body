@@ -41,7 +41,7 @@ fn editor(draft: &Draft, k: Look) -> El {
     )))
 }
 
-pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
+pub fn view(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
     if let Some(draft) = &s.me {
         return editor(draft, k);
     }
@@ -70,11 +70,8 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
         .pt(12.0)
         .pb(48.0)
         .child(
-            row()
+            if cx.window_width() >= 800.0 { row().justify_between().items_end().gap(24.0) } else { col().gap(16.0) }
                 .w_full()
-                .justify_between()
-                .items_end()
-                .gap(24.0)
                 .child(
                     col()
                         .min_w(0.0)

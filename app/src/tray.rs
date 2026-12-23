@@ -4,6 +4,7 @@ use rune::{AppHandle, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 use crate::line::Now;
 use crate::state::Body;
+use crate::system;
 
 const SIDE: u32 = 44;
 const BARS: [(f32, f32); 3] = [(15.0, 38.0), (25.0, 29.0), (35.0, 20.0)];
@@ -60,7 +61,7 @@ fn menu(now: Option<&Now>) -> Vec<TrayItem> {
 }
 
 pub fn put(slot: &Slot, app: AppHandle<Body>) {
-    let spec = TraySpec::new("si.wlkr.body", "Body", icon(0)).tooltip("Body").menu(menu(None));
+    let spec = TraySpec::new("si.wlkr.body", "Body", icon(0)).icon_name(system::figure(0)).tooltip("Body").menu(menu(None));
     let made = Tray::new(spec, move |event| match event {
         TrayEvent::Activate { token: Some(token) } => app.activate(token),
         TrayEvent::Menu(id) if id.as_str() == "quit" => app.quit(),
@@ -76,6 +77,7 @@ pub fn tell(slot: &Slot, now: Option<&Now>, shown: &mut usize) {
         tray.set_menu(menu(now));
         let bars = lit(now);
         if *shown != bars && tray.set_icon(icon(bars)).is_ok() {
+            tray.set_icon_name(system::figure(bars));
             tray.set_tooltip(now.map_or("Body is not running", |n| n.verdict.line.as_str()));
             *shown = bars;
         }

@@ -426,7 +426,7 @@ priv fn window(what: Act) -> u8 needs { World } fails { std.sys.IoError } {
             }
             .Shot { out, replace, .. } => {
                 clear_way(here(out), replace)?
-                let p = snap(window_door(), here(out))?
+                let p = snap_open(window_door(), here(out))?
                 std.sys.Stdio.write_out(if json { "${std.json.encode(p)}\n" } else { "${p.path}, ${p.width}x${p.height}\n" })?
             }
             .Tree { json: full } => std.sys.Stdio.write_out(if full { "${rune(window_door(), "tree", "{}")?.encode()}\n" } else { seen(window_door())? })?,
@@ -488,8 +488,8 @@ priv fn status(json: bool) -> u8 needs { World } fails { std.sys.IoError } {
 }
 
 priv fn skill() -> u8 needs { World } fails { std.sys.IoError } {
-    let text = body.engine.text_of("${bundle_of()}/Contents/Resources/SKILL.md")
-    if text.is_empty() { return sorry("The guide ships inside Body.app, which is not installed. Use body describe.", "not-found", false) }
+    let text = body.engine.text_of(guide_of(bundle_of()))
+    if text.is_empty() { return sorry("The guide comes with the app, which is not installed. Use body describe.", "not-found", false) }
     std.sys.Stdio.write_out(text)?
     0
 }

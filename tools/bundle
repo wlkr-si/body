@@ -6,6 +6,18 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
 jobs=${BODY_JOBS:-4}
 mkdir -p build
 blood build body.cli.main --opt 3 -o build/body
+if [ "$(uname)" = Linux ]; then
+  app=build/Body
+  if [ "${1:-}" != "--core" ] || [ ! -x "$app/bin/body-window" ]; then
+    (cd app && nice -n 10 cargo build --release --locked -j "$jobs")
+    mkdir -p "$app/bin"
+    install -m 755 app/target/release/Body "$app/bin/body-window"
+  fi
+  install -m 755 build/body "$app/bin/body"
+  cp LICENSE THIRD_PARTY_NOTICES.md skills/body/SKILL.md "$app/"
+  echo "$app $version"
+  exit
+fi
 app=build/Body.app
 window=app/target/release/Body
 if [ "${1:-}" = "--core" ] && [ -x "$app/Contents/MacOS/Body" ]; then

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Body
+Comment=One understanding of you and your machines for every agent
+Exec="@APP@/bin/body-window"
+Icon=si.wlkr.body
+Terminal=false
+Categories=Utility;System;
+StartupNotify=true
+StartupWMClass=si.wlkr.body

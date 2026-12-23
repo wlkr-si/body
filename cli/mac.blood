@@ -37,3 +37,16 @@ priv fn mac_begin() needs { World } fails { std.sys.IoError } {
 }
 
 priv fn mac_end() needs { World } fails { std.sys.IoError } { let _ = launch("/bin/launchctl", ["bootout", "${domain()?}/$LABEL"])? }
+
+priv fn mac_apps(me: str, user: str) -> Vec<str> { [me.replace("/Contents/Helpers/body", ""), "$user/Applications/Body.app", "/Applications/Body.app"] }
+
+priv fn mac_app_program(app: str) -> str { "$app/Contents/MacOS/Body" }
+
+priv fn mac_open_behind(app: str) needs { World } fails { std.sys.IoError } {
+    let args: Vec<str> = ["-g", "--env", "RUNE_OPEN_INACTIVE=1"]
+    if std.sys.Env.var_non_empty("BODY_HOME") is .Some(root) { args.append_move(["--env", "BODY_HOME=$root"]) }
+    args.append_move(["-a", app.clone()])
+    let _ = launch("/usr/bin/open", args)?
+}
+
+priv fn mac_bring_forward(door: str) needs { World } fails { body.engine.Refused } { let _ = rune(door, "window.foreground", "{\"confirm\":true}")? }
