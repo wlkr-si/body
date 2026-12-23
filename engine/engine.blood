@@ -22,6 +22,7 @@ pub struct Engine {
     priv saved: std.bytes.Bytes
     priv started: u64 = 0
     priv slips: Vec<Slip> = []
+    priv chats: Chats = Chats {}
 }
 
 priv const MOST_SAMPLES: u64 = 17_280
@@ -372,7 +373,7 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
         }
         "rules" | "load" | "write-rule" | "drop-rule" => e.on_rules(r)?,
         "agents" | "publish" => e.on_agents(r)?,
-        "start" | "message" => e.on_chat(r)?,
+        "start" | "message" => e.on_chat(r),
         "team" | "yoke" | "set-team" => e.on_yoke(r)?,
         "scripts" | "script" | "write-script" | "switch-script" | "drop-script" | "ran" => e.on_scripts(r)?,
         "describe" => std.json.encode(guide()),

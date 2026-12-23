@@ -18,7 +18,7 @@ body place windows android
 body remember "The fact, why it matters and when to use it" --title "Short title"
 ```
 
-- Run `context` once at the start of a task. It is short on purpose.
+- Run `context` when the chat did not begin with a note from Body. It is short on purpose.
 - Run `recall` before asking the person something. Read an entry in full before relying on it, and check anything it says about files.
 - Run `now` before a build, an emulator or a large test run. When it says Overloaded, use `place` to pick another machine, or wait.
 - Remember one fact in each entry. The same title replaces the earlier version. Passwords and keys are refused: remember where they are kept instead.

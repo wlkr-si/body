@@ -1,5 +1,100 @@
 namespace body.cli
 
-pub fn hook(event: str, agent: str) -> u8 needs { World } fails { std.sys.IoError } {
-    sorry("The ${agent} ${event} hook is not built yet.", "failed", false)
+priv struct Word { event: str, text: str }
+
+priv const MOST_HEARD: u64 = 8_388_608
+
+priv fn whole(b: std.bytes.Bytes) -> bool {
+    let text = std.text.from_utf8_lossy(b.view_of()).trim()
+    text.ends_with("}") && (try std.json.Value.parse(text)).is_ok()
+}
+
+priv fn hears(ears: std.sync.Channel<str>) needs { std.sys.Stdio } {
+    let b = std.bytes.Bytes.new()
+    if !std.sys.Stdio.is_tty(0) {
+        while b.len() < MOST_HEARD {
+            if (std.sys.Stdio.read_in(mut b) ?? 0) == 0 || whole(b) { break }
+        }
+    }
+    let _ = ears.send(std.text.from_utf8_lossy(b.view_of()))
+}
+
+priv fn event_named(given: str, event: str) -> str {
+    let plain = !given.is_empty() && given.len() <= 40 && (for i in 0..given.len() { if !std.text.is_ascii_alnum(given.byte(i)) { break false } } else { true })
+    if plain { return given.clone() }
+    if event == "start" { "SessionStart" } else { "UserPromptSubmit" }
+}
+
+priv fn finds(event: str, agent: str, wait: u64, ears: std.sync.Channel<str>, words: std.sync.Channel<Word>) needs { World } {
+    let heard = if ears.recv_timeout(wait) is .Ok(text) { text } else { "" }
+    let call = std.json.Value.parse(heard.trim()) ?? std.json.Value.Null
+    let given = text_in(call, "cwd")
+    let folder = if given.starts_with("/") { given } else { here("") }
+    let name = event_named(text_in(call, "hook_event_name"), event)
+    let reply = ask(std.json.encode(body.engine.Request { ask: event.clone(), agent: agent.clone(), folder: folder.clone(), session: text_in(call, "session_id") }))
+    if body.engine.failure(reply) is .None {
+        let said = std.json.decode<body.engine.Said>(reply) ?? body.engine.Said {}
+        let _ = words.send(Word { event: name.clone(), text: said.text })
+        if !said.scripts.is_empty() { let _ = words.send(Word { event: name, text: body.veil(run_due(said.scripts, folder, event)) }) }
+    }
+    words.close()
+}
+
+priv fn fit(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let more = "\nThere is more: ask Body for context."
+    let cut = body.part(text, 0, text.floor_char_boundary(most - more.len()))
+    let end = cut.len()
+    while end > 0 && cut.byte(end - 1) != '\n' { end -= 1 }
+    "${if end == 0 { cut } else { body.part(cut, 0, end - 1) }}$more"
+}
+
+priv fn speak(event: str, text: str, agent: str) needs { std.sys.Stdio } {
+    let short = fit(text.trim(), if agent == "claude" { 9_500 } else { 9_000 })
+    if short.is_empty() { return }
+    std.sys.Stdio.write_out("{\"hookSpecificOutput\":{\"hookEventName\":${std.json.encode(event)},\"additionalContext\":${std.json.encode(short)}}}\n") ?? ()
+}
+
+priv fn stop_strays() needs { std.sys.Process } {
+    if (try std.sys.Process.run_status(std.sys.Command { program: "/usr/bin/pkill", args: ["-KILL", "-P", "${std.sys.Process.pid()}"], cwd: "/", stdout: .Null, stderr: .Null, timeout_ns: 100_000_000 })).is_err() { return }
+}
+
+priv fn mind(until: u64, agent: str, words: std.sync.Channel<Word>) needs { std.sys.Clock, std.sys.Stdio, std.sys.Process } {
+    let name: str = ""
+    let text: str = ""
+    let late = loop {
+        match words.recv_timeout(until.saturating_sub(std.sys.Clock.now())) {
+            .Ok(word) => {
+                if !text.is_empty() && !word.text.is_empty() { text.push("\n\n") }
+                text.push(word.text)
+                name = word.event
+            }
+            .Err(why) => break !(why is .Closed),
+        }
+    }
+    speak(name, text, agent)
+    if late { stop_strays() }
+    std.sys.Process.exit(0)
+}
+
+pub fn hook(event: str, agent: str) -> u8 needs { World } {
+    let began = std.sys.Clock.now()
+    if event != "start" && event != "message" {
+        std.sys.Stdio.eprintln("body: a hook is start or message, not '$event'")
+        return 0
+    }
+    let until = began + if event == "start" { 2_700_000_000 } else { 800_000_000 }
+    let wait: u64 = if event == "start" { 500_000_000 } else { 200_000_000 }
+    let ears: std.sync.Channel<str> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move ears)
+    let words: std.sync.Channel<Word> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move words)
+    scope {
+        let minder = fork { mind(until, agent, words) }
+        let ear = fork { hears(ears) }
+        finds(event, agent, wait, ears, words)
+        minder.join_ok()
+        ear.join_ok()
+    }
+    0
 }

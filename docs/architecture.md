@@ -46,7 +46,7 @@ One process and one loop. It takes a reading every five seconds, keeps 24 hours 
 
 ## Judging a machine
 
-A machine is overloaded when load is at least 2.5 for each core, when memory is critically short, when the machine is slowing down to cool off, or when less than 5% of the disk is free. Load average lags, so Body does not trust it alone: if load is falling and the processor has averaged under 70% for the last minute, the machine reads as busy and settling. With ordinary load, a processor that has averaged at least 80% also reads as busy.
+A machine is overloaded when load is at least 2.5 for each core, when memory is critically short, when the machine is slowing down to cool off, or when less than 5% of the disk is free. Load average lags, so Body does not trust it alone: if load is falling and the processor has averaged under 70% for the last minute, the machine reads as busy and settling. With ordinary load, a processor that has averaged at least 80% also reads as busy. Under 10% of disk free changes the advice but not the reading.
 
 ## Who is using it
 

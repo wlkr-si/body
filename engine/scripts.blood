@@ -1,5 +1,10 @@
 namespace body.engine
 
+pub fn Engine.due(mut e: Engine, runs: str) -> Vec<str> needs { Outside } {
+    let _ = (e.resident, runs.len())
+    []
+}
+
 pub fn Engine.on_scripts(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {
     let _ = e.resident
     fail Refused { why: "'${r.ask}' is not built yet.", code: "failed" }

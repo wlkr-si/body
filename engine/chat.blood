@@ -1,11 +1,46 @@
 namespace body.engine
 
-pub fn Engine.on_chat(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {
-    let _ = e.resident
-    fail Refused { why: "'${r.ask}' is not built yet.", code: "failed" }
+priv const MOST_CHATS: u64 = 200
+
+priv struct Chat { key: str = "", heard: body.Heard = body.Heard {} }
+
+pub struct Chats { priv known: Vec<Chat> = [] }
+
+@derive(std.Json)
+pub struct Said { pub text: str = "", pub tokens: u64 = 0, pub scripts: Vec<str> = [] }
+
+priv fn Chats.take(mut c: Chats, key: str) -> body.Heard {
+    for i in 0..c.known.len() {
+        if c.known[i].key == key { return (c.known.remove(i) ?? Chat {}).heard }
+    }
+    body.Heard {}
+}
+
+priv fn Chats.keep(mut c: Chats, move key: str, heard: body.Heard) {
+    if c.known.len() >= MOST_CHATS { let _ = c.known.remove(0) ?? Chat {} }
+    c.known.push(Chat { key, heard })
+}
+
+priv fn Engine.news(mut e: Engine, r: Request) -> str {
+    if !e.resident || r.session.is_empty() { return "" }
+    let key = "${body.shorten(r.agent, 40)} ${body.shorten(r.session, 200)}"
+    let heard = if r.ask == "start" { body.Heard {} } else { e.chats.take(key) }
+    if r.ask == "start" { let _ = e.chats.take(key) }
+    let news = e.vitals.news(mut heard)
+    e.chats.keep(key, heard)
+    news
+}
+
+pub fn Engine.on_chat(mut e: Engine, r: Request) -> str needs { Outside } {
+    let news = e.news(r)
+    let text = if r.ask == "start" {
+        let live = e.live(if r.folder.is_empty() { "" } else { e.home.full(r.folder) }).trim()
+        if live.is_empty() { "" } else { "Note from Body, as this chat starts.\n\n$live" }
+    } else if news.is_empty() { "" } else { "Note from Body: $news" }
+    std.json.encode(Said { tokens: text.len() / 4, text, scripts: e.due(r.ask) })
 }
 
 pub fn chat_told(ask: str, reply: str) -> str fails { std.json.Bad } {
-    let _ = ask.len()
-    reply.clone()
+    let said: Said = std.json.decode(reply)?
+    if said.text.is_empty() && ask == "message" { "Nothing new to say." } else { said.text }
 }

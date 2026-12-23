@@ -725,7 +725,7 @@ priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std
         .Agents { act: what } => keep_agents(what)?,
         .Yoke { act: what } => team(what)?,
         .Scripts { act: what } => scripts(what)?,
-        .Hook { event, agent } => hook(event, agent)?,
+        .Hook { event, agent } => hook(event, agent),
         .Links { json } => show(body.engine.Request { ask: "links" }, json)?,
         .Stack { fresh, json } => show(body.engine.Request { ask: "stack", fresh }, json)?,
         .Shot { out, page, steps, tree, replace, theme, size, scale, json } => {
