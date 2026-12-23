@@ -2,6 +2,10 @@ namespace body.engine
 
 priv const CODEX_PATIENCE: u64 = 15_000_000_000
 priv const CODEX_AGAIN: u64 = 600_000_000_000
+priv const CODEX_WRITE: u64 = 3_000_000_000
+priv const CODEX_MOVED: str = "Something changed while Body was asking"
+priv const CODEX_OFF: str = "Body's hook is turned off in Codex"
+priv const CODEX_MAYBE: str = "Codex has a hook turned off that could be Body's"
 
 pub struct Approver {
     priv mark: u64 = 0
@@ -24,50 +28,74 @@ priv fn answered(mut c: std.sys.IoChild, mut heard: std.bytes.Bytes, id: u64, un
             let ours = if v.get_view("id") is .Some(n) { n.as_u64() == .Some(id) } else { false }
             if !ours || v.get_view("method") is .Some(_) { continue }
             if v.get_view("result") is .Some(r) { return r.to_owned() }
+            if raw_in(v, "error", "").contains("\"configVersionConflict\"") { fail Refused { why: CODEX_MOVED, code: "conflict" } }
             fail Refused { why: "Codex refused", code: "failed" }
         }
         let left = until.saturating_sub(std.sys.Clock.now())
         if left == 0 || heard.len() > MOST_FILE { fail Refused { why: "Codex did not answer in time", code: "failed" } }
-        if c.read_stdout_within(mut heard, left)? == 0 { fail Refused { why: "Codex stopped before it answered", code: "failed" } }
+        let got = try { c.read_stdout_within(mut heard, left)? } catch { std.sys.IoError { kind, path } => if kind is .TimedOut { continue } else { fail std.sys.IoError { kind, path } } }
+        if got == 0 { fail Refused { why: "Codex stopped before it answered", code: "failed" } }
     }
 }
 
 priv fn asked(mut c: std.sys.IoChild, text: str) fails { std.sys.IoError } { c.write_all(std.bytes.of_str("$text\n"))? }
 
-priv fn ours_in(listed: std.json.Value, file: str, hooks: Vec<body.Hook>) -> Vec<str> fails { Refused } {
+priv fn within(v: std.json.Value, key: str) -> std.json.Value { if v.get_view(key) is .Some(x) { x.to_owned() } else { std.json.Value.Null } }
+
+priv fn own_layer(read: std.json.Value) -> std.json.Value fails { Refused } {
+    let own = [l.clone() for l in listed_in(read, "layers") if word(within(l, "name"), "type") == "user" && word(within(l, "name"), "profile").is_empty()]
+    if own.len() != 1 || word(own[0], "version").is_empty() { fail Refused { why: "Codex did not say which settings are yours", code: "failed" } }
+    own[0].clone()
+}
+
+priv fn ours_in(listed: std.json.Value, state: std.json.Value, file: str, seals: Vec<Seal>) -> Vec<str> fails { Refused } {
+    let hooks: Vec<std.json.Value> = []
+    for entry in listed_in(listed, "data") { hooks.append_move(listed_in(entry, "hooks")) }
     let out: Vec<str> = []
-    let met: u64 = 0
-    for entry in listed_in(listed, "data") {
-        for h in listed_in(entry, "hooks") {
-            if word(h, "source") != "user" || word(h, "sourcePath") != file || !hooks.any({ x => x.command == word(h, "command") }) { continue }
-            met += 1
-            if raw_in(h, "enabled", "true") == "false" { fail Refused { why: "Body's hook is turned off in Codex", code: "refused" } }
-            let state = word(h, "trustStatus")
-            if state != "untrusted" && state != "modified" { continue }
-            out.push("${std.json.encode(word(h, "key"))}:{\"trusted_hash\":${std.json.encode(word(h, "currentHash"))}}")
+    for s in seals {
+        let same = [h.clone() for h in hooks if word(h, "sourcePath") == file && word(h, "command") == s.command]
+        if same.len() != 1 || word(same[0], "source") != "user" || word(same[0], "key") != s.key || word(same[0], "currentHash") != s.hash { fail Refused { why: "Codex does not list Body's hooks as Body wrote them", code: "failed" } }
+        if raw_in(same[0], "enabled", "true") == "false" { fail Refused { why: CODEX_OFF, code: "refused" } }
+        let others = [word(h, "currentHash") for h in hooks if !word(h, "command").ends_with(s.tail)]
+        for key in names(state) {
+            let was = within(state, key)
+            if raw_in(was, "enabled", "true") != "false" { continue }
+            let hash = word(was, "trusted_hash")
+            if hash == s.hash || (key.starts_with(s.family) && (hash.is_empty() || !others.contains(hash))) { fail Refused { why: CODEX_MAYBE, code: "refused" } }
         }
+        let trust = word(same[0], "trustStatus")
+        if trust == "untrusted" || trust == "modified" { out.push("${std.json.encode(s.key)}:{\"trusted_hash\":${std.json.encode(s.hash)}}") }
     }
-    if met != hooks.len() { fail Refused { why: "Codex does not list Body's hooks", code: "failed" } }
     out
 }
 
-priv fn approve(at: str, home: Home, file: str, hooks: Vec<body.Hook>) needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError, Refused } {
+priv fn wants_approval(home: Home) -> bool { home.config.codex_approval && home.trouble.is_empty() && home.config.agents.contains("codex") }
+
+priv fn approve(at: str, home: Home, file: str, text: str, seals: Vec<Seal>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, Refused } {
+    let gate = std.sys.Fs.open("${home.root}/run/lock", .ReadWriteCreateNoFollow)?
+    defer std.sys.Fs.close_quiet(move gate)
     let until = std.sys.Clock.now() + CODEX_PATIENCE
-    let c = std.sys.spawn_io(std.sys.Command { program: at.clone(), args: ["app-server"], cwd: home.user.clone(), stdout: .Capture, stderr: .Null, timeout_ns: CODEX_PATIENCE }, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })?
+    let c = std.sys.spawn_io(std.sys.Command { program: at.clone(), args: ["app-server"], cwd: home.user.clone(), stdout: .Capture, stderr: .Null, timeout_ns: CODEX_PATIENCE + CODEX_WRITE }, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })?
     defer c.abort()
     let heard = std.bytes.Bytes.new()
     asked(mut c, "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"body\",\"version\":\"$VERSION\"},\"capabilities\":{\"experimentalApi\":true}}}")?
     let _ = answered(mut c, mut heard, 1, until)?
     asked(mut c, "{\"method\":\"initialized\"}")?
-    asked(mut c, "{\"id\":2,\"method\":\"hooks/list\",\"params\":{\"cwds\":[${std.json.encode(home.user)}]}}")?
-    let fresh = ours_in(answered(mut c, mut heard, 2, until)?, file, hooks)?
+    asked(mut c, "{\"id\":2,\"method\":\"config/read\",\"params\":{\"includeLayers\":true}}")?
+    let own = own_layer(answered(mut c, mut heard, 2, until)?)?
+    asked(mut c, "{\"id\":3,\"method\":\"hooks/list\",\"params\":{\"cwds\":[${std.json.encode(home.user)}]}}")?
+    let fresh = ours_in(answered(mut c, mut heard, 3, until)?, within(within(within(own, "config"), "hooks"), "state"), file, seals)?
     if fresh.is_empty() { return }
-    asked(mut c, "{\"id\":3,\"method\":\"config/batchWrite\",\"params\":{\"edits\":[{\"keyPath\":\"hooks.state\",\"value\":{${std.text.join(fresh, ",")}},\"mergeStrategy\":\"upsert\"}],\"reloadUserConfig\":true}}")?
-    let _ = answered(mut c, mut heard, 3, until)?
+    try { std.sys.Fs.lock(gate, .ExclusiveNonBlocking)? } catch { std.sys.IoError { .. } => fail Refused { why: CODEX_MOVED, code: "conflict" } }
+    let now = home.clone()
+    now.reload()
+    if !wants_approval(now) || held(file).text != text { fail Refused { why: CODEX_MOVED, code: "conflict" } }
+    asked(mut c, "{\"id\":4,\"method\":\"config/batchWrite\",\"params\":{\"edits\":[{\"keyPath\":\"hooks.state\",\"value\":{${std.text.join(fresh, ",")}},\"mergeStrategy\":\"upsert\"}],\"expectedVersion\":${std.json.encode(word(own, "version"))},\"reloadUserConfig\":true}}")?
+    let _ = answered(mut c, mut heard, 4, std.num.min(until, std.sys.Clock.now() + CODEX_WRITE))?
 }
 
 pub fn Approver.look(mut a: Approver, home: Home, path: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
-    let on = home.config.codex_approval && home.trouble.is_empty() && home.config.agents.contains("codex")
+    let on = wants_approval(home)
     let file = real("${home.user}/.codex/hooks.json")
     let hooks = hooks_for("codex", program(home), "")
     let text = if on { held(file).text } else { "" }
@@ -83,10 +111,13 @@ pub fn Approver.look(mut a: Approver, home: Home, path: str) needs { std.sys.Fs,
     let at = find(path, "codex")
     a.why = if at.is_empty() { "Codex is not on Body's path" } else {
         try {
-            approve(at, home, file, hooks)?
+            approve(at, home, file, text, seals_for(home, text, hooks))?
             ""
         } catch {
-            Refused { why } => why,
+            Refused { why, code } => if code == "conflict" {
+                a.mark = 0
+                ""
+            } else { why },
             std.sys.IoError { .. } => "Codex could not be asked",
         }
     }
