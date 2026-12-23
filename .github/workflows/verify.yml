@@ -69,3 +69,7 @@ jobs:
           key: app-${{ matrix.os }}-${{ hashFiles('app/Cargo.lock', 'app/rust-toolchain.toml') }}
       - run: cargo fmt --check && cargo clippy --locked -- -D warnings
         working-directory: app
+      - name: Check the Mac window from Linux
+        if: runner.os == 'Linux'
+        run: rustup target add aarch64-apple-darwin && cargo clippy --locked --target aarch64-apple-darwin -- -D warnings
+        working-directory: app

@@ -5,7 +5,7 @@ This is the worked example for agent-operable apps, built to the level of [Hex](
 One understanding of a person and their machines, for every agent. Read [docs/architecture.md](docs/architecture.md) first.
 
 - Run `tools/check` before a commit. `tools/check --core` skips the app. `tools/install` builds, installs and restarts it, and `tools/install --core` does so without rebuilding the window.
-- Body runs on macOS and Omarchy. Code for one system goes in a file named for it, `mac.blood` or `linux.blood`, or in `app/src/system.rs`, behind a function that reads the same on both. From Linux, `blood build body.cli.main --target aarch64-apple-darwin --emit ir -o build/mac.ll` shows the Mac command still compiles.
+- Body runs on macOS and Omarchy. Code for one system goes in a file named for it, `mac.blood` or `linux.blood`, or in `app/src/system.rs`, behind a function that reads the same on both. From Linux, `blood build body.cli.main --target aarch64-apple-darwin --emit ir -o build/mac.ll` shows the Mac command still compiles, and `cargo clippy --locked --target aarch64-apple-darwin -- -D warnings` in `app` does the same for the window.
 - `core/` stays pure: no files, clock, network or processes.
 - A new ability is a new `ask` in `engine/engine.blood`. Give it words in `engine/tell.blood`, a command in `cli/main.blood` and, if agents need it, a tool in `cli/mcp.blood` in the same change. The app only sends requests.
 - Everything the window does must also work as a command. Anything that changes a file takes `dry`, says whether it `changed` anything and puts the earlier version in the trash. A new setting is a field in `Config` or a machine field in `engine/settings.blood`, with a kind and a meaning.
