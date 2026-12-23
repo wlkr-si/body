@@ -130,7 +130,7 @@ priv fn Shelf.own(mut s: Shelf, path: str, text: str, when: u64) {
 priv fn Shelf.claude(mut s: Shelf, home: Home, path: str, text: str, when: u64, hint: str) needs { std.sys.Fs } {
     let front = body.Front.read(text)
     let name = leaf(path).replace(".md", "")
-    let folder = s.unfold(hint)
+    let folder = s.unfold("${home.user}/.claude/projects", hint)
     let project = if folder.is_empty() { if hint.contains("scratch") { "scratch" } else { leaf(hint.replace("-", "/")) } } else { project_of(home, folder) }
     let place = if project == "scratch" { body.slug(if folder.is_empty() { hint } else { leaf(folder) }) } else { body.slug(project) }
     s.add(body.Doc {
@@ -148,9 +148,37 @@ priv fn folded(name: str) -> str {
     out
 }
 
-priv fn Shelf.unfold(mut s: Shelf, encoded: str) -> str needs { std.sys.Fs } {
+priv fn told_folder(projects: str, encoded: str) -> str needs { std.sys.Fs } {
+    let mark = "\"cwd\":\""
+    for e in entries("$projects/$encoded") {
+        if !e.name.ends_with(".jsonl") { continue }
+        let b = std.bytes.Bytes.new()
+        try {
+            let fd = std.sys.Fs.open("$projects/$encoded/${e.name}", .Read)?
+            defer std.sys.Fs.close_quiet(move fd)
+            let _ = std.sys.Fs.read_at(fd, 0, 65536, mut b)?
+        } catch { std.sys.IoError { .. } => continue }
+        let text = std.text.from_utf8_lossy(b.view_of())
+        let at = text.find(mark) ?? text.len()
+        if at == text.len() { continue }
+        let folder = body.part(text, at + mark.len(), text.find_from("\"", at + mark.len()) ?? text.len())
+        if folded(folder) == encoded { return folder }
+    }
+    ""
+}
+
+priv fn guessed_folder(projects: str, dir: str, encoded: str, at: u64) -> str needs { std.sys.Fs } {
+    let told = told_folder(projects, encoded)
+    if !told.is_empty() || at >= encoded.len() { return if told.is_empty() { dir.clone() } else { told } }
+    let rest = body.part(encoded, at + 1, encoded.len())
+    let tree = rest.find("--claude-worktrees-") ?? rest.len()
+    let name = body.part(rest, if rest.starts_with("dev-") && tree > 4 { 4 } else { 0 }, tree)
+    "$dir/$name"
+}
+
+priv fn Shelf.unfold(mut s: Shelf, projects: str, encoded: str) -> str needs { std.sys.Fs } {
     if s.folders.get_view(encoded) is .Some(known) { return known.to_owned() }
-    let found = s.walk("", encoded, 0, 0)
+    let found = s.walk(projects, "", encoded, 0, 0)
     let real = origin(found)
     let folder = if real.is_empty() { found } else { real }
     s.folders.insert(encoded.clone(), folder.clone())
@@ -164,7 +192,7 @@ priv fn Shelf.names(mut s: Shelf, dir: str) -> Vec<str> needs { std.sys.Fs } {
     names
 }
 
-priv fn Shelf.walk(mut s: Shelf, dir: str, encoded: str, at: u64, depth: u64) -> str needs { std.sys.Fs } {
+priv fn Shelf.walk(mut s: Shelf, projects: str, dir: str, encoded: str, at: u64, depth: u64) -> str needs { std.sys.Fs } {
     if at >= encoded.len() { return dir.clone() }
     if depth > 16 || encoded.byte(at) != '-' { return "" }
     for name in s.names(dir) {
@@ -172,7 +200,8 @@ priv fn Shelf.walk(mut s: Shelf, dir: str, encoded: str, at: u64, depth: u64) ->
         let end = at + 1 + want.len()
         if !std.text.matches_at(encoded, at + 1, want) { continue }
         if end < encoded.len() && encoded.byte(end) != '-' { continue }
-        let found = s.walk("$dir/$name", encoded, end, depth + 1)
+        let next = "$dir/$name"
+        let found = if body.guarded(next) { guessed_folder(projects, next, encoded, end) } else { s.walk(projects, next, encoded, end, depth + 1) }
         if !found.is_empty() { return found }
     }
     ""

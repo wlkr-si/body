@@ -1,0 +1,13 @@
+namespace body
+
+priv const KEPT: [str; 8] = ["Desktop", "Documents", "Downloads", "Library", "Pictures", "Movies", "Music", ".Trash"]
+
+pub fn guarded(path: str) -> bool {
+    if path == "/Volumes" || path.starts_with("/Volumes/") { return true }
+    if !path.starts_with("/Users/") { return false }
+    let home = path.find_from("/", 7) ?? 0
+    if home == 0 { return false }
+    let end = path.find_from("/", home + 1) ?? path.len()
+    let first = part(path, home + 1, end)
+    KEPT.any({ k => k == first })
+}

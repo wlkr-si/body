@@ -3,7 +3,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
-identity=${BODY_SIGN_IDENTITY:--}
 jobs=${BODY_JOBS:-4}
 mkdir -p build
 blood build body.cli.main --opt 3 -o build/body
@@ -23,9 +22,25 @@ cp app/assets/Body.icns app/assets/Assets.car "$app/Contents/Resources/"
 cp LICENSE THIRD_PARTY_NOTICES.md skills/body/SKILL.md "$app/Contents/Resources/"
 sed "s/@VERSION@/$version/g" app/Info.plist > "$app/Contents/Info.plist"
 plutil -lint -s "$app/Contents/Info.plist"
-sign=(--force --options runtime --sign "$identity")
-if [ "$identity" != "-" ]; then sign+=(--timestamp); fi
-codesign "${sign[@]}" "$app/Contents/Helpers/body"
-codesign "${sign[@]}" "$app"
+identity=${BODY_SIGN_IDENTITY:-}
+stamp=--timestamp
+if [ -z "$identity" ]; then
+  stamp=--timestamp=none
+  identity=$(security find-identity -v -p codesigning | sed -n 's/.*) \([0-9A-F]\{40\}\) "Apple Development: .*/\1/p' | head -1)
+fi
+if [ -z "$identity" ] || [ "$identity" = "-" ]; then
+  identity=-
+  stamp=--timestamp=none
+  echo "No signing certificate, so macOS will treat every build as a new app and forget what you allowed." >&2
+fi
+sign() {
+  codesign --force --options runtime "$stamp" --sign "$identity" --identifier "$2" "$1"
+  team=$(codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=\([A-Z0-9]\{10\}\)$/\1/p')
+  if [ -n "$team" ]; then
+    codesign --force --options runtime "$stamp" --sign "$identity" --identifier "$2" --requirements "=designated => identifier \"$2\" and anchor apple generic and certificate leaf[subject.OU] = \"$team\"" "$1"
+  fi
+}
+sign "$app/Contents/Helpers/body" si.wlkr.body.command
+sign "$app" si.wlkr.body
 codesign --verify --strict --deep "$app"
 echo "$app $version"

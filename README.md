@@ -111,6 +111,7 @@ Its own folder is `~/.body`, plain files you can edit by hand or by command. Bod
 ## Private by default
 
 - Nothing leaves the machine. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open. The window listens on a second one in the same folder, so other programs you run can read and press what is in it.
+- Body needs no macOS permissions. It never opens your Desktop, Documents, Downloads, Library projects, cloud folders or other drives to work out where a project lives. If you add a folder in one of those as a source, macOS asks you once.
 - From agent settings Body reads server names and whether they are on. Commands, addresses, headers and keys are never passed on.
 - Body refuses to remember anything that looks like a key, and hides anything that looks like one in what it reads. That is a safety net, not a vault: it knows common key shapes and will miss others.
 - Any agent you connect can read every memory Body can. Connect the ones you trust with that.

@@ -112,6 +112,7 @@ pub fn above(path: str) -> str {
 }
 
 pub fn origin(path: str) -> str needs { std.sys.Fs } {
+    if body.guarded(path) { return "" }
     let at = path.clone()
     for _step in 0..24u64 {
         if at.len() <= 1 { return "" }

@@ -14,6 +14,8 @@ One understanding of a person and their machines, for every agent. Read [docs/ar
 - MCP tools cost every session tokens. Keep them few and their descriptions short.
 - From agent settings pass on names and on or off, never commands, addresses, headers or environment. Everything from a file goes through `body.veil` before it leaves.
 - Body writes only inside its own folder. It never edits another agent's files.
+- Never open a folder macOS guards. Check `body.guarded` before listing or looking inside a path that came from a process, an agent's memory or a request.
+- `tools/bundle` signs with your Apple Development certificate, or `BODY_SIGN_IDENTITY`, so macOS keeps its answers between builds. After a change to what Body reads, install twice and confirm the privacy log has no prompt: `log show --last 5m --info --debug --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "PROMPTING"' | grep -i body`.
 - Judge the app with real data and no window: `tools/bundle`, then `build/Body.app/Contents/Helpers/body shot out.png --page memory --theme dark`. Check light, dark and `--size 720x520`. Never drive the desktop to check it.
 - To try a change that writes, set `BODY_HOME` to a scratch folder and run `body serve` there.
 - The window is for working in: no artwork, no oversized headlines. If a screen has room, give it to live numbers and trends. Type, colours and spacing match [wlkr/ui](https://ui.wlkr.si). Green, amber and red only mean calm, busy and overloaded.

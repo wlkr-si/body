@@ -52,6 +52,10 @@ A machine is overloaded when load is at least 2.5 for each core, when memory is 
 
 Body adds up processor time for each process between two readings, then walks up from the process to its parents. The nearest working folder gives the project, following Git worktrees back to their repository. The nearest agent or app gives who started it. That is how a compiler becomes "rustc in lighthouse, started by Claude Code".
 
+## Folders it leaves alone
+
+macOS asks before a program looks in Desktop, Documents, Downloads, cloud folders and other drives. Agents often name projects there, so Body takes the project's name from the agent's own notes and never looks. `core/guard.blood` holds the list.
+
 ## Search
 
 A few hundred small files fit in memory, so there is no index to build or go stale. Body checks which files changed, reads only those and scores every entry by how rare each word is and where it appears. Memories come before skills, the current project comes first, and anything scoring under a tenth of the best match is left out.
