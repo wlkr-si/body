@@ -125,6 +125,7 @@ priv fn wholes() -> Vec<Whole> {
         Whole { stem: "me", was: "me", title: "Who you are", file: "me.md", kind: "md" },
         Whole { stem: "body", was: "settings", title: "Settings", file: "body.json", kind: "json" },
         Whole { stem: "fleet", was: "machines", title: "Machines", file: "fleet.json", kind: "json" },
+        Whole { stem: "team", was: "team", title: "Yoke team", file: "team.json", kind: "json" },
     ]
 }
 
@@ -141,7 +142,7 @@ priv fn binned(home: Home, id: str) -> Option<(Binned, str, str)> needs { std.sy
             if w.stem != name { continue }
             let path = "${home.root}/trash/$id.${w.kind}"
             if !there(path) { return .None }
-            return .Some((Binned { id: id.clone(), was: w.was.clone(), title: w.title.clone(), at: at / 1000, path }, "${home.root}/${w.file}", w.kind.clone()))
+            return .Some((Binned { id: id.clone(), was: w.was.clone(), title: w.title.clone(), at: at / 1000, path }, if w.stem == "team" { yoke_file(home, w.file) } else { "${home.root}/${w.file}" }, w.kind.clone()))
         }
         return .None
     }

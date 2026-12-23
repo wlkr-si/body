@@ -4,6 +4,10 @@ pub fn team(what: Team) -> u8 needs { World } fails { std.sys.IoError, std.Malfo
     match what {
         .Show { json } => show(body.engine.Request { ask: "team" }, json)?,
         .Settings { json } => show(body.engine.Request { ask: "yoke" }, json)?,
-        .Save { source, dry_run, json } => show(body.engine.Request { ask: "set-team", text: given(source)?, dry: dry_run }, json)?,
+        .Save { source, dry_run, json } => {
+            let text = given(source)?
+            if text.trim().is_empty() { return sorry("There is no team to save in $source.", "not-found", json) }
+            show(body.engine.Request { ask: "set-team", text, dry: dry_run }, json)?
+        }
     }
 }

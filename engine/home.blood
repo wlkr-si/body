@@ -37,6 +37,8 @@ pub struct Home {
     pub user: str
     pub root: str
     pub config: Config
+    pub path: str = ""
+    pub t3: str = ""
     pub trouble: str = ""
     priv mark: u64 = 0
 }
@@ -70,7 +72,8 @@ pub fn settle_in(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 pub fn Home.open() -> Home needs { std.sys.Fs, std.sys.Env } {
     let user = std.sys.Env.var("HOME") ?? "/"
     let root = std.sys.Env.var_non_empty("BODY_HOME") ?? "$user/.body"
-    let home = Home { user, root, config: Config {} }
+    let (path, t3) = (std.sys.Env.var("PATH") ?? "/usr/bin:/bin", std.sys.Env.var_non_empty("T3CODE_HOME") ?? "$user/.t3")
+    let home = Home { user, root, config: Config {}, path, t3 }
     home.reload()
     home
 }

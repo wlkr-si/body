@@ -1,11 +1,405 @@
 namespace body.engine
 
+priv struct Cached {
+    name: str
+    mark: u64
+    id: str = ""
+    off: bool = false
+    date: str = ""
+    text: str = ""
+}
+
+pub struct Catalog {
+    pub mark: str = ""
+    priv files: Vec<Cached> = []
+    priv text: str = ""
+    priv models: std.json.Value = .Null
+}
+
+@derive(std.Json)
+pub struct SavedTeam {
+    pub updated: str
+    pub changed: bool
+    pub old: str = ""
+    pub dry: bool = false
+}
+
+priv const LAYERS: [str; 2] = ["orchestrators", "workers"]
+priv const TIERS: [str; 3] = ["top", "middle", "low"]
+priv const NO_TEAM: str = "{\"orchestrators\":[],\"workers\":[],\"parallel\":4}"
+priv const TEAM_PAGE: str = "body window show yoke"
+
+priv const STEPS: [str; 10] = [
+    "Main chat: choose one eligible model from 'orchestrators' for the whole job unless the person names one. Prefer a matching 'useFor' note, then fit for the job's dependencies and risk. Break ties by list order. 'orchestrator' repeats the first entry for older clients.",
+    "Effort: keep the chosen target's options. If 'efforts' is nonempty, set target.options[effortOption] to the lowest allowed level that fits the job, higher for hard or risky work or a retry.",
+    "Main chat: start only the chosen orchestrator with delegate_task (async). Give it the job, working folder and this whole yoke output. Tell it to delegate the pieces. If unavailable, ask the person before switching. Don't poll, keep talking with the person.",
+    "Orchestrator: write the contract (the pieces, which files each owns, how they fit together) and one brief per piece.",
+    "Orchestrator: run yoke again before each batch of workers, reviews or retries. Use the latest 'workers' and 'parallel' for new assignments. Count running workers toward the limit and let them finish.",
+    "Orchestrator: respect the person's explicit model choices, account rules and required tools. Each worker has a 'tier': low (cheapest), middle or top. Pick the lowest tier that can do the piece well, then spread work across the providers in that tier. 'useFor' notes are leanings, not lanes: any worker may take any piece its tier can handle, and a slight edge only breaks ties. Limits in a note still apply. Blank means no preference.",
+    "Orchestrator: start one worker per piece with delegate_task using its target and allowed effort. Wait for results from your workers.",
+    "Orchestrator: put the pieces together, check that it builds and run it for real.",
+    "Orchestrator: start one reviewer per piece from the workers models, a different model from the one that built it when the list allows. Reviewers report only problems that would break something. Have workers make the fixes.",
+    "Orchestrator: send one final report to the main chat: what is now true, the proof, and anything that failed or was skipped. This is the only wake-up, unless a hard limit in the person's rules blocks the work.",
+]
+
+pub fn yoke_folder(home: Home) -> str needs { std.sys.Fs } {
+    let own = "${home.root}/yoke"
+    let set = home.config.yoke.trim()
+    if !set.is_empty() { return home.full(set) }
+    let program = find(home.path, "yoke")
+    if program.is_empty() { return own }
+    let dir = above(std.sys.Fs.resolve(program) ?? program.clone())
+    if !body.guarded(dir) && (stamp("$dir/team.json") != 0 || stamp("$dir/models.json") != 0) { dir } else { own }
+}
+
+pub fn yoke_file(home: Home, name: str) -> str needs { std.sys.Fs } {
+    let folder = yoke_folder(home)
+    if !folder.starts_with("/") || body.guarded(folder) { "" } else { "$folder/$name" }
+}
+
+priv fn clean(v: std.json.Value) -> std.json.Value {
+    match v {
+        .Str { value } => std.json.Value.Str { value: body.veil(value) },
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(clean(items.get(i))) }
+            std.json.Value.List { items: out.items }
+        }
+        .Object { keys, values } => {
+            let names: Vec<str> = []
+            let out: Vec<std.json.Value> = []
+            for i in 0..keys.len() {
+                names.push(body.veil(keys.get(i)))
+                out.push(clean(values.get(i)))
+            }
+            std.json.Value.Object { keys: names.items, values: out.items }
+        }
+        _ => v.clone(),
+    }
+}
+
+priv fn listed_in(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.get_view(key) is .Some(all) { if all.is_array() { for i in 0..all.len() { if all.at_view(i) is .Some(x) { out.push(x.to_owned()) } } } }
+    out
+}
+
+priv fn held(v: std.json.Value, key: str, id: str) -> Option<view std.json.Value> {
+    let .Some(all) = v.get_view(key) else { return .None }
+    if !all.is_array() { return .None }
+    for i in 0..all.len() {
+        let .Some(x) = all.at_view(i) else { break }
+        if x.get_view("id") is .Some(own) { if own.as_str_view() is .Some(name) { if name == id { return .Some(x) } } }
+    }
+    .None
+}
+
+priv fn offered(provider: str, slug: str) -> bool {
+    if provider != "opencode" { return true }
+    if slug.starts_with("opencode-go/") || slug.starts_with("ollama/") || slug.starts_with("local/") { return true }
+    slug == "opencode/big-pickle" || (slug.starts_with("opencode/") && slug.ends_with("-free"))
+}
+
+priv fn choices(raw: std.json.Value) -> str {
+    let .Some(able) = raw.get_view("capabilities") else { return "[]" }
+    let out: Vec<str> = []
+    for o in listed_in(able, "optionDescriptors") {
+        let id = word(o, "id")
+        if id.is_empty() { continue }
+        let values: Vec<str> = []
+        let usual = ""
+        let now = if o.get_view("currentValue") is .Some(c) { std.json.encode(c.to_owned()) } else { "" }
+        match word(o, "type") {
+            "select" => {
+                for item in listed_in(o, "options") {
+                    let name = word(item, "id")
+                    if name.is_empty() || name.starts_with("t3:") { continue }
+                    let value = std.json.encode(name)
+                    if usual.is_empty() && item.get_view("isDefault") is .Some(d) { if d.as_bool() ?? false { usual = value.clone() } }
+                    values.push(value)
+                }
+                if values.is_empty() { continue }
+                if usual.is_empty() && values.contains(now) { usual = now }
+            }
+            "boolean" => {
+                values = ["false", "true"]
+                if values.contains(now) { usual = now }
+            }
+            _ => continue,
+        }
+        out.push("{\"id\":${std.json.encode(id)},\"values\":[${std.text.join(values, ",")}]${if usual.is_empty() { "" } else { ",\"default\":$usual" }}}")
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+priv fn Cached.read(path: str, name: str, mark: u64) -> Cached needs { std.sys.Fs } {
+    let none = Cached { name: name.clone(), mark }
+    let v = clean(json(path))
+    let id = word(v, "instanceId")
+    let .Some(all) = v.get_view("models") else { return none }
+    if id.is_empty() || !all.is_array() { return none }
+    let on = raw_in(v, "enabled", "")
+    if on == "false" { return Cached { name: name.clone(), mark, id, off: true } }
+    if on != "true" || word(v, "status") != "ready" { return none }
+    let models: Vec<str> = []
+    for raw in listed_in(v, "models") {
+        let slug = word(raw, "slug")
+        if slug.is_empty() || !offered(id, slug) { continue }
+        let label = word(raw, "name")
+        if label.is_empty() { label = slug.clone() }
+        if id == "opencode" && slug.starts_with("opencode-go/") && !label.ends_with("(Go)") { label.push(" (Go)") }
+        models.push("{\"id\":${std.json.encode(slug)},\"label\":${std.json.encode(label)},\"options\":${choices(raw)}}")
+    }
+    if models.is_empty() { return none }
+    let title = word(v, "displayName")
+    let checked = word(v, "checkedAt")
+    Cached {
+        name: name.clone(), mark, date: if checked.len() >= 10 { body.part(checked, 0, 10) } else { "" },
+        text: "{\"id\":${std.json.encode(id)},\"name\":${std.json.encode(if title.is_empty() { id.clone() } else { title })},\"models\":[${std.text.join(models, ",")}]}", id,
+    }
+}
+
+pub fn Catalog.follow(mut c: Catalog, home: Home) needs { std.sys.Fs } {
+    let dir = "${home.t3}/caches"
+    let found = [f.name.clone() for f in entries(dir) if f.name.ends_with(".json")]
+    found.sort()
+    let marks = [stamp("$dir/$n") for n in found]
+    let (saved, prefs) = (yoke_file(home, "models.json"), "${home.t3}/userdata/settings.json")
+    let mark = "$saved ${stamp(saved)} ${stamp(prefs)}"
+    for i in 0..found.len() { mark.push(" ${found[i]} ${marks[i]}") }
+    if mark == c.mark { return }
+    let fresh: Vec<Cached> = []
+    for i in 0..found.len() {
+        let kept = false
+        for f in c.files {
+            if f.name == found[i] && f.mark == marks[i] {
+                fresh.push(f.clone())
+                kept = true
+            }
+        }
+        if !kept { fresh.push(Cached.read("$dir/${found[i]}", found[i], marks[i])) }
+    }
+    c.files = fresh
+    c.text = merged(c.files, clean(json(saved)), if json(prefs).get_view("providerInstances") is .Some(all) { names(all) } else { [] })
+    c.models = std.json.Value.parse(c.text) ?? std.json.Value.Null
+    c.mark = mark
+}
+
+priv struct Seller { id: str, text: str }
+
+priv fn merged(files: Vec<Cached>, saved: std.json.Value, instances: Vec<str>) -> str {
+    let sellers: Vec<Seller> = []
+    let off: Vec<str> = []
+    let date = ""
+    for f in files {
+        if f.off { off.push(f.id.clone()) }
+        if f.text.is_empty() { continue }
+        sellers = [Seller { id: s.id.clone(), text: s.text.clone() } for s in sellers if s.id != f.id]
+        sellers.push(Seller { id: f.id.clone(), text: f.text.clone() })
+        if std.text.cmp(f.date, date) is .Greater { date = f.date.clone() }
+    }
+    if sellers.is_empty() && off.is_empty() { return if saved.is_object() { std.json.encode(saved) } else { "{\"providers\":[]}" } }
+    let order: Vec<str> = []
+    for p in listed_in(saved, "providers") {
+        let id = word(p, "id")
+        if id.is_empty() || order.contains(id) { continue }
+        if !off.contains(id) && !sellers.any({ s => s.id == id }) { sellers.push(Seller { id: id.clone(), text: std.json.encode(p) }) }
+        order.push(id)
+    }
+    for id in instances { if !order.contains(id) { order.push(id.clone()) } }
+    let rest = [s.id.clone() for s in sellers if !order.contains(s.id)]
+    rest.sort()
+    order.append_move(rest)
+    let parts: Vec<str> = []
+    for id in order { for s in sellers { if s.id == id { parts.push(s.text.clone()) } } }
+    let updated = if !date.is_empty() { std.json.encode(date) } else if saved.get_view("updated") is .Some(u) { std.json.encode(u.to_owned()) } else { "null" }
+    "{\"updated\":$updated,\"providers\":[${std.text.join(parts, ",")}]}"
+}
+
+priv fn Catalog.model(c: Catalog, provider: str, id: str) -> Option<view std.json.Value> {
+    let .Some(p) = held(c.models, "providers", provider) else { return .None }
+    held(p, "models", id)
+}
+
+priv fn Catalog.label(c: Catalog, provider: str, id: str) -> str {
+    let .Some(p) = held(c.models, "providers", provider) else { return "$id ($provider)" }
+    let .Some(m) = held(p, "models", id) else { return "$id ($provider)" }
+    "${word(m, "label")} (${word(p, "name")})"
+}
+
+priv fn levels(m: Option<view std.json.Value>, option: str) -> Vec<str> {
+    let .Some(found) = m else { return [] }
+    let .Some(o) = held(found, "options", option) else { return [] }
+    [std.json.encode(v) for v in listed_in(o, "values")]
+}
+
+priv fn spot(all: Vec<str>, one: str) -> Option<u64> {
+    for i in 0..all.len() { if all[i] == one { return .Some(i) } }
+    .None
+}
+
+priv fn span(all: Vec<str>, low: str, high: str) -> Option<Vec<str>> {
+    let .Some(from) = spot(all, low) else { return .None }
+    let .Some(to) = spot(all, high) else { return .None }
+    if from > to { .None } else { .Some(all.slice(from, to + 1)) }
+}
+
+priv fn Catalog.entry(c: Catalog, pick: std.json.Value) -> str {
+    let (provider, model) = (word(pick, "provider"), word(pick, "model"))
+    let options = if pick.get_view("options") is .Some(o) { std.json.encode(o.to_owned()) } else { "{}" }
+    let option = "null"
+    let efforts: Vec<str> = []
+    if pick.get_view("effort") is .Some(e) {
+        if e.is_object() && e.len() > 0 {
+            let (low, high) = (std.json.encode(word(e, "min")), std.json.encode(word(e, "max")))
+            option = std.json.encode(word(e, "option"))
+            efforts = span(levels(c.model(provider, model), word(e, "option")), low, high) ?? if low == high { [low.clone()] } else { [low.clone(), high.clone()] }
+        }
+    }
+    let out = "{\"label\":${std.json.encode(c.label(provider, model))},\"target\":{\"providerInstanceId\":${std.json.encode(provider)},\"model\":${std.json.encode(model)},\"options\":$options},\"effortOption\":$option,\"efforts\":[${std.text.join(efforts, ",")}]"
+    if !word(pick, "tier").is_empty() { out.push(",\"tier\":${std.json.encode(word(pick, "tier"))}") }
+    if !word(pick, "useFor").trim().is_empty() { out.push(",\"useFor\":${std.json.encode(word(pick, "useFor").trim())}") }
+    out.push("}")
+    out
+}
+
+priv fn normal(v: std.json.Value) -> std.json.Value {
+    if v.get_view("orchestrators") is .Some(_) { return v.clone() }
+    let .Some(one) = v.get_view("orchestrator") else { return v.clone() }
+    let lead = std.json.encode(one.to_owned())
+    put(put(v, "orchestrator", ""), "orchestrators", "[$lead]")
+}
+
+priv fn stored(home: Home) -> std.json.Value needs { std.sys.Fs } fails { Refused } {
+    let path = yoke_file(home, "team.json")
+    if stamp(path) == 0 { return std.json.Value.parse(NO_TEAM) ?? std.json.Value.Null }
+    let v = clean(json(path))
+    if !v.is_object() { fail Refused { why: "$path cannot be read, so it was left alone. Fix it, or bring an earlier one back from the trash.", code: "failed" } }
+    normal(v)
+}
+
+priv fn raw_in(v: std.json.Value, key: str, none: str) -> str { if v.get_view(key) is .Some(x) { std.json.encode(x.to_owned()) } else { none.clone() } }
+
+priv fn Catalog.team(c: Catalog, team: std.json.Value) -> str fails { Refused } {
+    let leads = [c.entry(p) for p in listed_in(team, "orchestrators")]
+    if leads.is_empty() { fail Refused { why: "No team is set yet. Choose one with: $TEAM_PAGE", code: "not-found" } }
+    let workers = [c.entry(p) for p in listed_in(team, "workers")]
+    let steps = [std.json.encode(s) for s in STEPS]
+    "{\"orchestrators\":[${std.text.join(leads, ",")}],\"orchestrator\":${leads[0]},\"workers\":[${std.text.join(workers, ",")}],\"parallel\":${raw_in(team, "parallel", "null")},\"steps\":[${std.text.join(steps, ",")}],\"updated\":${raw_in(team, "updated", "null")},\"page\":${std.json.encode(TEAM_PAGE)}}"
+}
+
+priv fn filled(v: std.json.Value, key: str) -> bool { !word(v, key).trim().is_empty() }
+
+priv fn Catalog.fits(c: Catalog, pick: std.json.Value) -> bool {
+    if !pick.is_object() || !filled(pick, "provider") || !filled(pick, "model") { return false }
+    if pick.get_view("options") is .Some(o) { if !o.is_object() { return false } }
+    if pick.get_view("tier") is .Some(_) { if !TIERS.any({ t => t == word(pick, "tier") }) { return false } }
+    if pick.get_view("useFor") is .Some(u) { if !u.is_str() { return false } }
+    let .Some(e) = pick.get_view("effort") else { return true }
+    if e.is_null() { return true }
+    if !e.is_object() || !filled(e, "option") || !filled(e, "min") || !filled(e, "max") { return false }
+    let m = c.model(word(pick, "provider"), word(pick, "model"))
+    if m is .None { return true }
+    span(levels(m, word(e, "option")), std.json.encode(word(e, "min")), std.json.encode(word(e, "max"))) is .Some(_)
+}
+
+priv fn body_of(team: std.json.Value) -> str {
+    "{\"orchestrators\":${raw_in(team, "orchestrators", "[]")},\"workers\":${raw_in(team, "workers", "[]")},\"parallel\":${raw_in(team, "parallel", "null")}"
+}
+
+priv fn Catalog.save(c: Catalog, home: Home, text: str, dry: bool) -> SavedTeam needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let given = std.json.Value.parse(text) ?? std.json.Value.Null
+    if !given.is_object() { fail Refused { why: "Send the team as a JSON object.", code: "usage" } }
+    if std.json.encode(clean(given)) != std.json.encode(given) { fail Refused { why: SECRET } }
+    let team = normal(given)
+    for layer in LAYERS {
+        let picks = listed_in(team, layer)
+        if picks.is_empty() { fail Refused { why: "The team needs at least one model in $layer.", code: "usage" } }
+        for i in 0..picks.len() { if !c.fits(picks[i]) { fail Refused { why: "Check the model, tier and effort range of number ${i + 1} in $layer.", code: "usage" } } }
+    }
+    let count = std.num.parse_u64(raw_in(team, "parallel", "")) ?? 0
+    if count < 1 || count > 8 { fail Refused { why: "Workers at once must be a whole number from 1 to 8.", code: "usage" } }
+    let current = stored(home)?
+    if given.get_view("orchestrators") is .None && listed_in(current, "orchestrators").len() > 1 { fail Refused { why: "The team has more than one orchestrator now. Read it again before saving.", code: "conflict" } }
+    if team.get_view("updated") is .Some(_) && raw_in(team, "updated", "null") != raw_in(current, "updated", "null") { fail Refused { why: "The team changed since you read it. Read it again before saving.", code: "conflict" } }
+    let folder = yoke_folder(home)
+    let own = folder == "${home.root}/yoke"
+    if !own && stamp(folder) == 0 { fail Refused { why: "There is no folder at $folder. Make it, or change the yoke setting.", code: "not-found" } }
+    let next = body_of(team)
+    let was = word(current, "updated")
+    let changed = next != body_of(current)
+    if dry || !changed { return SavedTeam { updated: was, changed, dry } }
+    let updated = "${body.part(std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%FT%T.%N"), 0, 26)}+00:00"
+    let options = std.json.PrettyOptions { escape_non_ascii: true }
+    let out = (std.json.format_pretty_with("$next,\"updated\":${std.json.encode(updated)}}", options) ?? "").replace("\x7f", "\\u007f")
+    if out.is_empty() { fail Refused { why: "That team could not be written as JSON.", code: "failed" } }
+    try {
+        settle_in(home.root)?
+        if own && !std.sys.Fs.exists(folder)? { std.sys.Fs.create_dir_mode(folder, PRIVATE)? }
+        let path = std.sys.Fs.resolve("$folder/team.json") ?? "$folder/team.json"
+        let old = ""
+        if stamp(path) != 0 {
+            let copy = "${home.root}/run/team.json"
+            let _ = std.sys.Fs.copy_file(path, copy)?
+            old = retire(home, copy, "team.", "json")?
+        }
+        std.sys.Fs.write_atomic(path, "$out\n")?
+        SavedTeam { updated, changed, old }
+    } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not write $where.", code: "failed" } }
+}
+
 pub fn Engine.on_yoke(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {
-    let _ = e.resident
-    fail Refused { why: "'${r.ask}' is not built yet.", code: "failed" }
+    let folder = yoke_folder(e.home)
+    if yoke_file(e.home, "team.json").is_empty() { fail Refused { why: "Body cannot use $folder for Yoke. Give the yoke setting a full path outside the folders macOS guards.", code: "refused" } }
+    e.catalog.follow(e.home)
+    match r.ask {
+        "team" => e.catalog.team(stored(e.home)?)?,
+        "yoke" => "{\"team\":${std.json.encode(stored(e.home)?)},\"models\":${e.catalog.text},\"folder\":${std.json.encode(folder)}}",
+        _ => std.json.encode(e.catalog.save(e.home, r.text, r.dry)?),
+    }
+}
+
+priv fn Catalog.crew(c: Catalog, team: std.json.Value, layer: str) -> Vec<Crew> {
+    [Crew { label: c.label(word(p, "provider"), word(p, "model")), tier: word(p, "tier"), use_for: word(p, "useFor") } for p in listed_in(team, layer)]
+}
+
+pub fn Catalog.brief(c: Catalog, home: Home) -> Yoke needs { std.sys.Fs } {
+    if find(home.path, "yoke").is_empty() { return Yoke { installed: false, page: "", parallel: 0, orchestrators: [], workers: [] } }
+    let team = normal(clean(json(yoke_file(home, "team.json"))))
+    Yoke { installed: true, page: "", parallel: std.num.parse_u64(raw_in(team, "parallel", "")) ?? 0, orchestrators: c.crew(team, "orchestrators"), workers: c.crew(team, "workers") }
+}
+
+priv fn member(v: std.json.Value) -> str {
+    let out = "- ${word(v, "label")}"
+    let efforts = [e.as_str() ?? "" for e in listed_in(v, "efforts")]
+    if efforts.len() == 1 { out.push(", ${efforts[0]} effort") }
+    if efforts.len() > 1 { out.push(", ${efforts[0]} to ${efforts[efforts.len() - 1]} effort") }
+    if !word(v, "useFor").is_empty() { out.push("\n  ${word(v, "useFor")}") }
+    "$out\n"
+}
+
+priv fn team_text(t: std.json.Value) -> str {
+    let out = "Leads a job, first choice first\n"
+    for v in listed_in(t, "orchestrators") { out.push(member(v)) }
+    out.push("\nWorkers, up to ${raw_in(t, "parallel", "0")} at once\n")
+    for tier in ["top", "middle", "low", ""] {
+        let some = [v.clone() for v in listed_in(t, "workers") if word(v, "tier") == tier]
+        if some.is_empty() { continue }
+        out.push("${match tier { "top" => "Top", "middle" => "Middle", "low" => "Low", _ => "No" }} tier\n")
+        for v in some { out.push(member(v)) }
+    }
+    out.push("\nChange it with: ${word(t, "page")}\n")
+    out
 }
 
 pub fn yoke_told(ask: str, reply: str) -> str fails { std.json.Bad } {
-    let _ = ask.len()
-    reply.clone()
+    match ask {
+        "team" => team_text(std.json.Value.parse(reply)?),
+        "set-team" => {
+            let s: SavedTeam = std.json.decode(reply)?
+            if !s.changed { return "The team is already like that. Nothing was changed.\n" }
+            "${if s.dry { "Would save the team" } else { "Saved the team" }}\n${if s.old.is_empty() { "" } else { "The earlier version is in the trash as ${s.old}\n" }}"
+        }
+        _ => std.json.format_pretty(reply)?,
+    }
 }

@@ -11,6 +11,7 @@ pub struct Engine {
     pub resident: bool = false
     pub tools: Stack
     pub helper: Helper = Helper {}
+    pub catalog: Catalog = Catalog {}
     priv mark: str = ""
     priv kept: Option<Links> = .None
     pub wants_fresh: bool = false
@@ -212,9 +213,10 @@ priv fn Engine.settle(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, body.pro
 
 priv fn Engine.linked(mut e: Engine) -> Links needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
     if !e.resident { e.helper = Helper.look(e.path, true, e.helper) }
-    let mark = links_mark(e.home, e.helper)
+    e.catalog.follow(e.home)
+    let mark = "${links_mark(e.home, e.helper)} ${stamp(yoke_file(e.home, "team.json"))} ${e.catalog.mark}"
     if e.mark == mark { if e.kept is .Some(l) { return l.clone() } }
-    let fresh = links(e.home, e.path, e.helper)
+    let fresh = links(e.home, e.path, e.helper, e.catalog)
     e.mark = mark
     e.kept = .Some(fresh.clone())
     fresh
