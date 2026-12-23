@@ -34,7 +34,9 @@ The window has no powers of its own: whatever it can do, a request can do. A req
 
 Rune can describe and drive a window over a socket, so Body uses that and adds no protocol of its own. The app listens at `~/.body/run/window.sock`, which only you can open. `body window tree` reads the elements, and `press` clicks one by its key through Rune, so the pointer never moves and the window never comes forward.
 
-On a Mac the resident started at login also keeps the figure in the menu bar. It opens the app with `--quiet`, which means no window, no Dock icon and nothing brought to the front, and every five seconds it checks that something still answers on that socket. `body window quit` and **Quit** in the figure's menu leave a note in `~/.body/run`, so it stays away until the next login. A resident run by hand with `body serve` leaves the app alone.
+The resident started at login also keeps the figure in the bar. It opens the app with `--quiet`, which means no window, no Dock icon and nothing brought to the front, and every five seconds it checks that something still answers on that socket. `body window quit` and **Quit** in the figure's menu leave a note in `~/.body/run`, so it stays away until the next login. A resident run by hand with `body serve` leaves the app alone.
+
+On Linux the resident can start before anyone logs in and carry on after they log out, if systemd is set to let their services linger. So it first looks in Hyprland's folder in `$XDG_RUNTIME_DIR` for a desktop that is running, and without one it starts nothing. The note holds that desktop's name, which is what makes it end at the next login. Hyprland starts the app, so the app ends with the desktop and not with the resident.
 
 `body shot` starts a second copy of the app with no window, takes the same steps through the same code, writes the picture and ends. It sends real requests to the resident.
 
@@ -78,6 +80,7 @@ The requests, the commands and the window are the same on both. What differs sit
 | Starting at login | A launchd agent | A systemd user service |
 | Walls around a script's programs | `sandbox-exec` | `bwrap` |
 | Opening the window behind your work | `open -g` | Hyprland, on an empty workspace |
+| Keeping the figure up | `open -g`, whenever the app is gone | Hyprland, whenever the app is gone and a desktop is running |
 | The figure | A template picture | A named icon, which the bar tints to match the theme |
 
 A window on a hidden workspace is not drawn until something asks, so `body window shot` asks.

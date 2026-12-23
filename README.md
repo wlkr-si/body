@@ -46,9 +46,9 @@ That links the `body` command into `~/.local/bin` and starts the resident, now a
 | Mac | `~/Applications/Body.app` | `~/Library/LaunchAgents/si.wlkr.body.plist` |
 | Omarchy | `~/.local/share/body`, with an entry in the launcher | `~/.config/systemd/user/si.wlkr.body.service` |
 
-A figure in the menu bar lights one bar when the Mac is calm, two when it is busy and three when it is overloaded. It is there from login, with no Dock icon until you open the window. Click it for the window, or right-click it for what is using the most. Closing the window leaves it there, and if a utility quits the app with its last window, Body brings the figure back within seconds. **Quit** in its menu hides it until the next login, and `body settings set menu_bar off` keeps it away. When your menu bar is full, macOS keeps some icons behind its « arrow, and this can be one of them.
+A figure in the menu bar, or in Omarchy's bar, lights one bar when the machine is calm, two when it is busy and three when it is overloaded. It is there from login, with no window, and no Dock icon on a Mac until you open one. Click it for the window, or right-click it for what is using the most. Closing the window leaves it there, and if something quits the app, Body brings the figure back within seconds. **Quit** in its menu hides it until the next login, and `body settings set menu_bar off` keeps it away.
 
-On Omarchy the figure is in the bar while the app is open. New figures go behind the arrow there until you pin them.
+It can still sit out of sight. When a Mac's menu bar is full, macOS keeps some icons behind its « arrow, and this can be one of them. Omarchy puts new figures behind the arrow in its bar until you pin them.
 
 Then give it to your agents:
 

@@ -191,7 +191,7 @@ pub enum Command {
     Mcp,
     @cli.Command(help: "Stay resident in the foreground")
     Serve {
-        @cli.Command(help: "Keep the figure in the menu bar too, as it does from login")
+        @cli.Command(help: "Keep the figure in the bar too, as it does from login")
         menu_bar: bool = false,
     },
     @cli.Command(help: "Start the resident now and at every login")

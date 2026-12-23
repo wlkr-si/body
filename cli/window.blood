@@ -43,23 +43,31 @@ pub fn window_door() -> str needs { std.sys.Env } { "${home()}/run/window.sock" 
 
 priv fn put_away(root: str) -> str { "$root/run/figure-away" }
 
-pub fn leave_away(root: str, away: bool) needs { std.sys.Fs } {
-    if away { std.sys.write_text(put_away(root), "") ?? () } else { std.sys.Fs.remove(put_away(root)) ?? () }
+pub fn desks() -> str needs { std.sys.Env } { if std.os.target() is .Linux { linux_desks() } else { "" } }
+
+priv fn desk(desks: str) -> Option<str> needs { std.sys.Fs } { if std.os.target() is .Linux { linux_desk(desks) } else { .Some("") } }
+
+pub fn leave_away(root: str, away: bool) needs { std.sys.Fs, std.sys.Env } {
+    if away { std.sys.write_text(put_away(root), desk(desks()) ?? "") ?? () } else { std.sys.Fs.remove(put_away(root)) ?? () }
 }
 
-pub fn figure_missing(root: str) -> bool needs { std.sys.Fs, std.sys.Unix, std.sys.Net } {
-    if std.sys.Fs.exists(put_away(root)) ?? true { return false }
+pub fn figure_missing(root: str, desks: str) -> bool needs { std.sys.Fs, std.sys.Unix, std.sys.Net } {
+    let .Some(here) = desk(desks) else { return false }
+    if (std.sys.Fs.exists(put_away(root)) ?? true) && body.engine.text_of(put_away(root)) == here { return false }
     try {
         std.sys.Net.close_quiet(std.sys.Unix.connect("$root/run/window.sock")?)
         false
     } catch { std.sys.IoError { .. } => true }
 }
 
-pub fn stand_figure(app: str, root: str) needs { std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
-    if std.os.target() is .Linux || app.is_empty() || !figure_missing(root) { return }
-    try { mac_open_quietly(app, root)? } catch { std.sys.IoError { .. } => return }
+pub fn stand_figure(app: str, root: str, desks: str) needs { std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    if app.is_empty() || !figure_missing(root, desks) { return }
+    try { open_quietly(app, root, desk(desks) ?? "")? } catch {
+        std.sys.IoError { .. } => return
+        body.engine.Refused { .. } => return
+    }
     for _try in 0..100u64 {
-        if !figure_missing(root) { return }
+        if !figure_missing(root, desks) { return }
         std.time.sleep(std.time.millis(100))
     }
 }
@@ -76,6 +84,8 @@ pub fn bundle_of() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
 priv fn app_program(app: str) -> str { if std.os.target() is .Linux { linux_app_program(app) } else { mac_app_program(app) } }
 
 pub fn guide_of(app: str) -> str { if std.os.target() is .Linux { "$app/SKILL.md" } else { "$app/Contents/Resources/SKILL.md" } }
+
+priv fn open_quietly(app: str, root: str, desk: str) needs { std.sys.Process } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_open_quietly(app, root, desk)? } else { mac_open_quietly(app, root)? } }
 
 priv fn open_behind(app: str) needs { World } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_open_behind(app)? } else { mac_open_behind(app)? } }
 

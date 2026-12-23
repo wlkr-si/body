@@ -13,7 +13,7 @@ Description=Body, one understanding of you and your machines for every agent
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=${linux_program(program)} serve
+ExecStart=${linux_program(program)} serve --menu-bar
 Environment=${linux_home(root)}
 Environment=${quoted("PATH=$path")}
 StandardError=append:${root.replace("%", "%%")}/run/body.log
@@ -56,16 +56,39 @@ priv fn linux_apps(me: str, user: str) -> Vec<str> needs { std.sys.Env } {
 
 priv fn linux_app_program(app: str) -> str { "$app/bin/body-window" }
 
-priv fn hyprland(call: str) needs { std.sys.Process, std.sys.Env } fails { body.engine.Refused, std.sys.IoError } {
-    let args: Vec<str> = if std.sys.Env.var_non_empty("HYPRLAND_INSTANCE_SIGNATURE") is .Some(_) { [] } else { ["-i", "0"] }
-    args.append_move(["eval", call.clone()])
-    let said = launch("/usr/bin/hyprctl", args)?.stdout.trim()
+priv fn linux_desks() -> str needs { std.sys.Env } { "${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? ""}/hypr" }
+
+priv fn is_desk(desks: str, name: str) -> bool needs { std.sys.Fs } {
+    if name.is_empty() || name.contains("/") { return false }
+    let holder = body.engine.text_of("$desks/$name/hyprland.lock").trim().split("\n").get_cloned(0) ?? ""
+    (std.num.parse_u64(holder) ?? 0) > 0 && body.engine.text_of("/proc/$holder/comm").trim() == "Hyprland"
+}
+
+priv fn linux_desk(desks: str) -> Option<str> needs { std.sys.Fs } {
+    let all = [e.name.clone() for e in std.sys.Fs.list(desks) ?? [] if is_desk(desks, e.name)]
+    all.sort()
+    all.get_cloned(0)
+}
+
+priv fn hyprland(call: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { body.engine.Refused, std.sys.IoError } {
+    let mine = std.sys.Env.var_non_empty("HYPRLAND_INSTANCE_SIGNATURE") ?? ""
+    let desk = if is_desk(linux_desks(), mine) { mine } else { linux_desk(linux_desks()) ?? "" }
+    ask_desk(desk, call)?
+}
+
+priv fn ask_desk(desk: str, call: str) needs { std.sys.Process } fails { body.engine.Refused, std.sys.IoError } {
+    if desk.is_empty() { fail body.engine.Refused { why: "Nobody is logged in to Hyprland on this machine, so there is no desktop to open Body on.", code: "failed" } }
+    let said = launch("/usr/bin/hyprctl", ["-i", desk.clone(), "eval", call.clone()])?.stdout.trim()
     if said != "ok" { fail body.engine.Refused { why: "Hyprland did not answer, so the window stays as it is: $said", code: "failed" } }
 }
 
 priv fn in_shell(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
 
 priv fn in_lua(text: str) -> str { "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}\"" }
+
+priv fn linux_open_quietly(app: str, root: str, desk: str) needs { std.sys.Process } fails { body.engine.Refused, std.sys.IoError } {
+    ask_desk(desk, "hl.exec_cmd(${in_lua("exec env ${in_shell("BODY_HOME=$root")} ${in_shell(linux_app_program(app))} --quiet")})")?
+}
 
 priv fn linux_open_behind(app: str) needs { World } fails { body.engine.Refused, std.sys.IoError } {
     let line = "exec env "

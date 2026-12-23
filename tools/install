@@ -16,8 +16,8 @@ if [ "$(uname)" = Linux ]; then
   cp app/assets/linux/*.svg "$icons/"
   sed "s|@APP@|$target|" app/body.desktop > "$share/applications/si.wlkr.body.desktop"
   ln -sfn "$body" "$HOME/.local/bin/body"
-  "$body" restart
   if [ "$open" = yes ]; then "$body" window show; fi
+  "$body" restart
   echo "Body is in $target. Open it from the launcher, or run: body context"
   exit
 fi

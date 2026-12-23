@@ -92,6 +92,8 @@ Measured on 23 December 2026 on a Ryzen AI 7 PRO 450 with 24 GB, Omarchy 4.6.1, 
 | --- | --- |
 | Resident memory of its own | 6 MB |
 | Resident processor time | 0.10 seconds in 100 seconds, 0.10% of one core |
+| The figure with no window, memory of its own | 2 MB, 17 MB with the files it maps |
+| The figure with no window, processor time | Nothing measurable in 60 seconds |
 | `body` on disk | 7.5 MB |
 | Everything on disk | 55 MB |
 
