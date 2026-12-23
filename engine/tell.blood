@@ -12,13 +12,17 @@ priv fn now_text(n: Now) -> str {
     out
 }
 
+priv fn day(at: u64) -> str { "${std.time.format_date(std.time.utc(std.time.Timestamp { ns: (at * 1_000_000_000).to_i64() }).date)}" }
+
+priv fn earlier(k: Kept) -> str { if k.old.is_empty() { "" } else { "The earlier version is in the trash as ${k.old}\n" } }
+
 priv fn found_text(f: Found) -> str {
     if f.hits.len() == 0 { return "Nothing matched in ${f.total} entries.\n" }
     let out: str = ""
     for h in f.hits {
         out.push("${h.title} [${h.id}]\n  ${h.from}")
         if !h.project.is_empty() { out.push(", ${h.project}") }
-        if h.changed > 0 { out.push(", ${std.time.format_date(std.time.utc(std.time.Timestamp { ns: (h.changed * 1_000_000_000).to_i64() }).date)}") }
+        if h.changed > 0 { out.push(", ${day(h.changed)}") }
         out.push("\n")
         if !h.about.is_empty() { out.push("  ${h.about}\n") }
         if h.excerpt != h.about && !h.excerpt.is_empty() { out.push("  > ${h.excerpt}\n") }
@@ -80,11 +84,35 @@ pub fn tell(ask: str, reply: str) -> str {
             "read" => page_text(std.json.decode(reply)?),
             "remember" => {
                 let k: Kept = std.json.decode(reply)?
-                "${if k.replaced { "Updated" } else { "Remembered" }} [${k.id}] at ${k.path}\n"
+                "${if k.dry { "Would remember" } else if k.replaced { "Updated" } else { "Remembered" }} [${k.id}] at ${k.path}\n${earlier(k)}"
             }
             "forget" => {
                 let k: Kept = std.json.decode(reply)?
-                "Forgot [${k.id}]. The file is in Body's trash folder.\n"
+                if k.dry { "Would forget [${k.id}]\n" } else { "Forgot [${k.id}]. Bring it back with: body restore ${k.old}\n" }
+            }
+            "me" => {
+                let m: Me = std.json.decode(reply)?
+                if m.text.trim().is_empty() { "Nothing yet. Tell every agent who you are with: body me --set TEXT" } else { m.text }
+            }
+            "set-me" => {
+                let k: Kept = std.json.decode(reply)?
+                "${if k.dry { "Would save" } else { "Saved" }} who you are at ${k.path}\n${earlier(k)}"
+            }
+            "trash" => {
+                let t: Trash = std.json.decode(reply)?
+                if t.items.is_empty() { "The trash is empty.\n" } else { std.text.join(["${b.id}\n  ${b.title} [${b.was}], ${day(b.at)}" for b in t.items], "\n") }
+            }
+            "restore" => {
+                let k: Kept = std.json.decode(reply)?
+                "${if k.dry { "Would restore" } else { "Restored" }} [${k.id}] at ${k.path}\n${earlier(k)}"
+            }
+            "describe" => {
+                let g: Guide = std.json.decode(reply)?
+                let out = "Requests, sent as one line of JSON with body ask:\n"
+                for a in g.asks { out.push("- ${a.ask}${if a.takes.is_empty() { "" } else { " (${std.text.join(a.takes, ", ")})" }}: ${a.about}${if a.changes { ". Changes files" } else { "" }}\n") }
+                out.push("Exit codes, also the code in a JSON error:\n")
+                for n in g.endings { out.push("- ${n.exit} ${n.code}: ${n.about}\n") }
+                out
             }
             "links" => links_text(std.json.decode(reply)?),
             "stack" => {
@@ -95,7 +123,8 @@ pub fn tell(ask: str, reply: str) -> str {
                 let s: Status = std.json.decode(reply)?
                 let out = "Body ${s.version}, ${if s.resident { "resident, process ${s.pid}" } else { "not resident; run body up" }}\nHome ${s.home}\n"
                 for c in s.counts { out.push("- ${c.count} ${c.kind} from ${c.from}\n") }
-                if !s.trouble.is_empty() { out.push("${s.trouble}\n") }
+                for t in s.trouble { out.push("Trouble: $t\n") }
+                for r in s.recent { out.push("Recent: ${if r.ask.is_empty() { "a request" } else { r.ask.clone() }}, ${r.code}: ${r.error}\n") }
                 out
             }
             _ => reply.clone(),
@@ -103,7 +132,7 @@ pub fn tell(ask: str, reply: str) -> str {
     } catch { std.json.Bad { .. } => reply.clone() }
 }
 
-pub fn failure(reply: str) -> str {
-    if !reply.starts_with("{\"error\":") { return "" }
-    try { std.json.decode<Trouble>(reply)?.error } catch { std.json.Bad { .. } => "Body gave an answer that could not be read." }
+pub fn failure(reply: str) -> Option<Trouble> {
+    if !reply.starts_with("{\"error\":") { return .None }
+    .Some(std.json.decode<Trouble>(reply) ?? Trouble { error: "Body gave an answer that could not be read." })
 }

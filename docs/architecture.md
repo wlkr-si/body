@@ -4,8 +4,8 @@
 agents ── MCP ──┐
 you ── command ─┼── body.sock ── resident ── engine ──┬── probe    the macOS kernel
 Body.app ───────┘                                     ├── shelf    memories, skills, rules
-                                                      ├── links    agent settings, Executor, Yoke
-                                                      └── fleet    fleet.json and Tailscale
+   │                                                  ├── links    agent settings, Executor, Yoke
+window.sock ── body window                            └── fleet    fleet.json and Tailscale
 ```
 
 | Folder | Language | What it holds |
@@ -24,7 +24,19 @@ Every surface sends the same thing: one line of JSON with an `ask` field, answer
 body ask '{"ask":"place","needs":["windows"],"heavy":true}'
 ```
 
-The app cannot do anything the command line cannot. If the resident is not running, the `body` command answers by itself; it only loses the history.
+The window has no powers of its own: whatever it can do, a request can do. A request that changes a file takes `"dry":true` to say what it would do. A refusal comes back as `{"error":"…","code":"not-found"}`, and the code sets the command's exit code. `body describe` prints both lists from the same tables the program runs on. If the resident is not running, the `body` command answers by itself; it only loses the history.
+
+## Seeing and pressing the window
+
+Rune can describe and drive a window over a socket, so Body uses that and adds no protocol of its own. The app listens at `~/.body/run/window.sock`, which only you can open. `body window tree` reads the elements, and `press` clicks one by its key through Rune, so the pointer never moves and the window never comes forward.
+
+`body shot` starts a second copy of the app with no window, takes the same steps through the same code, writes the picture and ends. It sends real requests to the resident.
+
+`body window raw METHOD PARAMS` passes anything else straight to Rune, such as `record.start` or `a11y.audit`.
+
+## Changing and undoing
+
+Body never deletes. Replacing or forgetting a memory, or changing who you are, moves the earlier file to `~/.body/trash` with the time in its name. Restoring moves it back and puts whatever it replaces in the trash, so a restore can be undone too.
 
 ## The resident
 
@@ -40,7 +52,7 @@ Body adds up processor time for each process between two readings, then walks up
 
 ## Search
 
-A few hundred small files fit in memory, so there is no index to build or go stale. Body checks which files changed, reads only those and scores every entry by how rare each word is and where it appears. Memories come before skills, and the current project comes first.
+A few hundred small files fit in memory, so there is no index to build or go stale. Body checks which files changed, reads only those and scores every entry by how rare each word is and where it appears. Memories come before skills, the current project comes first, and anything scoring under a tenth of the best match is left out.
 
 ## What comes next
 

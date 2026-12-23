@@ -1,0 +1,63 @@
+namespace body.engine
+
+@derive(std.Json)
+pub struct Ability {
+    pub ask: str
+    pub about: str
+    pub takes: Vec<str> = []
+    pub changes: bool = false
+}
+
+@derive(std.Json)
+pub struct Ending {
+    pub code: str
+    pub exit: u8
+    pub about: str
+}
+
+@derive(std.Json)
+pub struct Guide {
+    pub version: str
+    pub asks: Vec<Ability>
+    pub endings: Vec<Ending>
+}
+
+pub fn abilities() -> Vec<Ability> {
+    [
+        Ability { ask: "context", about: "Everything an agent should know before it starts", takes: ["folder"] },
+        Ability { ask: "now", about: "How busy this machine is and what is using it" },
+        Ability { ask: "trend", about: "Processor, load, memory and disk over time", takes: ["minutes", "points"] },
+        Ability { ask: "fleet", about: "Your machines and what they can do" },
+        Ability { ask: "place", about: "Which machine should run a job", takes: ["needs", "heavy"] },
+        Ability { ask: "recall", about: "Search memories, skills and rules", takes: ["query", "kind", "folder", "most", "fresh"] },
+        Ability { ask: "read", about: "One entry in full", takes: ["id"] },
+        Ability { ask: "remember", about: "Keep a fact; the same title replaces the earlier version", takes: ["text", "title", "about", "sort", "folder", "dry"], changes: true },
+        Ability { ask: "forget", about: "Move one of Body's own memories to the trash", takes: ["id", "dry"], changes: true },
+        Ability { ask: "me", about: "Who you are, as every agent reads it" },
+        Ability { ask: "set-me", about: "Replace who you are; the earlier version goes to the trash", takes: ["text", "dry"], changes: true },
+        Ability { ask: "trash", about: "Earlier versions and forgotten memories" },
+        Ability { ask: "restore", about: "Bring one back from the trash", takes: ["id", "dry"], changes: true },
+        Ability { ask: "links", about: "Which MCP servers each agent has, plus Executor and Yoke" },
+        Ability { ask: "stack", about: "Installed tools and versions", takes: ["fresh"] },
+        Ability { ask: "status", about: "What Body has loaded, any trouble with its files, and recent errors" },
+        Ability { ask: "describe", about: "This list" },
+    ]
+}
+
+pub fn endings() -> Vec<Ending> {
+    [
+        Ending { code: "done", exit: 0, about: "It worked" },
+        Ending { code: "failed", exit: 1, about: "The machine got in the way, such as a file that could not be written" },
+        Ending { code: "usage", exit: 2, about: "The command or request was not understood" },
+        Ending { code: "refused", exit: 3, about: "Body understood and will not do it, such as storing a password" },
+        Ending { code: "not-found", exit: 4, about: "Nothing has that name" },
+        Ending { code: "not-running", exit: 5, about: "The window or the resident is not there to answer" },
+    ]
+}
+
+pub fn guide() -> Guide { Guide { version: VERSION, asks: abilities(), endings: endings() } }
+
+pub fn exit_of(code: str) -> u8 {
+    for e in endings() { if e.code == code { return e.exit } }
+    1
+}

@@ -1,13 +1,13 @@
-use rune::{Cx, El, ScrollSpec, col, row, text};
+use rune::{Cx, El, ScrollSpec, col, el, row, text};
 
 use crate::look::{self, Look};
 use crate::pages;
 use crate::state::{Body, TABS, Tab};
 
 fn bar(s: &Body, k: Look, cx: &Cx<Body>) -> El {
-    let tabs = TABS.iter().enumerate().fold(row().gap(20.0).role("tablist").label("Body"), |r, (i, (tab, name))| {
+    let tabs = TABS.iter().fold(row().gap(20.0).role("tablist").label("Body"), |r, (tab, name)| {
         let tab = *tab;
-        r.child(look::choice(k, &format!("tab-{i}"), name, s.tab == tab, move |s, tx| {
+        r.child(look::choice(k, &format!("tab-{}", name.to_lowercase()), name, s.tab == tab, move |s, tx| {
             tx.instant();
             s.go(tab, tx);
         }))
@@ -56,10 +56,38 @@ fn away(s: &Body, k: Look) -> El {
     }))
 }
 
+fn notice(s: &Body, k: Look) -> El {
+    let Some(notice) = &s.notice else { return el() };
+    let mut line = row()
+        .key("notice")
+        .role("status")
+        .label(notice.line.clone())
+        .h(44.0)
+        .max_w(560.0)
+        .pl(16.0)
+        .pr(6.0)
+        .gap(12.0)
+        .center_y()
+        .radius(6.0)
+        .fill(k.ink)
+        .child(text(notice.line.clone()).font(look::STRONG).color(k.page).truncate().min_w(0.0).a11y_hidden());
+    let mut acts = row().gap(2.0);
+    if !notice.undo.is_empty() {
+        acts = acts.child(look::on_ink(k, "undo", "Undo", |s, _| s.undo()));
+    }
+    line = line.child(acts.child(look::on_ink(k, "dismiss", "Dismiss", |s, _| s.notice = None)));
+    row().key("notices").absolute_frac(0.0, 1.0).w_full().h(0.0).justify_center().child(row().mt(-68.0).h(44.0).child(line))
+}
+
 pub fn view(s: &Body, cx: &mut Cx<Body>) -> El {
     let k = look::look(cx.system_dark());
     cx.focus_ring(2.0, 2.0, k.live);
-    let page = col().key("window").w_full().h_full().fill(k.page).child(bar(s, k, cx));
+    let name = TABS.iter().find(|(tab, _)| *tab == s.tab).map_or("Body", |(_, name)| name);
+    col().key("window").label(name).w_full().h_full().fill(k.page).child(content(s, k, cx)).child(notice(s, k))
+}
+
+fn content(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
+    let page = col().key("body").w_full().h_full().child(bar(s, k, cx));
     if s.away {
         return page.child(away(s, k));
     }

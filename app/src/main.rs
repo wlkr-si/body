@@ -7,6 +7,8 @@ mod state;
 mod tray;
 mod view;
 
+use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::net::UnixStream;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
@@ -39,9 +41,25 @@ fn keys(s: &mut Body, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Down if s.tab == Tab::Memory && s.draft.is_none() => s.step(1, tx),
         Key::Up if s.tab == Tab::Memory && s.draft.is_none() => s.step(-1, tx),
         Key::Escape if s.draft.is_some() => s.draft = None,
+        Key::Escape if s.me.is_some() => s.me = None,
+        Key::Escape if s.notice.is_some() => s.notice = None,
         _ => return false,
     }
     true
+}
+
+fn arguments(headless: bool) -> Vec<String> {
+    let mut given: Vec<String> = std::env::args().skip(1).collect();
+    if headless || given.iter().any(|a| a.starts_with("--inspect-socket")) {
+        return given;
+    }
+    let run = line::home().join("run");
+    let door = run.join("window.sock");
+    let ready = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&run).is_ok();
+    if ready && UnixStream::connect(&door).is_err() {
+        given.extend(["--inspect-socket".to_owned(), door.display().to_string()]);
+    }
+    given
 }
 
 fn pulse(signal: Arc<Signal>, app: AppHandle<Body>, slot: tray::Slot) {
@@ -80,6 +98,7 @@ fn main() {
         families: ("Geist", "Geist Mono"),
         on_key: Some(keys),
         scenes: &[
+            ("now", |s| s.tab = Tab::Now),
             ("memory", |s| s.tab = Tab::Memory),
             ("fleet", |s| s.tab = Tab::Fleet),
             ("tools", |s| s.tab = Tab::Tools),
@@ -89,10 +108,15 @@ fn main() {
                 s.tab = Tab::Memory;
                 s.draft = Some(state::Draft::default());
             }),
+            ("me", |s| {
+                s.tab = Tab::Context;
+                s.open_me();
+            }),
         ],
         ..AppSpec::without_init("Body", (1080.0, 760.0), view::view)
     };
     let app = App::new(spec)
+        .args(arguments(headless))
         .titlebar(Titlebar::new(52.0))
         .keep_running()
         .on_visibility(|s: &mut Body, shown, _| {

@@ -37,7 +37,7 @@ git clone https://github.com/wlkr-si/body && cd body
 tools/install
 ```
 
-That puts Body in `~/Applications`, links the `body` command into `~/.local/bin` and starts the resident, now and at every login. `body down` undoes the last part. The app also lives in the menu bar, where the figure lights one bar when the Mac is calm, two when it is busy and three when it is overloaded.
+That puts Body in `~/Applications`, links the `body` command into `~/.local/bin` and starts the resident, now and at every login. `body down` undoes the last part. The app also lives in the menu bar, where the figure lights one bar when the Mac is calm, two when it is busy and three when it is overloaded. If you use a utility that quits apps when their last window closes, the menu bar item goes too. The resident keeps running.
 
 Then give it to your agents:
 
@@ -55,11 +55,31 @@ For anything else that speaks MCP, including T3 Code, the server is `body mcp`.
 | `context` | `body context` | Everything worth knowing before starting, kept short, with what is remembered about the project |
 | `recall` | `body recall deploy worker`, `body read ID` | Memories, skills and rules from every agent |
 | `remember` | `body remember "…" --title "…"` | Keeps a fact for all of them |
-| `forget` | `body forget ID` | Moves one of Body's own memories to its trash folder |
+| `forget` | `body forget ID` | Moves one of Body's own memories to its trash; `body restore` brings it back |
 | `machine` | `body now` | How busy this machine is, and with what |
 | `where_to_run` | `body place android windows` | Which machine fits a job, and why the others don't |
 
-`body trend`, `body fleet`, `body links`, `body stack` and `body status` cover the rest of what the app shows. Every command takes `--json`. The app has no private door: it sends the same requests.
+`body trend`, `body fleet`, `body links`, `body stack`, `body me`, `body trash` and `body status` cover the rest of what the app shows.
+
+## Everything works from a terminal
+
+An agent can set Body up, use it, look at it and fix it without touching the mouse or the screen. `body describe` lists every command, request and exit code.
+
+| To do this | Run |
+| --- | --- |
+| Say who you are | `body me --set -` and give it the text |
+| See what a change would do first | Add `--dry-run` to any command that changes a file |
+| Undo | `body trash`, then `body restore ID` |
+| Find out what is wrong | `body status` shows files Body could not read and recent errors |
+| Take a picture without opening a window | `body shot memory.png --page memory --theme dark` |
+| Read a page instead of looking at it | `body shot --tree --page fleet` |
+| Try something without opening a window | `body shot --tree --page memory --do "type deploy worker" --do "key down"` |
+| Open the real window behind your work | `body window show memory` |
+| Use the real window | `body window tree`, then `press`, `type`, `key`, `scroll`, `wait`, `shot` or `hide` |
+
+Nothing takes the mouse or keyboard, and only `body window show --front` takes the front. No command stops to ask a question. Nothing you have told Body is ever deleted, so there is no `--yes`. Commands that answer take `--json`, errors included, and each kind of error has its own exit code.
+
+Steps press the real buttons and change your real memories. To practise, set `BODY_HOME` to another folder and run `body serve` there.
 
 ## What it reads
 
@@ -87,7 +107,7 @@ Its own folder is `~/.body`, plain files you can edit:
 
 ## Private by default
 
-- Nothing leaves the machine. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open.
+- Nothing leaves the machine. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open. The window listens on a second one in the same folder, so other programs you run can read and press what is in it.
 - From agent settings Body reads server names and whether they are on. Commands, addresses, headers and keys are never passed on.
 - Body refuses to remember anything that looks like a key, and hides anything that looks like one in what it reads. That is a safety net, not a vault: it knows common key shapes and will miss others.
 - Any agent you connect can read every memory Body can. Connect the ones you trust with that.
@@ -101,7 +121,7 @@ Measured on an M1 Max with 383 memories and 136 skills. [How these were measured
 | Full briefing for an agent | 0.16 ms |
 | Search across everything | 2.3 ms |
 | `body now`, start to finish | 6.7 ms |
-| Resident memory | 12 MB |
+| Resident memory | 14 MB |
 | Resident processor use at rest | 0.15% of one core |
 
 ## Limits

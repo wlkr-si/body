@@ -58,7 +58,7 @@ fn work(k: Look, i: usize, job: &Job, most: f64) -> El {
     row()
         .key(format!("job-{i}"))
         .role("listitem")
-        .label(format!("{}, {}, {cores} cores, {memory}", job.name, place.join(", ")))
+        .label([vec![job.name.clone()], place.clone(), vec![format!("{cores} cores"), memory.clone()]].concat().join(", "))
         .h(32.0)
         .w_full()
         .center_y()
@@ -89,9 +89,9 @@ pub fn view(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
         said.push_str(". ");
     }
     said.push_str(&now.advice);
-    let spans = SPANS.iter().enumerate().fold(row().gap(14.0).role("tablist").label("Time span"), |r, (i, (name, minutes))| {
+    let spans = SPANS.iter().enumerate().fold(row().gap(14.0).role("tablist").label("Time span"), |r, (i, (key, name, minutes))| {
         let minutes = *minutes;
-        r.child(look::choice(k, &format!("span-{i}"), name, s.span == i, move |s, _| {
+        r.child(look::choice(k, key, name, s.span == i, move |s, _| {
             s.span = i;
             s.signal.minutes.store(minutes, std::sync::atomic::Ordering::Relaxed);
             s.signal.wake();

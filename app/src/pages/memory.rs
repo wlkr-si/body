@@ -53,7 +53,7 @@ fn reader(s: &Body, k: Look) -> El {
         .gap(8.0)
         .child(look::button(k, "open", "Open file", false, move |s, tx| {
             if tx.open_path(&path).is_err() {
-                s.trouble = "That file could not be opened.".into();
+                s.say("That file could not be opened.");
             }
         }))
         .child(look::button(k, "copy", if s.copied { "Copied" } else { "Copy" }, false, move |s, tx| {
@@ -135,8 +135,8 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
             true
         })
         .on_input_change(|s: &mut Body, _| s.search());
-    let kinds = KINDS.iter().enumerate().fold(row().gap(14.0).role("tablist").label("Kind"), |r, (i, (name, _))| {
-        r.child(look::choice(k, &format!("kind-{i}"), name, s.kind == i, move |s, _| {
+    let kinds = KINDS.iter().enumerate().fold(row().gap(14.0).role("tablist").label("Kind"), |r, (i, (key, name, _))| {
+        r.child(look::choice(k, key, name, s.kind == i, move |s, _| {
             s.kind = i;
             s.search();
         }))

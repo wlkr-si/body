@@ -176,6 +176,13 @@ pub struct Context {
 #[derive(Clone, Default, Deserialize)]
 pub struct Kept {
     pub id: String,
+    #[serde(default)]
+    pub old: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+pub struct Me {
+    pub text: String,
 }
 
 pub enum Failed {

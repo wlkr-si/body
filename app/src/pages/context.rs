@@ -1,12 +1,50 @@
-use rune::{Cx, El, FileDialogOptions, col, el, row, text};
+use rune::{Cx, El, FileDialogOptions, col, el, row, text, text_input};
 
 use rune_kit::Markdown;
 
-use crate::line;
 use crate::look::{self, Look};
-use crate::state::Body;
+use crate::state::{Body, Draft};
+
+fn editor(draft: &Draft, k: Look) -> El {
+    let words = text_input(&draft.text, look::LEAD)
+        .key("me-text")
+        .label("Who you are")
+        .w_full()
+        .min_h(280.0)
+        .color(k.ink)
+        .return_inserts_newline(true)
+        .placeholder("Your name, what you do and how to work with you", k.faint)
+        .on_edit_opt(|s: &mut Body| s.me.as_mut().map(|d| &mut d.text));
+    let mut out = col()
+        .key("editor")
+        .w_full()
+        .max_w(720.0)
+        .gap(16.0)
+        .pt(12.0)
+        .pb(48.0)
+        .child(
+            col()
+                .gap(4.0)
+                .child(text("Who you are").font(look::TITLE).color(k.ink).role("heading"))
+                .child(text("Every agent reads this first").font(look::PLAIN).color(k.soft)),
+        )
+        .child(row().w_full().px(16.0).py(14.0).radius(4.0).fill(k.fill).child(words));
+    if !draft.trouble.is_empty() {
+        out = out.child(text(draft.trouble.clone()).font(look::PLAIN).color(k.alarm).wrap().w_full().role("alert"));
+    }
+    out.child(row().gap(8.0).child(look::button(k, "me-keep", "Save", true, |s, _| s.keep_me())).child(look::button(
+        k,
+        "me-drop",
+        "Cancel",
+        false,
+        |s, _| s.me = None,
+    )))
+}
 
 pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
+    if let Some(draft) = &s.me {
+        return editor(draft, k);
+    }
     let Some(c) = &s.context else { return el() };
     let words = c.text.clone();
     let title = if s.folder.is_empty() || c.project.is_empty() { "Any project".to_owned() } else { c.project.clone() };
@@ -24,16 +62,7 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
             tx.copy(words.clone());
             s.copied = true;
         }))
-        .child(look::button(k, "me", "Edit who you are", false, |s, tx| {
-            let path = line::home().join("me.md");
-            if !path.exists() && std::fs::write(&path, "Name and how to work with me.\n").is_err() {
-                s.trouble = "me.md could not be created.".into();
-                return;
-            }
-            if tx.open_path(&path).is_err() {
-                s.trouble = "me.md could not be opened.".into();
-            }
-        }));
+        .child(look::button(k, "me", "Edit who you are", false, |s, tx| s.edit_me(tx)));
     col()
         .key("context")
         .w_full()

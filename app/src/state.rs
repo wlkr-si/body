@@ -5,7 +5,7 @@ use std::time::Duration;
 use rune::{AppHandle, TextEdit, Tx};
 use serde_json::json;
 
-use crate::line::{self, Context, Failed, Fleet, Found, Kept, Links, Now, Page, Placement, Stack, Trend};
+use crate::line::{self, Context, Failed, Fleet, Found, Kept, Links, Me, Now, Page, Placement, Stack, Trend};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -20,9 +20,10 @@ pub enum Tab {
 pub const TABS: [(Tab, &str); 5] =
     [(Tab::Now, "Now"), (Tab::Memory, "Memory"), (Tab::Fleet, "Fleet"), (Tab::Tools, "Tools"), (Tab::Context, "Context")];
 
-pub const SPANS: [(&str, u64); 3] = [("1 hour", 60), ("6 hours", 360), ("24 hours", 1440)];
+pub const SPANS: [(&str, &str, u64); 3] = [("span-1h", "1 hour", 60), ("span-6h", "6 hours", 360), ("span-24h", "24 hours", 1440)];
 
-pub const KINDS: [(&str, &str); 4] = [("Everything", ""), ("Memories", "memory"), ("Skills", "skill"), ("Rules", "rule")];
+pub const KINDS: [(&str, &str, &str); 4] =
+    [("kind-all", "Everything", ""), ("kind-memory", "Memories", "memory"), ("kind-skill", "Skills", "skill"), ("kind-rule", "Rules", "rule")];
 
 pub struct Signal {
     pub shown: AtomicBool,
@@ -55,6 +56,11 @@ pub struct Draft {
     pub trouble: String,
 }
 
+pub struct Notice {
+    pub line: String,
+    pub undo: String,
+}
+
 pub struct Body {
     pub handle: Option<AppHandle<Body>>,
     pub signal: Arc<Signal>,
@@ -71,6 +77,8 @@ pub struct Body {
     pub picked: Option<String>,
     pub page: Option<Page>,
     pub draft: Option<Draft>,
+    pub me: Option<Draft>,
+    pub notice: Option<Notice>,
     pub copied: bool,
     pub needs: TextEdit,
     pub fleet: Fleet,
@@ -102,6 +110,8 @@ impl Body {
             picked: None,
             page: None,
             draft: None,
+            me: None,
+            notice: None,
             copied: false,
             needs: TextEdit::new(""),
             fleet: Fleet::default(),
@@ -141,6 +151,7 @@ impl Body {
     pub fn go(&mut self, tab: Tab, tx: &mut Tx) {
         self.tab = tab;
         self.copied = false;
+        self.notice = None;
         match tab {
             Tab::Now => self.signal.wake(),
             Tab::Memory => {
@@ -183,7 +194,7 @@ impl Body {
     pub fn search(&mut self) {
         self.searches += 1;
         let turn = self.searches;
-        let request = json!({ "ask": "recall", "query": self.query.text, "kind": KINDS[self.kind].1, "most": 1000 });
+        let request = json!({ "ask": "recall", "query": self.query.text, "kind": KINDS[self.kind].2, "most": 1000 });
         self.later(
             move || line::ask::<Found>(request),
             move |s, r| {
@@ -234,6 +245,7 @@ impl Body {
 
     pub fn compose(&mut self, tx: &mut Tx) {
         self.tab = Tab::Memory;
+        self.notice = None;
         self.draft = Some(Draft::default());
         tx.focus("draft-title", false);
     }
@@ -263,7 +275,73 @@ impl Body {
     pub fn forget(&mut self) {
         let Some(page) = self.page.take() else { return };
         self.picked = None;
-        self.later(move || line::ask::<Kept>(json!({ "ask": "forget", "id": page.id })), |s, _| s.search());
+        self.later(
+            move || line::ask::<Kept>(json!({ "ask": "forget", "id": page.id })),
+            move |s, r| {
+                match r {
+                    Ok(kept) => s.notice = Some(Notice { line: format!("Forgot {}", page.title), undo: kept.old }),
+                    Err(Failed::Said(why)) => s.say(why),
+                    Err(Failed::Away) => {}
+                }
+                s.search();
+            },
+        );
+    }
+
+    pub fn say(&mut self, line: impl Into<String>) {
+        self.notice = Some(Notice { line: line.into(), undo: String::new() });
+    }
+
+    pub fn undo(&mut self) {
+        let Some(notice) = self.notice.take() else { return };
+        self.later(
+            move || line::ask::<Kept>(json!({ "ask": "restore", "id": notice.undo })),
+            |s, r| match r {
+                Ok(kept) => {
+                    s.pick(Some(kept.id));
+                    s.search();
+                }
+                Err(Failed::Said(why)) => s.say(why),
+                Err(Failed::Away) => {}
+            },
+        );
+    }
+
+    pub fn edit_me(&mut self, tx: &mut Tx) {
+        self.open_me();
+        tx.focus("me-text", false);
+    }
+
+    pub fn open_me(&mut self) {
+        self.me = Some(Draft::default());
+        self.later(
+            || line::simple::<Me>("me"),
+            |s, r| {
+                if let (Some(draft), Ok(me)) = (&mut s.me, r) {
+                    draft.text = TextEdit::new(me.text.trim_end());
+                }
+            },
+        );
+    }
+
+    pub fn keep_me(&mut self) {
+        let Some(draft) = &self.me else { return };
+        let request = json!({ "ask": "set-me", "text": draft.text.text });
+        self.later(
+            move || line::ask::<Kept>(request),
+            |s, r| match r {
+                Ok(_) => {
+                    s.me = None;
+                    s.brief();
+                }
+                Err(Failed::Said(why)) => {
+                    if let Some(draft) = &mut s.me {
+                        draft.trouble = why;
+                    }
+                }
+                Err(Failed::Away) => {}
+            },
+        );
     }
 
     pub fn place(&mut self) {

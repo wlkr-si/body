@@ -27,15 +27,27 @@ Measured on 23 December 2026 on an M1 Max with 64 GB, macOS 27.3, Body 0.1.0. Th
 
 400 searches from 20 processes at once finished in 0.84 seconds.
 
+## Looking at the app without a window
+
+One run of each, including starting and ending a hidden copy of the app, with load averages between 40 and 200.
+
+| Command | Time |
+| --- | --- |
+| `body shot --tree` | 0.13 s |
+| `body shot out.png --page context` | 0.54 s |
+| `body shot --tree` with a search and three presses | 1.3 s |
+
 ## At rest
 
 | | |
 | --- | --- |
-| Resident memory footprint | 12 MB |
+| Resident memory footprint | 14 MB |
 | Resident processor time | 0.18 seconds in 2 minutes, 0.15% of one core |
-| App memory footprint, window open | 51 MB |
-| App processor time, window open and hidden behind others | 0.01 seconds in 30 seconds |
-| `body` on disk | 1.8 MB |
-| Body.app on disk | 36 MB |
+| App memory footprint, window open | 54 MB |
+| App processor time, window open and hidden behind others | 0.01 seconds in 28 seconds |
+| `body` on disk | 2.0 MB |
+| Body.app on disk | 38 MB |
+
+Shipping the parts that let agents see and drive the window costs 2 MB on disk and 3 MB of memory.
 
 Memory is `phys_footprint` from `footprint`. Processor time is the difference between two readings of `ps -o time`.

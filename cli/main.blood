@@ -70,6 +70,8 @@ pub enum Command {
         sort: str,
         @cli.Command(short: "C", help: "The project it belongs to", default: "")
         folder: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
@@ -77,6 +79,31 @@ pub enum Command {
     Forget {
         @cli.Command(positional: true, help: "An id that starts with body/")
         id: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Who you are, as every agent reads it")
+    Me {
+        @cli.Command(help: "Replace it with this text. Use - to read it from standard input", default: "")
+        set: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Earlier versions and forgotten memories")
+    Trash {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Bring one back from the trash")
+    Restore {
+        @cli.Command(positional: true, help: "An id from body trash")
+        id: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
@@ -92,7 +119,35 @@ pub enum Command {
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
-    @cli.Command(help: "What Body has loaded and whether it is resident")
+    @cli.Command(help: "Take a picture of the app, or read it, without opening a window")
+    Shot {
+        @cli.Command(positional: true, help: "Where to write the PNG; leave out with --tree")
+        out: Option<str>,
+        @cli.Command(help: "now, memory, fleet, tools, context, compose, me or away", default: "")
+        page: str,
+        @cli.Command(long: "do", help: "A step to take first, in order: show PAGE, press NAME, type TEXT, key CHORD, scroll POINTS or wait TEXT")
+        steps: Vec<str> = [],
+        @cli.Command(help: "Print what is on the page")
+        tree: bool = false,
+        @cli.Command(help: "Write over an earlier picture")
+        replace: bool = false,
+        @cli.Command(help: "light or dark", default: "")
+        theme: str,
+        @cli.Command(help: "Width and height in points", default: "1080x760")
+        size: str,
+        @cli.Command(help: "Pixels to a point", default: "2")
+        scale: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "See and drive the open window without taking the mouse, the keyboard or the front")
+    Window { act: Act },
+    @cli.Command(help: "Every command, request and exit code")
+    Describe {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "What Body has loaded, trouble with its files and recent errors")
     Status {
         @cli.Command(help: "Print JSON")
         json: bool = false,
@@ -108,25 +163,121 @@ pub enum Command {
         agent: str,
         @cli.Command(help: "Print the command without running it")
         dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
     },
     @cli.Command(help: "Speak MCP on standard input and output")
     Mcp,
     @cli.Command(help: "Stay resident in the foreground")
     Serve,
     @cli.Command(help: "Start the resident now and at every login")
-    Up,
+    Up {
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
     @cli.Command(help: "Stop the resident and remove it from login")
-    Down,
+    Down {
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+}
+
+@derive(cli.Command)
+pub enum Act {
+    @cli.Command(root: true, help: "Whether it is open, and on which page")
+    Look {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Open it behind your other windows")
+    Show {
+        @cli.Command(positional: true, help: "now, memory, fleet, tools or context")
+        page: Option<str>,
+        @cli.Command(help: "Bring it to the front as well")
+        front: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Close it, as its red button would")
+    Hide {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Take a picture of it as it is now")
+    Shot {
+        @cli.Command(positional: true, help: "Where to write the PNG")
+        out: str,
+        @cli.Command(help: "Write over an earlier picture")
+        replace: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "What is on it, with the name of everything you can press")
+    Tree {
+        @cli.Command(help: "Print the full element tree as JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Press or focus something by its bracketed name or its label")
+    Press {
+        @cli.Command(positional: true, help: "Such as new, or New memory")
+        target: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Type into whatever has the focus")
+    Type {
+        @cli.Command(positional: true, help: "The words")
+        text: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Press a key, such as cmd+2, down or escape")
+    Key {
+        @cli.Command(positional: true, help: "The key")
+        chord: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Scroll the page")
+    Scroll {
+        @cli.Command(positional: true, help: "Points; more than zero moves down", allow_non_letter_hyphens: true)
+        by: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Wait until some words are on it")
+    Wait {
+        @cli.Command(positional: true, help: "The words")
+        text: str,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Quit the app, with its menu bar item")
+    Quit {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Send the window one raw rune-inspect request, such as: body window raw hello")
+    Raw {
+        @cli.Command(positional: true, help: "The method")
+        method: str,
+        @cli.Command(positional: true, help: "Its parameters as JSON", default: "{}")
+        params: str,
+    },
+}
+
+pub fn sorry(why: str, code: str, json: bool) -> u8 needs { std.sys.Stdio } {
+    if json { std.sys.Stdio.write_out("${std.json.encode(body.engine.Trouble { error: why.clone(), code: code.clone() })}\n") ?? () } else { std.sys.Stdio.eprintln("body: $why") }
+    body.engine.exit_of(code)
 }
 
 priv fn show(r: body.engine.Request, json: bool) -> u8 needs { World } fails { std.sys.IoError } {
     let reply = ask(std.json.encode(r))
-    let wrong = body.engine.failure(reply)
-    if !wrong.is_empty() {
-        if json { std.sys.Stdio.write_out("$reply\n")? }
-        std.sys.Stdio.eprintln("body: $wrong")
-        return 2
-    }
+    if body.engine.failure(reply) is .Some(t) { return sorry(t.error, t.code, json) }
     let text = if json { reply } else { body.engine.tell(r.ask, reply).trim_end() }
     std.sys.Stdio.write_out("$text\n")?
     0
@@ -138,6 +289,126 @@ priv fn here(folder: str) -> str needs { std.sys.Env } {
     if folder.is_empty() || folder == "." { now } else { std.path.normalize("$now/$folder") }
 }
 
+priv fn words_of(text: str) -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if text == "-" { std.sys.Stdio.read_all_bytes(1_048_576)?.to_str()? } else { text.clone() }
+}
+
+@derive(std.Json)
+priv struct Known { command: str, usage: str, help: str }
+
+@derive(std.Json)
+priv struct Manual { version: str, commands: Vec<Known>, asks: Vec<body.engine.Ability>, endings: Vec<body.engine.Ending> }
+
+priv fn describe(json: bool) -> u8 needs { World } fails { std.sys.IoError } {
+    let s = cli.describe<Command>("body")
+    let g = body.engine.guide()
+    if !json {
+        std.sys.Stdio.write_out(cli.help(s, cli.ROOT_CMD, .Short))?
+        if s.find_child(cli.ROOT_CMD, "window") is .Some(id) { std.sys.Stdio.write_out("\n${cli.help(s, id, .Short)}")? }
+        std.sys.Stdio.write_out("\n${body.engine.tell("describe", std.json.encode(g))}")?
+        return 0
+    }
+    let commands: Vec<Known> = []
+    for one in s.cmds {
+        for (above, lead) in [(Option.Some(cli.ROOT_CMD), "body"), (s.find_child(cli.ROOT_CMD, "window"), "body window")] {
+            let .Some(parent) = above else { continue }
+            if one.name.is_empty() || one.name == "body" { continue }
+            if s.find_child(parent, one.name) is .Some(id) {
+                let name = "$lead ${one.name}"
+                if commands.any({ c => c.command == name }) { continue }
+                commands.push(Known { command: name, usage: cli.usage(s, id), help: cli.help(s, id, .Long) })
+            }
+        }
+    }
+    let m = Manual { version: g.version, commands, asks: g.asks, endings: g.endings }
+    std.sys.Stdio.write_out("${std.json.encode(m)}\n")?
+    0
+}
+
+@derive(std.Json)
+priv struct Shown { path: str, width: u64, height: u64, tree: str }
+
+priv fn done(json: bool, said: str) needs { World } fails { std.sys.IoError } {
+    if json { std.sys.Stdio.write_out("${std.json.encode(look_at_window())}\n")? } else { std.sys.Stdio.write_out("$said\n")? }
+}
+
+priv fn step(json: bool, one: Step) -> u8 needs { World } fails { std.sys.IoError } {
+    try {
+        act(window_door(), one)?
+        let w = look_at_window()
+        done(json, "Done. ${w.line()}")?
+        0
+    } catch {
+        body.engine.Refused { why, code } => sorry(why, code, json),
+        std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+    }
+}
+
+priv fn Window.line(w: Window) -> str {
+    if w.open { "The window is open on ${w.page}, ${w.width}x${w.height}." } else { "The window is closed." }
+}
+
+priv fn window(what: Act) -> u8 needs { World } fails { std.sys.IoError } {
+    let json = match what { .Look { json } | .Show { json, .. } | .Hide { json } | .Shot { json, .. } | .Quit { json } => json, _ => false }
+    try {
+        match what {
+            .Look { .. } => done(json, look_at_window().line())?,
+            .Show { page, front, .. } => {
+                let w = open_window(page.clone() ?? "", front)?
+                done(json, w.line())?
+            }
+            .Hide { .. } => {
+                if look_at_window().open {
+                    act(window_door(), .Key { chord: "cmd+w" })?
+                    for _try in 0..40u64 {
+                        if !look_at_window().open { break }
+                        std.time.sleep(std.time.millis(50))
+                    }
+                }
+                done(json, look_at_window().line())?
+            }
+            .Shot { out, replace, .. } => {
+                clear_way(here(out), replace)?
+                let p = snap(window_door(), here(out))?
+                std.sys.Stdio.write_out(if json { "${std.json.encode(p)}\n" } else { "${p.path}, ${p.width}x${p.height}\n" })?
+            }
+            .Tree { json: full } => std.sys.Stdio.write_out(if full { "${rune(window_door(), "tree", "{}")?.encode()}\n" } else { seen(window_door())? })?,
+            .Press { target, json: j } => return step(j, .Press { target: target.clone() })?,
+            .Type { text, json: j } => return step(j, .Type { text: text.clone() })?,
+            .Key { chord: keys, json: j } => return step(j, .Key { chord: keys.clone() })?,
+            .Scroll { by, json: j } => return step(j, .Scroll { by: std.num.parse_f64(by) ?? 0.0 })?,
+            .Wait { text, json: j } => return step(j, .Wait { text: text.clone() })?,
+            .Quit { .. } => {
+                let _ = rune(window_door(), "quit", "{\"confirm\":true}")?
+                gone_from(window_door())
+                std.sys.Stdio.write_out(if json { "{\"open\":false}\n" } else { "The app has quit.\n" })?
+            }
+            .Raw { method, params } => std.sys.Stdio.write_out("${rune(window_door(), method, params)?.encode()}\n")?,
+        }
+        0
+    } catch {
+        body.engine.Refused { why, code } => sorry(why, code, json),
+        std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+    }
+}
+
+priv fn shot(json: bool, shoot: Shoot) -> u8 needs { World } fails { std.sys.IoError } {
+    if shoot.path.is_empty() && !shoot.tree { return sorry("Name a PNG to write, or add --tree to read the page.", "usage", json) }
+    try {
+        let (p, tree) = offscreen(shoot)?
+        if json {
+            std.sys.Stdio.write_out("${std.json.encode(Shown { path: p.path.clone(), width: p.width, height: p.height, tree })}\n")?
+        } else {
+            if !p.path.is_empty() { std.sys.Stdio.write_out("${p.path}, ${p.width}x${p.height}\n")? }
+            std.sys.Stdio.write_out(tree)?
+        }
+        0
+    } catch {
+        body.engine.Refused { why, code } => sorry(why, code, json),
+        std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+    }
+}
+
 priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std.Malformed } {
     match command {
         .Context { folder, json } => show(body.engine.Request { ask: "context", folder: here(folder) }, json)?,
@@ -147,45 +418,50 @@ priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std
         .Place { needs, light, json } => show(body.engine.Request { ask: "place", needs: needs.clone(), heavy: !light }, json)?,
         .Recall { query, kind, folder, most, json } => show(body.engine.Request { ask: "recall", query: std.text.join(query, " "), kind: kind.clone(), folder: if folder.is_empty() { "" } else { here(folder) }, most }, json)?,
         .Read { id, json } => show(body.engine.Request { ask: "read", id: id.clone() }, json)?,
-        .Remember { text, title, about, sort, folder, json } => {
-            let words = text.clone()
-            if text == "-" { words = std.sys.Stdio.read_all_bytes(1_048_576)?.to_str()? }
-            show(body.engine.Request { ask: "remember", text: words, title: title.clone(), about: about.clone(), sort: sort.clone(), folder: if folder.is_empty() { "" } else { here(folder) } }, json)?
+        .Remember { text, title, about, sort, folder, dry_run, json } => {
+            show(body.engine.Request { ask: "remember", text: words_of(text)?, title: title.clone(), about: about.clone(), sort: sort.clone(), folder: if folder.is_empty() { "" } else { here(folder) }, dry: dry_run }, json)?
         }
-        .Forget { id, json } => show(body.engine.Request { ask: "forget", id: id.clone() }, json)?,
+        .Forget { id, dry_run, json } => show(body.engine.Request { ask: "forget", id: id.clone(), dry: dry_run }, json)?,
+        .Me { set, dry_run, json } => {
+            if set.is_empty() { show(body.engine.Request { ask: "me" }, json)? } else { show(body.engine.Request { ask: "set-me", text: words_of(set)?, dry: dry_run }, json)? }
+        }
+        .Trash { json } => show(body.engine.Request { ask: "trash" }, json)?,
+        .Restore { id, dry_run, json } => show(body.engine.Request { ask: "restore", id: id.clone(), dry: dry_run }, json)?,
         .Links { json } => show(body.engine.Request { ask: "links" }, json)?,
         .Stack { fresh, json } => show(body.engine.Request { ask: "stack", fresh }, json)?,
+        .Shot { out, page, steps, tree, replace, theme, size, scale, json } => {
+            let path = if out is .Some(o) { here(o) } else { "" }
+            shot(json, Shoot { path, page: page.clone(), theme: theme.clone(), size: size.clone(), scale: scale.clone(), steps: steps.clone(), tree, replace })?
+        }
+        .Window { act: what } => window(what)?,
+        .Describe { json } => describe(json)?,
         .Status { json } => show(body.engine.Request { ask: "status" }, json)?,
         .Ask { request } => {
-            std.sys.Stdio.write_out("${ask(request)}\n")?
-            0
+            let reply = ask(request)
+            std.sys.Stdio.write_out("$reply\n")?
+            if body.engine.failure(reply) is .Some(t) { body.engine.exit_of(t.code) } else { 0 }
         }
-        .Connect { agent, dry_run } => connect(agent, dry_run)?,
+        .Connect { agent, dry_run, json } => connect(agent, Manner { dry: dry_run, json })?,
         .Mcp => {
             mcp()?
             0
         }
         .Serve => serve()?,
-        .Up => up()?,
-        .Down => down()?,
+        .Up { dry_run, json } => up(Manner { dry: dry_run, json })?,
+        .Down { dry_run, json } => down(Manner { dry: dry_run, json })?,
     }
 }
 
 pub fn main() -> u8 {
     provide { std.sys.Host, body.probe.Kernel, std.tasks.PoolTasks } {
         std.sys.Process.ignore_sigpipe()
+        let json = std.os.args().any({ a => a == "--json" })
         try {
-            run(cli.parse<Command>(std.os.args())?)?
+            run(if json { cli.parse_spec<Command>(cli.with_error_style(cli.describe<Command>("body"), .Compact { prefix: "" }), std.os.args())? } else { cli.parse<Command>(std.os.args())? })?
         } catch {
-            std.sys.IoError { kind, path } => {
-                std.sys.Stdio.eprintln("body: ${std.text.show(kind)} $path")
-                1
-            }
-            std.Malformed { .. } => {
-                std.sys.Stdio.eprintln("body: the text is not UTF-8")
-                2
-            }
-            usage => cli.report(usage),
+            std.sys.IoError { kind, path } => sorry("${std.text.show(kind)} $path", "failed", json),
+            std.Malformed { .. } => sorry("the text is not UTF-8", "usage", json),
+            usage => if json && usage.code != 0 { sorry(usage.message.trim(), "usage", true) } else { cli.report(usage) },
         }
     }
 }

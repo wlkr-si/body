@@ -68,8 +68,7 @@ priv fn handle(line: str, folder: str) -> str needs { World } {
             let args = if params.get_view("arguments") is .Some(a) { a.to_owned() } else { std.json.Value.Null }
             let .Some(r) = request(text_in(params, "name"), args, folder) else { return objection(id, -32602, "Body has no tool called '${text_in(params, "name")}'") }
             let reply = ask(std.json.encode(r))
-            let wrong = body.engine.failure(reply)
-            if wrong.is_empty() { said(id, body.engine.tell(r.ask, reply), false) } else { said(id, wrong, true) }
+            if body.engine.failure(reply) is .Some(t) { said(id, t.error, true) } else { said(id, body.engine.tell(r.ask, reply), false) }
         }
         _ => objection(id, -32601, "Unknown method"),
     }

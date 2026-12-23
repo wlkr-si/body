@@ -20,9 +20,11 @@ pub struct Engine {
     priv vitals: body.Vitals = body.Vitals {}
     priv saved: std.bytes.Bytes
     priv started: u64 = 0
+    priv slips: Vec<Slip> = []
 }
 
 priv const MOST_SAMPLES: u64 = 17_280
+priv const MOST_SLIPS: u64 = 20
 
 @derive(std.Json)
 pub struct Request {
@@ -41,10 +43,14 @@ pub struct Request {
     pub most: u64 = 0
     pub minutes: u64 = 60
     pub points: u64 = 60
+    pub dry: bool = false
 }
 
 @derive(std.Json)
-pub struct Trouble { pub error: str }
+pub struct Trouble { pub error: str, pub code: str = "failed" }
+
+@derive(std.Json)
+pub struct Slip { pub at: u64, pub ask: str, pub code: str, pub error: str }
 
 @derive(std.Json)
 pub struct Now {
@@ -104,7 +110,9 @@ pub struct Status {
     pub home: str
     pub counts: Vec<Count>
     pub samples: u64
-    pub trouble: str
+    pub log: str
+    pub trouble: Vec<str>
+    pub recent: Vec<Slip>
 }
 
 bundle Outside = { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Net, body.probe.Kernel }
@@ -262,7 +270,7 @@ priv fn Engine.context(mut e: Engine, r: Request) -> Context needs { Outside } {
     Context { tokens: text.len() / 4, text, project }
 }
 
-priv fn Engine.status(e: Engine) -> Status needs { std.sys.Process } {
+priv fn Engine.status(e: Engine) -> Status needs { std.sys.Process, std.sys.Fs } {
     let counts: Vec<Count> = []
     for d in e.shelf.docs {
         let seen = false
@@ -274,7 +282,7 @@ priv fn Engine.status(e: Engine) -> Status needs { std.sys.Process } {
         }
         if !seen { counts.push(Count { from: d.from.clone(), kind: d.kind.name(), count: 1 }) }
     }
-    Status { version: VERSION, resident: e.resident, pid: std.sys.Process.pid(), since: e.started, home: e.home.short(e.home.root), counts, samples: e.samples.len(), trouble: e.home.trouble.clone() }
+    Status { version: VERSION, resident: e.resident, pid: std.sys.Process.pid(), since: e.started, home: e.home.short(e.home.root), counts, samples: e.samples.len(), log: e.home.short("${e.home.root}/run/body.log"), trouble: e.home.troubles(), recent: e.slips.clone() }
 }
 
 priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {
@@ -296,7 +304,7 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
         }
         "recall" => {
             let kind = body.Kind.parse(r.kind)
-            if !r.kind.is_empty() && kind is .None { fail Refused { why: "kind is memory, skill or rule, not '${r.kind}'." } }
+            if !r.kind.is_empty() && kind is .None { fail Refused { why: "kind is memory, skill or rule, not '${r.kind}'.", code: "usage" } }
             e.shelf.refresh(e.home, r.fresh)
             let began = std.sys.Clock.now()
             let spot = if r.folder.is_empty() { "" } else { e.home.full(r.folder) }
@@ -313,19 +321,28 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
                     text: body.veil(d.text), project: d.project.clone(), path: d.path.clone(), changed: d.changed, own: d.own,
                 })
             }
-            fail Refused { why: "Nothing is stored as '${r.id}'. Use recall to find an id." }
+            fail Refused { why: "Nothing is stored as '${r.id}'. Use recall to find an id.", code: "not-found" }
         }
         "remember" => {
             let folder = if r.folder.is_empty() { "" } else { e.home.full(r.folder) }
-            let kept = remember(e.home, Note { text: r.text.clone(), title: r.title.clone(), about: r.about.clone(), sort: r.sort.clone(), folder })?
+            let kept = remember(e.home, Note { text: r.text.clone(), title: r.title.clone(), about: r.about.clone(), sort: r.sort.clone(), folder }, r.dry)?
             e.shelf.refresh(e.home, true)
             std.json.encode(kept)
         }
         "forget" => {
-            let kept = forget(e.home, r.id)?
+            let kept = forget(e.home, r.id, r.dry)?
             e.shelf.refresh(e.home, true)
             std.json.encode(kept)
         }
+        "me" => std.json.encode(me(e.home)),
+        "set-me" => std.json.encode(set_me(e.home, r.text, r.dry)?),
+        "trash" => std.json.encode(trash(e.home)),
+        "restore" => {
+            let kept = restore(e.home, r.id, r.dry)?
+            e.shelf.refresh(e.home, true)
+            std.json.encode(kept)
+        }
+        "describe" => std.json.encode(guide()),
         "links" => std.json.encode(e.linked()),
         "stack" => {
             if e.resident { e.wants_fresh = r.fresh } else { e.tools = probe(e.home, e.path, r.fresh) }
@@ -336,16 +353,17 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
             e.shelf.refresh(e.home, false)
             std.json.encode(e.status())
         }
-        _ => fail Refused { why: "Body does not know how to '${r.ask}'. Ask for context, now, trend, fleet, place, recall, read, remember, forget, links, stack or status." },
+        _ => fail Refused { why: "Body does not know how to '${r.ask}'. Ask for one of: ${std.text.join([a.ask.clone() for a in abilities()], ", ")}.", code: "usage" },
     }
 }
 
+priv fn Engine.slip(mut e: Engine, ask: str, why: str, code: str) -> str needs { std.sys.Clock } {
+    if e.slips.len() >= MOST_SLIPS { let _ = e.slips.remove(0) ?? Slip { at: 0, ask: "", code: "", error: "" } }
+    e.slips.push(Slip { at: std.sys.Clock.wall().ns.to_u64() / 1_000_000_000, ask: body.shorten(ask, 40), code: code.clone(), error: body.shorten(body.veil(why), 300) })
+    std.json.encode(Trouble { error: why.clone(), code: code.clone() })
+}
+
 pub fn Engine.answer(mut e: Engine, text: str) -> str needs { Outside } {
-    try {
-        let r: Request = std.json.decode(text)?
-        e.reply(r)?
-    } catch {
-        std.json.Bad { .. } => std.json.encode(Trouble { error: "Send one JSON object with an ask field." }),
-        Refused { why } => std.json.encode(Trouble { error: why }),
-    }
+    let r: Request = try { std.json.decode(text)? } catch { std.json.Bad { .. } => return e.slip("", "Send one JSON object with an ask field.", "usage") }
+    try { e.reply(r)? } catch { Refused { why, code } => e.slip(r.ask, why, code) }
 }

@@ -65,11 +65,24 @@ pub fn Home.open() -> Home needs { std.sys.Fs, std.sys.Env } {
 
 pub fn Home.reload(mut h: Home) needs { std.sys.Fs } {
     let text = text_of("${h.root}/body.json")
-    if text.trim().is_empty() { return }
+    if text.trim().is_empty() {
+        h.config = Config {}
+        h.trouble = ""
+        return
+    }
     try {
         h.config = std.json.decode(text)?
         h.trouble = ""
     } catch { bad => { h.trouble = "body.json could not be read: ${bad.format()}" } }
+}
+
+pub fn Home.troubles(h: Home) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    if !h.trouble.is_empty() { out.push(h.trouble.clone()) }
+    let (_, bad) = declared(h)
+    if !bad.is_empty() { out.push(bad) }
+    for s in h.config.sources { if stamp(h.full(s.path)) == 0 { out.push("body.json points at ${s.path}, which is not there") } }
+    out
 }
 
 pub fn Home.full(h: Home, path: str) -> str {

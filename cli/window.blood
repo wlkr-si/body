@@ -1,0 +1,351 @@
+namespace body.cli
+
+pub enum Step {
+    Show { page: str },
+    Press { target: str },
+    Type { text: str },
+    Key { chord: str },
+    Scroll { by: f64 },
+    Wait { text: str },
+}
+
+priv struct Part {
+    path: str
+    key: str
+    role: str
+    name: str
+    words: str
+    focused: bool
+    can: bool
+}
+
+priv struct Screen { page: str, width: u64, height: u64, revision: u64, parts: Vec<Part> }
+
+@derive(std.Json)
+pub struct Window {
+    pub open: bool
+    pub page: str = ""
+    pub width: u64 = 0
+    pub height: u64 = 0
+    pub door: str
+    pub app: str
+}
+
+@derive(std.Json)
+pub struct Picture { pub path: str, pub width: u64, pub height: u64 }
+
+priv const PAGES: [str; 5] = ["now", "memory", "fleet", "tools", "context"]
+priv const PRESSABLE: [str; 9] = ["button", "tab", "option", "textbox", "link", "checkbox", "radio", "switch", "menuitem"]
+
+pub fn window_door() -> str needs { std.sys.Env } { "${home()}/run/window.sock" }
+
+priv fn bundle_of() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let me = std.sys.Fs.resolve(std.sys.Process.self_path() ?? "") ?? ""
+    let spots = [me.replace("/Contents/Helpers/body", ""), "${std.sys.Env.var("HOME") ?? ""}/Applications/Body.app", "/Applications/Body.app"]
+    for spot in spots {
+        if spot.ends_with(".app") && (std.sys.Fs.exists("$spot/Contents/MacOS/Body") ?? false) { return spot.clone() }
+    }
+    ""
+}
+
+priv fn bundle() -> str needs { World } fails { body.engine.Refused } {
+    let found = bundle_of()
+    if found.is_empty() { fail body.engine.Refused { why: "The Body app is not installed. Run tools/install in its repository.", code: "not-found" } }
+    found
+}
+
+priv fn read(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+priv fn flag(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false } }
+
+priv fn count(v: std.json.Value, key: str) -> u64 { if v.get_view(key) is .Some(x) { (x.as_f64() ?? 0.0).to_u64() } else { 0 } }
+
+pub fn rune(door: str, method: str, params: str) -> std.json.Value needs { World } fails { body.engine.Refused } {
+    let reply = try { talk(door, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":${std.json.encode(method)},\"params\":$params}")? } catch {
+        Gone { .. } => fail body.engine.Refused { why: "Body's window is not running. Open it with: body window show", code: "not-running" }
+    }
+    let v = std.json.Value.parse(reply) ?? std.json.Value.Null
+    if v.get_view("error") is .Some(bad) {
+        let code = if bad.get_view("code") is .Some(n) { n.as_i64() ?? 0 } else { 0 }
+        fail body.engine.Refused { why: read(bad.to_owned(), "message"), code: match code { -32601 | -32602 => "usage", -32001 => "not-running", -32008 | -32009 | -32010 => "refused", _ => "failed" } }
+    }
+    let .Some(result) = v.get_view("result") else { fail body.engine.Refused { why: "The window gave an answer that could not be read.", code: "failed" } }
+    result.to_owned()
+}
+
+priv fn screen(door: str) -> Screen needs { World } fails { body.engine.Refused } {
+    let v = rune(door, "tree", "{}")?
+    let out = Screen { page: "", width: 0, height: 0, revision: count(v, "revision"), parts: [] }
+    let .Some(tree) = v.get_view("tree") else { return out }
+    if tree.get_view("viewport") is .Some(size) {
+        if size.at_view(0) is .Some(w) { out.width = (w.as_f64() ?? 0.0).to_u64() }
+        if size.at_view(1) is .Some(h) { out.height = (h.as_f64() ?? 0.0).to_u64() }
+    }
+    let .Some(all) = tree.get_view("elements") else { return out }
+    for i in 0..all.len() {
+        let .Some(e) = all.at_view(i) else { continue }
+        let one = e.to_owned()
+        let role = read(one, "role")
+        let part = Part { path: read(one, "path"), key: read(one, "key"), name: read(one, "label"), words: read(one, "text"), focused: flag(one, "focused"), can: PRESSABLE.any({ p => p == role }), role }
+        if part.path == "window" { out.page = std.text.ascii_lower_str(part.name) }
+        out.parts.push(part)
+    }
+    out
+}
+
+priv fn Part.line(p: Part) -> str {
+    let out = p.role.clone()
+    if !p.name.is_empty() { out.push(" ${std.json.encode(p.name)}") }
+    if p.can && !p.key.is_empty() { out.push(" [${p.key}]") }
+    if !p.words.is_empty() { out.push(if p.name.is_empty() { " ${std.json.encode(p.words)}" } else { " = ${std.json.encode(p.words)}" }) }
+    if p.focused { out.push(" focused") }
+    out
+}
+
+priv fn Screen.outline(s: Screen) -> str {
+    let out = "${s.page}, ${s.width}x${s.height}\n"
+    let named: str = ""
+    for p in s.parts {
+        if p.path == "window" || (p.name.is_empty() && p.words.is_empty()) { continue }
+        if !named.is_empty() && p.path.starts_with(named) { continue }
+        out.push("${p.line()}\n")
+        named = if p.can && !p.name.is_empty() { "${p.path}/" } else { "" }
+    }
+    out
+}
+
+priv fn Screen.seek(s: Screen, target: str) -> Part fails { body.engine.Refused } {
+    let want = std.text.ascii_lower_str(target.trim())
+    if want.is_empty() { fail body.engine.Refused { why: "Name what to press.", code: "usage" } }
+    let near: Vec<Part> = []
+    for level in 0..3u64 {
+        for p in s.parts {
+            if !p.can { continue }
+            let name = std.text.ascii_lower_str(p.name)
+            let hit = match level { 0 => p.key == target, 1 => name == want, _ => name.starts_with(want) && !std.text.is_ascii_alnum(name.byte(std.num.min(want.len(), name.len() - 1))) }
+            if hit { near.push(p.clone()) }
+        }
+        if near.len() == 1 { return near[0].clone() }
+        if near.len() > 1 { break }
+    }
+    let names = [p.line() for p in (if near.is_empty() { s.parts.clone() } else { near.clone() }) if p.can && !p.key.is_empty()]
+    let list = std.text.join(names.slice(0, std.num.min(names.len(), 14)), "\n  ")
+    if near.is_empty() { fail body.engine.Refused { why: "Nothing on this page is called '$target'. It has:\n  $list", code: "not-found" } }
+    fail body.engine.Refused { why: "'$target' could be several things. Use the name in brackets:\n  $list", code: "usage" }
+}
+
+priv fn settle(door: str) needs { World } {
+    std.time.sleep(std.time.millis(60))
+    let _ = rune(door, "wait", "{\"idle\":true,\"timeout\":0.3}") ?? std.json.Value.Null
+}
+
+priv fn input(door: str, event: str) needs { World } fails { body.engine.Refused } {
+    let _ = rune(door, "input", "{\"events\":[$event]}")?
+    settle(door)
+}
+
+priv fn press(door: str, target: str) needs { World } fails { body.engine.Refused } {
+    for round in 0..30u64 {
+        let s = screen(door)?
+        let p = s.seek(target)?
+        let act = if p.role == "textbox" { "focus" } else { "click" }
+        try {
+            let _ = rune(door, "action", "{\"revision\":${s.revision},\"key\":${std.json.encode(p.path)},\"action\":\"$act\"}")?
+            break
+        } catch {
+            body.engine.Refused { why, code } => {
+                if round == 29 || code != "failed" { fail body.engine.Refused { why, code } }
+                let _ = rune(door, "input", "{\"events\":[{\"type\":\"pointer-leave\"}],\"timeout\":1}") ?? std.json.Value.Null
+                std.time.sleep(std.time.millis(20))
+            }
+        }
+    }
+    settle(door)
+}
+
+priv fn key_named(word: str) -> str fails { body.engine.Refused } {
+    match word {
+        "up" => "ArrowUp",
+        "down" => "ArrowDown",
+        "left" => "ArrowLeft",
+        "right" => "ArrowRight",
+        "enter" | "return" => "Enter",
+        "escape" | "esc" => "Escape",
+        "tab" => "Tab",
+        "space" => " ",
+        "backspace" => "Backspace",
+        "delete" => "Delete",
+        "home" => "Home",
+        "end" => "End",
+        "pageup" => "PageUp",
+        "pagedown" => "PageDown",
+        _ => {
+            if word.len() != 1 { fail body.engine.Refused { why: "'$word' is not a key. Use a letter or number, or up, down, left, right, enter, escape, tab, space, backspace, delete, home, end, pageup or pagedown.", code: "usage" } }
+            word.clone()
+        }
+    }
+}
+
+priv fn chord(text: str) -> str fails { body.engine.Refused } {
+    let out = "{\"type\":\"key\""
+    let words = text.split("+")
+    for i in 0..words.len() {
+        let word = std.text.ascii_lower_str(words[i].trim())
+        if i + 1 < words.len() {
+            let held = match word { "cmd" | "command" => "cmd", "shift" => "shift", "alt" | "option" => "alt", "ctrl" | "control" => "ctrl", _ => fail body.engine.Refused { why: "'${words[i]}' is not a key to hold. Use cmd, shift, alt or ctrl.", code: "usage" } }
+            out.push(",\"$held\":true")
+        } else {
+            out.push(",\"name\":${std.json.encode(key_named(word)?)}")
+        }
+    }
+    out.push("}")
+    out
+}
+
+pub fn act(door: str, step: Step) needs { World } fails { body.engine.Refused } {
+    match step {
+        .Show { page } => press(door, "tab-${page_named(page)?}")?,
+        .Press { target } => press(door, target)?,
+        .Type { text } => {
+            if !screen(door)?.parts.any({ p => p.focused && p.role == "textbox" }) { fail body.engine.Refused { why: "Nothing is ready to type into. Press a text field first." } }
+            input(door, "{\"type\":\"type\",\"every\":0,\"text\":${std.json.encode(text)}}")?
+        }
+        .Key { chord: keys } => input(door, chord(keys)?)?,
+        .Scroll { by } => {
+            let s = screen(door)?
+            let half = std.json.encode(s.width / 2)
+            input(door, "{\"type\":\"wheel\",\"x\":$half,\"y\":${s.height / 2},\"dy\":${std.json.encode(0.0 - by)}}")?
+        }
+        .Wait { text } => {
+            try { let _ = rune(door, "wait", "{\"text\":${std.json.encode(text)},\"timeout\":20}")? } catch {
+                body.engine.Refused { why, code } => {
+                    if code == "failed" { fail body.engine.Refused { why: "'$text' did not appear within 20 seconds.", code: "not-found" } }
+                    fail body.engine.Refused { why, code }
+                }
+            }
+        }
+    }
+}
+
+pub fn Step.read(line: str) -> Step fails { body.engine.Refused } {
+    let words = line.trim()
+    let cut = words.find(" ") ?? words.len()
+    let rest = body.part(words, cut, words.len()).trim()
+    match body.part(words, 0, cut) {
+        "show" => .Show { page: rest },
+        "press" => .Press { target: rest },
+        "type" => .Type { text: rest },
+        "key" => .Key { chord: rest },
+        "scroll" => .Scroll { by: std.num.parse_f64(rest) ?? 0.0 },
+        "wait" => .Wait { text: rest },
+        other => fail body.engine.Refused { why: "A step starts with show, press, type, key, scroll or wait, not '$other'.", code: "usage" },
+    }
+}
+
+pub fn clear_way(path: str, replace: bool) needs { World } fails { body.engine.Refused } {
+    if !path.ends_with(".png") { fail body.engine.Refused { why: "A picture is a PNG, so its name ends in .png.", code: "usage" } }
+    let kind = try { std.sys.Fs.lstat(path)?.kind } catch { std.sys.IoError { .. } => return }
+    if !replace || !(kind is .File) { fail body.engine.Refused { why: "$path is already there. Choose another name, or add --replace." } }
+    try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => fail body.engine.Refused { why: "Could not replace $path.", code: "failed" } }
+}
+
+pub fn snap(door: str, path: str) -> Picture needs { World } fails { body.engine.Refused } {
+    let v = rune(door, "snap", "{\"path\":${std.json.encode(path)}}")?
+    Picture { path: read(v, "path"), width: count(v, "width"), height: count(v, "height") }
+}
+
+pub fn seen(door: str) -> str needs { World } fails { body.engine.Refused } { screen(door)?.outline() }
+
+pub fn look_at_window() -> Window needs { World } {
+    let door = window_door()
+    let app = bundle_of()
+    let shut = Window { open: false, door: door.clone(), app: app.clone() }
+    let v = rune(door, "windows", "{}") ?? { return shut }
+    let up = if v.get_view("windows") is .Some(all) && all.at_view(0) is .Some(w) { flag(w.to_owned(), "shown") } else { false }
+    if !up { return shut }
+    let s = screen(door) ?? { return shut }
+    Window { open: true, page: s.page, width: s.width, height: s.height, door, app }
+}
+
+priv fn page_named(page: str) -> str fails { body.engine.Refused } {
+    let name = std.text.ascii_lower_str(page.trim())
+    if !PAGES.any({ p => p == name }) { fail body.engine.Refused { why: "There is no page called '$page'. Pages are ${std.text.join([p.clone() for p in PAGES], ", ")}.", code: "usage" } }
+    name
+}
+
+pub fn gone_from(door: str) needs { World } {
+    for _try in 0..100u64 {
+        if (try talk(door, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"hello\"}")).is_err() { break }
+        std.time.sleep(std.time.millis(50))
+    }
+    std.time.sleep(std.time.millis(200))
+}
+
+pub fn open_window(page: str, front: bool) -> Window needs { World } fails { body.engine.Refused, std.sys.IoError } {
+    let wanted = if page.is_empty() { "" } else { page_named(page)? }
+    let app = bundle()?
+    let args: Vec<str> = ["-g", "--env", "RUNE_OPEN_INACTIVE=1"]
+    if std.sys.Env.var_non_empty("BODY_HOME") is .Some(root) { args.append_move(["--env", "BODY_HOME=$root"]) }
+    args.append_move(["-a", app.clone()])
+    if !look_at_window().open {
+        if (try rune(window_door(), "quit", "{\"confirm\":true}")).is_ok() { gone_from(window_door()) }
+        for round in 0..200u64 {
+            if round % 30 == 0 && (try rune(window_door(), "hello", "{}")).is_err() { let _ = launch("/usr/bin/open", args.clone())? }
+            if look_at_window().open { break }
+            std.time.sleep(std.time.millis(50))
+        }
+    }
+    let door = window_door()
+    if !wanted.is_empty() { act(door, .Show { page: wanted })? }
+    if front { let _ = rune(door, "window.foreground", "{\"confirm\":true}")? }
+    let now = look_at_window()
+    if !now.open { fail body.engine.Refused { why: "Body's window did not open within ten seconds.", code: "failed" } }
+    now
+}
+
+pub struct Shoot {
+    pub path: str
+    pub page: str
+    pub theme: str
+    pub size: str
+    pub scale: str
+    pub steps: Vec<str>
+    pub tree: bool
+    pub replace: bool
+}
+
+pub fn offscreen(shot: Shoot) -> (Picture, str) needs { World } fails { body.engine.Refused, std.sys.IoError } {
+    let steps: Vec<Step> = []
+    let real = PAGES.any({ p => p == shot.page })
+    if real { steps.push(.Show { page: shot.page.clone() }) }
+    for line in shot.steps { steps.push(Step.read(line)?) }
+    if !shot.theme.is_empty() && shot.theme != "light" && shot.theme != "dark" { fail body.engine.Refused { why: "theme is light or dark, not '${shot.theme}'.", code: "usage" } }
+    let app = bundle()?
+    if !shot.path.is_empty() { clear_way(shot.path, shot.replace)? }
+    let root = home()
+    body.engine.settle_in(root)?
+    let door = "$root/run/shot-${std.sys.Process.pid()}.sock"
+    let args: Vec<str> = ["--inspect-socket", door.clone(), "--realtime", "--size", shot.size.clone(), "--scale", shot.scale.clone()]
+    if !shot.theme.is_empty() { args.append_move(["--theme", shot.theme.clone()]) }
+    if !shot.page.is_empty() && !real { args.append_move(["--scene", shot.page.clone()]) }
+    scope {
+        let work = fork { try launch("$app/Contents/MacOS/Body", args.clone()) }
+        let done = try pose(door, shot, steps)
+        let _ = rune(door, "quit", "{\"confirm\":true}") ?? std.json.Value.Null
+        let ended = work.join_ok()
+        std.sys.Fs.remove(door) ?? ()
+        if ended is .Ok(o) && o.status is .Code { code } && code != 0 { fail body.engine.Refused { why: "The app could not draw: ${o.stdout.trim()}", code: "failed" } }
+        done?
+    }
+}
+
+priv fn pose(door: str, shot: Shoot, steps: Vec<Step>) -> (Picture, str) needs { World } fails { body.engine.Refused } {
+    for _try in 0..400u64 {
+        if std.sys.Fs.exists(door) ?? false { break }
+        std.time.sleep(std.time.millis(10))
+    }
+    settle(door)
+    for step in steps { act(door, step)? }
+    let picture = if shot.path.is_empty() { Picture { path: "", width: 0, height: 0 } } else { snap(door, shot.path)? }
+    (picture, if shot.tree { seen(door)? } else { "" })
+}

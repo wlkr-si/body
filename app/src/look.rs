@@ -99,6 +99,23 @@ pub fn button(k: Look, key: &str, label: &str, strong: bool, act: impl Fn(&mut B
         .child(text(label.to_owned()).font(STRONG).color(ink).a11y_hidden())
 }
 
+pub fn on_ink(k: Look, key: &str, label: &str, act: impl Fn(&mut Body, &mut Tx) + 'static) -> El {
+    row()
+        .key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .focusable(true)
+        .focus_ring(2.0, 2.0, k.live)
+        .h(32.0)
+        .px(10.0)
+        .center()
+        .radius(4.0)
+        .hover(k.page.alpha(0.14))
+        .press_scale(0.97)
+        .on_press(act)
+        .child(text(label.to_owned()).font(STRONG).color(k.page).a11y_hidden())
+}
+
 pub fn copyable(k: Look, key: &str, label: &str) -> El {
     let words = label.to_owned();
     row()
