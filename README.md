@@ -32,7 +32,7 @@ Use thinkpad: not known to be online; has windows; 16 cores; 24 GB.
 
 ## Install
 
-Body runs on an Apple silicon Mac with macOS 15 or later, and on [Omarchy](https://omarchy.org) on a 64-bit Intel or AMD machine. It is made and tested on macOS 27 and Omarchy 4.6. No other Linux is supported. There is no download yet, so you build it. You need [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), Clang 16 or later and [rustup](https://rustup.rs). The first build takes about ten minutes.
+Body runs on an Apple silicon Mac with macOS 15 or later, and on [Omarchy](https://omarchy.org) on a 64-bit Intel or AMD machine. It is made and tested on macOS 27 and Omarchy 4.6. No other Linux is supported. Body is built from source: there is no download. You need [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), Clang 16 or later and [rustup](https://rustup.rs). The first build takes about ten minutes.
 
 ```sh
 git clone https://github.com/wlkr-si/body && cd body
