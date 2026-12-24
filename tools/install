@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tools/bundle "$@"
+if [ "${1:-}" != "--built" ]; then tools/bundle "$@"; fi
 if [ "$(uname)" = Linux ]; then
   share=${XDG_DATA_HOME:-$HOME/.local/share}
   target=$share/body

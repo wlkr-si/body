@@ -406,7 +406,7 @@ pub fn Engine.on_agents(mut e: Engine, r: Request) -> str needs { Outside } fail
     }
     let out = Published { agents: [], dry: r.dry }
     if sound && r.on is .Some(_) && agents != e.home.config.agents {
-        let set = apply(e.home, [Change { key: "agents", value: if agents.is_empty() { "" } else { std.json.encode(agents) } }], r.dry)?
+        let set = apply(e.home, [Change { key: "agents", value: if agents.is_empty() && e.home.config.shared.is_empty() { "" } else { std.json.encode(agents) } }], r.dry)?
         out.changed = set.changed
         out.old = set.old.clone()
         if !r.dry { e.home.reload() }

@@ -1,7 +1,7 @@
 namespace body
 
 @derive(std.Json)
-pub struct Row { pub key: str, pub text: str, pub page: str = "" }
+pub struct Row { pub key: str, pub text: str, pub page: str = "", pub ask: str = "" }
 
 @derive(std.Json)
 pub struct Glance {
@@ -21,7 +21,7 @@ priv fn Machine.standing_text(m: Machine) -> str {
     }
 }
 
-pub fn glance(v: Vitals, jobs: Vec<Job>, machines: Vec<Machine>, keep: bool) -> Glance {
+pub fn glance(v: Vitals, jobs: Vec<Job>, machines: Vec<Machine>, shared: Vec<Row>, keep: bool) -> Glance {
     let verdict = v.judge()
     let line = if verdict.reasons.is_empty() { verdict.line.clone() } else { "${verdict.line}: ${verdict.reasons[0]}" }
     let groups: Vec<Vec<Row>> = [[
@@ -39,5 +39,6 @@ pub fn glance(v: Vitals, jobs: Vec<Job>, machines: Vec<Machine>, keep: bool) -> 
     let others: Vec<Row> = [Row { key: "machines", text: "Other machines" }]
     for m in machines { if !m.here && m.declared { others.push(Row { key: "machine-${m.name}", text: m.standing_text(), page: "fleet" }) } }
     if others.len() > 1 { groups.push(others) }
+    if !shared.is_empty() { groups.push(shared.clone()) }
     Glance { state: verdict.state, line, keep, groups }
 }

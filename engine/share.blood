@@ -1,0 +1,962 @@
+namespace body.engine
+
+@derive(std.Json)
+pub struct Stay { pub what: str, pub why: str }
+
+@derive(std.Json)
+pub struct Peer { pub name: str, pub memories: u64, pub asking: bool = false }
+
+@derive(std.Json)
+pub struct Shared {
+    pub state: str = "off"
+    pub line: str = ""
+    pub address: str = ""
+    pub name: str = ""
+    pub home: str = ""
+    pub why: str = ""
+    pub at: u64 = 0
+    pub tried: u64 = 0
+    pub began: u64 = 0
+    pub moved: u64 = 0
+    pub came: Vec<str> = []
+    pub went: Vec<str> = []
+    pub old: Vec<str> = []
+    pub stays: Vec<Stay> = []
+    pub machines: Vec<Peer> = []
+    pub running: bool = false
+    pub changed: bool = false
+    pub dry: bool = false
+}
+
+@derive(std.Json)
+priv struct Card { pub version: u64 = 1, pub home: str = "", pub accepted: Vec<str> = [] }
+
+@derive(std.Json)
+priv struct Unit { pub name: str, pub sum: str = "", pub here: str = "" }
+
+@derive(std.Json)
+priv struct Agreed { pub address: str = "", pub commit: str = "", pub units: Vec<Unit> = [], pub taking: Vec<Unit> = [], pub sending: str = "", pub sends: Vec<Unit> = [] }
+
+@derive(std.Json)
+priv struct About { pub name: str, pub system: str, pub about: str, pub body: str }
+
+@derive(std.Json)
+priv struct Drops { pub paths: Vec<str> = [] }
+
+priv struct Leaf { path: str, raw: Vec<u8> = [], from: str = "", sum: str = "", runs: bool = false }
+
+priv struct Offer { leaves: Vec<Leaf> = [], stays: Vec<Stay> = [], mends: Vec<str> = [], broken: Vec<str> = [] }
+
+priv struct Desk { git: str, url: str, dir: str, at: str }
+
+priv struct Heard { ok: bool, out: str, err: str }
+
+priv struct Spot { path: str, was: str, title: str, stem: str, kind: str, folder: str = "" }
+
+priv const SHARED_KEYS: [str; 8] = ["agents", "codex_approval", "general", "loads", "pointers", "rules", "sources", "yoke"]
+priv const SINGLES: [str; 3] = ["me.md", "fleet.json", "team.json"]
+priv const OWN_RULE: str = "this-machine.md"
+priv const MOST_SHARED: u64 = 1_048_576
+priv const NEARBY: u64 = 30_000_000_000
+priv const ACROSS: u64 = 20_000_000_000
+priv const ROUNDS: u64 = 8
+priv const BROKEN: str = "broken"
+priv const KEYED: str = "It holds something that looks like a password or key."
+priv const LINKED: str = "It is a link to somewhere else."
+priv const LEFTOVER: [str; 5] = ["index.lock", "HEAD.lock", "config.lock", "packed-refs.lock", "refs/body/main.lock"]
+priv const NOT_SHARED: str = "This machine does not share with others yet. Give it the address of an empty Git repository, or the one your other machines use: body settings set shared ADDRESS"
+
+priv fn share_clock() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / 1_000_000_000 }
+
+priv fn unwritten(home: Home, path: str) -> Refused { Refused { why: "Could not write ${home.short(path)}.", code: "failed" } }
+
+priv fn blob(raw: Vec<u8>) -> str {
+    let b = std.bytes.Bytes.with_capacity(raw.len() + 24)
+    b.push_str("blob ${raw.len()}")
+    b.push_byte(0)
+    b.push_bytes(raw)
+    std.enc.hex_str(std.crypto.sha1(b.view_of()))
+}
+
+priv fn signed(lines: Vec<str>) -> Map<str, str> {
+    let all: Map<str, str> = Map.new()
+    let (unit, text) = ("", "")
+    for line in lines {
+        let tab = line.find("\t") ?? 0
+        if tab < 47 { continue }
+        let path = body.part(line, tab + 1, line.len())
+        let next = body.unit_of(path)
+        if next != unit {
+            if !unit.is_empty() { all.insert(unit.clone(), sum(std.bytes.of_str(text))) }
+            unit = next
+            text = ""
+        }
+        text.push("${body.part(line, 0, 6)} ${body.part(line, tab - 40, tab)} $path\n")
+    }
+    if !unit.is_empty() { all.insert(unit, sum(std.bytes.of_str(text))) }
+    all
+}
+
+pub fn Shared.read(home: Home) -> Shared needs { std.sys.Fs } {
+    let kept = std.json.decode<Shared>(text_of("${home.root}/run/shared.json")) ?? Shared {}
+    let address = home.config.shared.trim()
+    if address.is_empty() { Shared { home: kept.home } } else if kept.address != address { Shared { state: "new", address, home: kept.home } } else { kept }
+}
+
+priv fn Agreed.read(home: Home) -> Agreed needs { std.sys.Fs } { std.json.decode<Agreed>(text_of("${home.root}/run/agreed.json")) ?? Agreed {} }
+
+priv fn Agreed.save(a: Agreed, home: Home) needs { std.sys.Fs } fails { Refused } {
+    let path = "${home.root}/run/agreed.json"
+    try { std.sys.Fs.write_atomic(path, std.json.encode(a))? } catch { std.sys.IoError { .. } => fail unwritten(home, path) }
+}
+
+priv fn Agreed.of(a: Agreed, unit: str) -> Unit {
+    for u in a.units { if u.name == unit { return u.clone() } }
+    Unit { name: unit.clone() }
+}
+
+priv fn Agreed.keep(mut a: Agreed, unit: str, sum: str, here: str) {
+    a.units.retain({ u => u.name != unit })
+    a.taking.retain({ u => u.name != unit })
+    if !sum.is_empty() || !here.is_empty() { a.units.push(Unit { name: unit.clone(), sum: sum.clone(), here: here.clone() }) }
+}
+
+priv fn Agreed.taken(a: Agreed, unit: str) -> str {
+    for u in a.taking { if u.name == unit { return u.sum.clone() } }
+    ""
+}
+
+priv fn Offer.stay(mut o: Offer, unit: str, why: str) { o.stays.push(Stay { what: unit.clone(), why: why.clone() }) }
+
+priv fn Offer.words(mut o: Offer, unit: str, path: str, text: str) {
+    if text.len() > MOST_SHARED { o.stay(unit, "It is over 1 MB.") } else if body.veil(text) != text || body.veil(path) != path { o.stay(unit, KEYED) } else { o.leaves.push(Leaf { path: path.clone(), raw: std.bytes.of_str(text) }) }
+}
+
+priv fn Offer.folder(mut o: Offer, dir: str, base: str) -> Vec<str> needs { std.sys.Fs } {
+    try { [f.name.clone() for f in std.sys.Fs.list(dir)? if body.plain_name(f.name)] } catch { std.sys.IoError { kind, .. } => {
+        if kind is .NotFound { o.mends.push("$base/") } else { o.stay("$base/", "Its folder could not be read.") }
+        []
+    } }
+}
+
+priv fn rack_base(home: Home, r: Rack) -> str { if r.name.is_empty() { "rules" } else if body.within(home.user, r.folder) { "folders/${r.name}" } else { "" } }
+
+priv fn astray(path: str, folder: str) -> bool needs { std.sys.Fs } { !folder.is_empty() && real(path) != "${real(folder)}/${leaf(path)}" }
+
+priv fn sound(unit: str, text: str) -> bool {
+    if unit == "fleet.json" { return (try std.json.decode<Declared>(text)).is_ok() }
+    unit != "team.json" || (std.json.Value.parse(text) ?? std.json.Value.Null).is_object()
+}
+
+priv fn Offer.file(mut o: Offer, unit: str, s: Spot) needs { std.sys.Fs } {
+    let mends = s.folder.is_empty()
+    let was = held(real(s.path))
+    if !was.there && was.bad.is_empty() {
+        if mends { o.mends.push(unit.clone()) }
+        return
+    }
+    if astray(s.path, s.folder) { o.stay(unit, LINKED) } else if !was.bad.is_empty() { o.stay(unit, was.bad) } else if mends && was.text.trim().is_empty() { o.mends.push(unit.clone()) } else if !sound(unit, was.text) { o.stay(unit, "It could not be read.") } else { o.words(unit, unit, was.text) }
+}
+
+priv fn Offer.setting(mut o: Offer, home: Home, key: str, conf: std.json.Value) {
+    let raw = raw_in(conf, key, "").replace("\"${home.user}/", "\"~/")
+    let unit = "settings/$key.json"
+    if raw.is_empty() { return }
+    if raw.contains("\"/") { o.stay(unit, "It names a folder outside your home folder.") } else { o.words(unit, unit, "$raw\n") }
+}
+
+priv fn Offer.script(mut o: Offer, home: Home, id: str) needs { std.sys.Fs } {
+    let unit = "scripts/$id"
+    let (code_at, card_at) = (script_code_path(home, id), script_card_path(home, id))
+    let (code, card) = (held(real(code_at)), held(real(card_at)))
+    if !code.there && !card.there && code.bad.is_empty() && card.bad.is_empty() { return }
+    if astray(code_at, scripts_folder(home)) || astray(card_at, scripts_folder(home)) {
+        o.stay(unit, LINKED)
+        return
+    }
+    let known = if code.there && code.bad.is_empty() && card.bad.is_empty() { script_card(home, id) } else { Option<ScriptCard>.None }
+    let .Some(c) = known else {
+        o.stay(unit, "It cannot be read.")
+        return
+    }
+    let shown = ScriptCard { about: c.about.clone(), runs: c.runs.clone(), programs: c.programs.clone(), folders: [home.short(f) for f in c.folders], on: c.on || !c.why.is_empty() }
+    let text = "${std.json.encode(shown)}\n"
+    if body.veil(text) != text || body.veil(code.text) != code.text || body.veil(id) != id {
+        o.stay(unit, KEYED)
+        return
+    }
+    o.words(unit, "$unit/card.json", text)
+    o.words(unit, "$unit/script.js", code.text)
+}
+
+priv fn one_line(s: str) -> str { "\"${s.replace("\n", " ").replace("\r", " ").replace("\t", " ").trim().replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+
+priv fn memory_text(home: Home, d: body.Doc) -> str {
+    body.veil("---\nid: ${d.id}\nname: ${one_line(d.title)}\ndescription: ${one_line(d.about)}\ntype: ${one_line(d.sort)}\nfrom: ${d.from}\nproject: ${one_line(d.project)}\nfolder: ${home.short(d.folder)}\nchanged: ${d.changed}\n---\n\n${d.text.trim()}\n")
+}
+
+priv fn Offer.memories(mut o: Offer, home: Home, docs: Vec<body.Doc>, me: str) {
+    let taken: Set<str> = Set.new()
+    for d in docs {
+        if !(d.kind is .Memory) || d.own || !d.far.is_empty() { continue }
+        if body.veil(d.id) != d.id {
+            o.stay("memory/one of ${d.from}'s", "Its name looks like it holds a password or key.")
+            continue
+        }
+        let stem = d.id.replace("/", "--")
+        if !body.plain_name(stem) { stem = body.slug(d.id) }
+        let (name, n) = (stem.clone(), 1u64)
+        while !taken.insert(name.clone()) {
+            n += 1
+            name = "$stem-$n"
+        }
+        o.leaves.push(Leaf { path: "machines/$me/memory/$name.md", raw: std.bytes.of_str(memory_text(home, d)) })
+    }
+}
+
+priv fn Engine.offer_one(e: Engine, mut o: Offer, unit: str) needs { std.sys.Fs } fails { Refused } {
+    let (key, id, name) = (setting_of(unit), script_of(unit), skill_of(unit))
+    if !key.is_empty() {
+        let (conf, _) = opened(e.home, "body.json")?
+        o.setting(e.home, key, conf)
+    } else if !id.is_empty() { o.script(e.home, id) } else if !name.is_empty() {
+        let place = skill_place(e.home, name)
+        if !place.is_empty() { let _ = offer_skill(mut o, name, place, Map.new()) }
+    } else if e.spot(unit) is .Some(s) { o.file(unit, s) }
+}
+
+priv fn Engine.offer(mut e: Engine) -> Offer needs { Outside } fails { Refused } {
+    let o = Offer {}
+    let home = e.home.clone()
+    e.shelf.refresh(home, true)
+    let (conf, was) = opened(home, "body.json")?
+    if was.text.trim().is_empty() { o.mends.push("settings/") }
+    for key in SHARED_KEYS { o.setting(home, key, conf) }
+    let units: Vec<str> = [s.clone() for s in SINGLES]
+    for r in e.shelf.racks {
+        let base = rack_base(home, r)
+        if base.is_empty() { continue }
+        for name in o.folder(r.folder, base) { units.push("$base/$name") }
+    }
+    for name in o.folder("${home.root}/memory", "memory") { units.push("memory/$name") }
+    for u in units { if e.spot(u) is .Some(s) { o.file(u, s) } }
+    let ids: Set<str> = Set.new()
+    for file in o.folder(scripts_folder(home), "scripts") {
+        let id = script_of("scripts/${file.replace(".json", "").replace(".js", "")}")
+        if (file.ends_with(".js") || file.ends_with(".json")) && !id.is_empty() && ids.insert(id.clone()) { o.script(home, id) }
+    }
+    offer_skills(mut o, home)
+    o
+}
+
+priv fn Engine.path_of(e: Engine, unit: str) -> str needs { std.sys.Fs } {
+    let id = script_of(unit)
+    if !id.is_empty() { return script_code_path(e.home, id) }
+    if e.spot(unit) is .Some(s) { s.path } else { "" }
+}
+
+priv fn drops(home: Home) -> Vec<str> needs { std.sys.Fs } { (std.json.decode<Drops>(text_of("${home.root}/run/drops.json")) ?? Drops {}).paths }
+
+pub fn note_drop(home: Home, path: str) needs { std.sys.Fs } {
+    if home.config.shared.is_empty() { return }
+    let paths = drops(home)
+    if !paths.contains(path) { paths.push(path.clone()) }
+    let _ = save(home, "run/drops.json", std.json.encode(Drops { paths }))
+}
+
+priv fn Engine.doubt(e: Engine, mut o: Offer, agreed: Agreed, mine: Map<str, str>, meant: Vec<str>, first: bool) needs { std.sys.Fs } {
+    if !first { o.mends.append_move(["settings/", "skills/"]) }
+    let bases: Vec<str> = []
+    for u in agreed.units {
+        let base = body.part(u.name, 0, (u.name.rfind("/") ?? continue) + 1)
+        if base != "machines/" && base != "settings/" && !bases.contains(base) { bases.push(base) }
+    }
+    for base in bases {
+        let all = [u.name.clone() for u in agreed.units if u.name.starts_with(base)]
+        let gone = [u.clone() for u in all if !mine.contains(u) && !meant.contains(e.path_of(u))]
+        if base == "skills/" && all.len() == 1 && SKILL_HOMES.any({ dir => is_dir(real("${e.home.user}/$dir")) }) { continue }
+        if !gone.is_empty() && (gone.len() == all.len() || !first && gone.len() * 2 > all.len()) { o.mends.append_move(gone) }
+    }
+}
+
+priv fn Offer.lines(o: Offer) -> Vec<str> {
+    let out = ["${if l.runs { "100755" } else { "100644" }} blob ${if l.sum.is_empty() { blob(l.raw) } else { l.sum.clone() }}\t${l.path}" for l in o.leaves]
+    out.sort_by({ a, b => std.text.cmp(body.part(a, 53, a.len()), body.part(b, 53, b.len())) })
+    out
+}
+
+priv fn Offer.raw_of(o: Offer, path: str) -> Option<Vec<u8>> {
+    for l in o.leaves { if l.path == path { return .Some(l.raw.clone()) } }
+    .None
+}
+
+priv fn Engine.print_of(e: Engine, unit: str) -> str needs { std.sys.Fs } fails { Refused } {
+    let o = Offer {}
+    e.offer_one(mut o, unit)?
+    signed(o.lines()).lookup(unit) ?? ""
+}
+
+priv fn Desk.open(home: Home) -> Desk needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    let url = home.full(home.config.shared.trim())
+    if url.is_empty() { fail Refused { why: NOT_SHARED } }
+    if url.starts_with("-") || url.contains("\n") { fail Refused { why: "The shared setting has to be the address of a Git repository, not '$url'.", code: "usage" } }
+    let git = find("${home.path}:$MORE_PROGRAMS", "git")
+    if git.is_empty() { fail Refused { why: "Sharing needs Git, and it is not installed.", code: "failed" } }
+    let known = Agreed.read(home)
+    let d = Desk { git, at: if known.address == url { known.commit } else { "" }, url, dir: "${home.root}/shared" }
+    try {
+        settle_in(home.root)?
+        make_private(d.dir)?
+        if !std.sys.Fs.exists("${d.dir}/.git/HEAD")? {
+            d.at = ""
+            let _ = std.sys.Process.run_status(std.sys.Command { program: d.git.clone(), args: ["init", "-q", "-b", "main", d.dir.clone()], cwd: "/", stdout: .Capture, stderr: .MergeStdout, timeout_ns: NEARBY })?
+        }
+    } catch { std.sys.IoError { path, .. } => fail unwritten(home, path) }
+    d
+}
+
+priv fn Desk.run(d: Desk, move words: Vec<str>, most: u64) -> Heard needs { std.sys.Process } {
+    let args: Vec<str> = [
+        "GIT_DIR=${d.dir}/.git", "GIT_WORK_TREE=${d.dir}", "GIT_INDEX_FILE=${d.dir}/.git/index", "GIT_LITERAL_PATHSPECS=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
+        "GIT_AUTHOR_NAME=Body", "GIT_AUTHOR_EMAIL=body@localhost", "GIT_COMMITTER_NAME=Body", "GIT_COMMITTER_EMAIL=body@localhost",
+        d.git.clone(), "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false", "-c", "core.autocrlf=false", "-c", "core.fileMode=true", "-c", "gc.autoDetach=false",
+    ]
+    args.append_move(move words)
+    try {
+        let o = std.sys.Process.run_status(std.sys.Command { program: "/usr/bin/env", args, cwd: d.dir.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: most })?
+        Heard { ok: o.status is .Code { code: 0 }, out: o.stdout.clone(), err: o.stderr.clone() }
+    } catch { std.sys.IoError { kind, .. } => Heard { ok: false, out: "", err: if kind is .TimedOut { "It took too long." } else { "Git could not be started." } } }
+}
+
+priv fn Heard.said(h: Heard) -> str {
+    let all = [l.trim().clone() for l in h.err.lines() if !l.trim().is_empty()]
+    for start in ["fatal: ", "error: "] { for l in all { if l.starts_with(start) { return body.veil(body.part(l, start.len(), l.len())) } } }
+    if all.is_empty() { "Git did not say why." } else { body.veil(all[all.len() - 1]) }
+}
+
+priv fn Desk.must(d: Desk, move words: Vec<str>) -> str needs { std.sys.Process } fails { Refused } {
+    let h = d.run(move words, NEARBY)
+    if !h.ok { fail Refused { why: "Git could not work on Body's shared folder: ${h.said()}", code: BROKEN } }
+    h.out.trim()
+}
+
+priv fn Desk.tip(d: Desk) -> str needs { std.sys.Process } fails { Refused } {
+    let h = d.run(["ls-remote", d.url.clone(), "refs/heads/main"], ACROSS)
+    if !h.ok {
+        if h.err.contains("repository '") && h.err.contains("' not found") { return "" }
+        fail Refused { why: "The shared repository did not answer: ${h.said()}", code: "failed" }
+    }
+    let tip = body.part(h.out, 0, h.out.find("\t") ?? 0)
+    if tip.is_empty() || tip == d.at || d.run(["cat-file", "-e", "$tip^{commit}"], NEARBY).ok { return tip }
+    let got = d.run(["fetch", "-q", "--no-tags", "--no-write-fetch-head", d.url.clone(), "refs/heads/main"], 3 * ACROSS)
+    if !got.ok {
+        let _ = d.must(["count-objects"])?
+        fail Refused { why: "The shared repository could not be read: ${got.said()}", code: "failed" }
+    }
+    tip
+}
+
+priv fn Desk.text(d: Desk, tip: str, path: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    if tip.is_empty() { return "" }
+    let near = if tip == d.at { text_of("${d.dir}/$path") } else { "" }
+    if !near.is_empty() { return near }
+    let h = d.run(["show", "$tip:$path"], NEARBY)
+    if h.ok { h.out } else { "" }
+}
+
+priv fn Desk.card(d: Desk, tip: str) -> Card needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    if tip.is_empty() { return Card {} }
+    let card = std.json.decode<Card>(d.text(tip, "shared.json")) ?? { fail Refused { why: "That Git repository holds something else, so Body left it alone. Use an empty one." } }
+    if card.version != 1 { fail Refused { why: "Your other machines run a newer Body. Update this one first." } }
+    card
+}
+
+pub fn others(home: Home) -> Vec<str> needs { std.sys.Fs } {
+    if home.config.shared.trim().is_empty() { return [] }
+    let me = body.slug(home.config.name)
+    let card = std.json.decode<Card>(text_of("${home.root}/shared/shared.json")) ?? Card {}
+    if card.home != me && !card.accepted.contains(me) { return [] }
+    let all: Vec<str> = [card.home.clone()]
+    all.append_move(card.accepted.clone())
+    [n.clone() for n in all if n != me && body.plain_name(n)]
+}
+
+priv fn Engine.myself(mut e: Engine, dry: bool) -> str needs { Outside } fails { Refused } {
+    if e.home.config.name.trim().is_empty() {
+        e.net.refresh(e.path, e.home.config.tailnet)
+        let name = e.called()
+        if dry { return body.slug(name) }
+        let lock = e.grab()?
+        defer std.sys.Fs.close_quiet(move lock)
+        let _ = apply(e.home, [Change { key: "name", value: std.json.encode(name) }], false)?
+        e.home.reload()
+    }
+    body.slug(e.home.config.name)
+}
+
+priv fn Engine.grab(e: Engine) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    hold(e.home, e.patience()) ?? { fail Refused { why: BUSY, code: "failed" } }
+}
+
+priv fn rule_spot(name: str, folder: str, rack: str) -> Option<Spot> {
+    if !name.ends_with(".md") || name == "MEMORY.md" || name == OWN_RULE { return .None }
+    .Some(Spot { path: "$folder/$name", was: rule_id(rack, name), title: title_of(name.replace(".md", "")), stem: "$OUTSIDE.", kind: "md", folder: folder.clone() })
+}
+
+priv fn Engine.spot(e: Engine, unit: str) -> Option<Spot> needs { std.sys.Fs } {
+    let (root, steps) = (e.home.root.clone(), unit.split("/"))
+    let name = steps[steps.len() - 1].clone()
+    if !body.plain_name(name) { return .None }
+    if steps.len() == 1 {
+        return match unit {
+            "me.md" => .Some(Spot { path: "$root/me.md", was: "me", title: "Who you are", stem: "me.", kind: "md" }),
+            "fleet.json" => .Some(Spot { path: "$root/fleet.json", was: "machines", title: "Machines", stem: "fleet.", kind: "json" }),
+            "team.json" => {
+                let path = yoke_file(e.home, "team.json")
+                if path.is_empty() { .None } else { .Some(Spot { path, was: "team", title: "Yoke team", stem: "team.", kind: "json" }) }
+            }
+            _ => .None,
+        }
+    }
+    if steps[0] == "rules" && steps.len() == 2 { return rule_spot(name, "$root/rules", "") }
+    if steps[0] == "folders" && steps.len() == 3 { for r in e.shelf.racks { if rack_base(e.home, r) == "folders/${steps[1]}" { return rule_spot(name, r.folder, r.name) } } }
+    if steps[0] == "memory" && steps.len() == 2 && name.ends_with(".md") && name != "MEMORY.md" {
+        let stem = body.part(name, 0, name.len() - 3)
+        return .Some(Spot { path: "$root/memory/$name", was: "body/$stem", title: title_of(stem), stem: if stem == body.slug(stem) { "$stem-" } else { "$OUTSIDE." }, kind: "md", folder: "$root/memory" })
+    }
+    .None
+}
+
+priv fn setting_of(unit: str) -> str {
+    for key in SHARED_KEYS { if unit == "settings/$key.json" { return key.clone() } }
+    ""
+}
+
+priv fn script_of(unit: str) -> str {
+    if !unit.starts_with("scripts/") { return "" }
+    let id = body.part(unit, 8, unit.len())
+    if script_name_ok(id) { id } else { "" }
+}
+
+priv fn Engine.takes(e: Engine, unit: str) -> bool needs { std.sys.Fs } { !setting_of(unit).is_empty() || !script_of(unit).is_empty() || !skill_of(unit).is_empty() || e.spot(unit) is .Some(_) }
+
+priv fn lay(home: Home, s: Spot, mine: Option<Vec<u8>>, next: Held) -> str needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let short = home.short(s.path)
+    if left_alone(s.path) { fail Refused { why: "Body leaves $short alone, because $ALONE." } }
+    if astray(s.path, s.folder) { fail Refused { why: "$short: $LINKED" } }
+    if !next.bad.is_empty() || (next.there && body.veil(next.text) != next.text) { fail Refused { why: "$short: what the other machine sent could not be used, so Body left yours alone." } }
+    let was = held(real(s.path))
+    if !was.bad.is_empty() { fail Refused { why: "$short: ${was.bad}" } }
+    if same(was, next) { return "" }
+    let known = if mine is .Some(raw) { was.there && was.raw == raw } else { !was.there || was.text.trim().is_empty() }
+    if !known { fail Refused { why: "$short: $MOVED", code: "conflict" } }
+    let at = real(s.path)
+    if (was.there && !may_write(at)) || !may_write(above(at)) { fail Refused { why: "$short is read-only, so Body left it alone." } }
+    let o = Outer { was: s.was.clone(), title: s.title.clone(), path: s.path.clone() }
+    if !next.there { return set_aside(home, o, s.stem, s.kind)? }
+    if !was.there { try { std.sys.Fs.make_dir_all(above(s.path))? } catch { std.sys.IoError { path, .. } => fail unwritten(home, path) } }
+    save_whole(home, s.path, was, next.text, o, s.stem, s.kind)?
+}
+
+priv fn Engine.bring_script(e: Engine, id: str, o: Offer, from: str, halfway: bool) -> str needs { Outside } fails { Refused } {
+    let (home, unit) = (e.home.clone(), "scripts/$id")
+    if astray(script_code_path(home, id), scripts_folder(home)) || astray(script_card_path(home, id), scripts_folder(home)) { fail Refused { why: "The $id script: $LINKED" } }
+    let code = script_code(home, id)?
+    let known = if o.raw_of("$unit/script.js") is .Some(raw) { std.bytes.of_str(code) == raw } else { code.is_empty() }
+    if !known && !halfway { fail Refused { why: "The $id script: $MOVED", code: "conflict" } }
+    let next = held("$from/script.js")
+    if !next.there {
+        if script_card(home, id) is .None { fail Refused { why: "The $id script cannot be read, so Body left it alone." } }
+        return drop_script(home, Request { ask: "drop-script", id: id.clone() })?.old
+    }
+    let card = std.json.decode<ScriptCard>(text_of("$from/card.json")) ?? { fail Refused { why: "The $id script could not be read as the other machine sent it." } }
+    if !next.bad.is_empty() || !runs_ok(card.runs) || body.veil(next.text) != next.text { fail Refused { why: "The $id script could not be used as the other machine sent it." } }
+    let folders: Vec<str> = []
+    for f in card.folders { folders.push(script_grant(home, f)?) }
+    let fresh = ScriptCard { about: card.about.clone(), runs: card.runs.clone(), programs: card.programs.clone(), folders, on: card.on, since: script_clock() }
+    try {
+        let old = if code.is_empty() { "" } else { pack_script(home, id, script_card(home, id) ?? ScriptCard { on: false }, code)? }
+        keep_script(home, id, fresh, next.text)?
+        forgive_script(home, id)?
+        old
+    } catch { std.sys.IoError { path, .. } => fail unwritten(home, path) }
+}
+
+priv fn Engine.bring(mut e: Engine, unit: str, o: Offer, d: Desk, halfway: bool) -> str needs { Outside } fails { Refused } {
+    let id = script_of(unit)
+    if !id.is_empty() { return e.bring_script(id, o, "${d.dir}/$unit", halfway)? }
+    let skill = skill_of(unit)
+    if !skill.is_empty() { return bring_skill(e.home, skill, "${d.dir}/$unit")? }
+    let .Some(s) = e.spot(unit) else { return "" }
+    let next = held("${d.dir}/$unit")
+    if next.there && !sound(unit, next.text) { fail Refused { why: "What another machine sent as ${body.unit_words(unit)} could not be read, so Body left yours alone." } }
+    let gone = if next.there { "" } else { e.shelf.id_at(s.path) }
+    let old = lay(e.home, s, o.raw_of(unit), next)?
+    if !gone.is_empty() { Ledger.release(e.home, gone) }
+    old
+}
+
+priv struct Loser { unit: str, text: str, card: str }
+
+priv fn Engine.set_aside_loser(e: Engine, l: Loser) -> str needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let (id, key) = (script_of(l.unit), setting_of(l.unit))
+    let spot = if key.is_empty() { e.spot(l.unit) } else { Option.Some(Spot { path: "${e.home.root}/shared/${l.unit}", was: "settings/$key", title: "The $key setting from another machine", stem: "$OUTSIDE.", kind: "json" }) }
+    let paper = "${e.home.root}/run/loser"
+    defer std.sys.Fs.remove(paper) ?? ()
+    try {
+        ready(e.home)?
+        if !id.is_empty() { return pack_script(e.home, id, std.json.decode<ScriptCard>(l.card) ?? ScriptCard { on: false }, l.text)? }
+        let .Some(s) = spot else { fail Refused { why: "${body.unit_words(l.unit)}: Body does not know where that belongs." } }
+        std.sys.Fs.write_atomic(paper, l.text)?
+        bin(e.home, paper, held(paper), Outer { was: s.was.clone(), title: s.title.clone(), path: s.path.clone(), link: link_at(s.path) }, s.stem, s.kind)?
+    } catch {
+        std.sys.IoError { path, .. } => fail unwritten(e.home, path),
+        Refused { why, code } => fail Refused { why, code },
+    }
+}
+
+priv fn files_under(dir: str, unit: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let kind = try { Option.Some(std.sys.Fs.lstat("$dir/$unit")?.kind) } catch { std.sys.IoError { .. } => Option<std.sys.FileKind>.None }
+    if kind is .Some(.Dir) { for f in entries("$dir/$unit") { files_under(dir, "$unit/${f.name}", mut out) } } else if kind is .Some(_) { out.push(unit.clone()) }
+}
+
+priv fn Desk.put(d: Desk, unit: str, o: Offer) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let mine: Set<str> = Set.new()
+    for l in o.leaves { if l.path == unit || body.unit_of(l.path) == unit { let _ = mine.insert(l.path.clone()) } }
+    let there: Vec<str> = []
+    files_under(d.dir, unit, mut there)
+    for path in there { if !mine.contains(path) { std.sys.Fs.remove("${d.dir}/$path")? } }
+    if is_dir("${d.dir}/$unit") { let _ = prune("${d.dir}/$unit")? }
+    for l in o.leaves {
+        if !mine.contains(l.path) { continue }
+        let raw = if l.from.is_empty() { l.raw.clone() } else { read_raw(l.from)? }
+        if !l.sum.is_empty() && blob(raw) != l.sum { fail std.sys.IoError { kind: .Invalid, path: l.from.clone() } }
+        put_part("${d.dir}/${l.path}", raw, l.runs)?
+    }
+}
+
+priv fn Desk.send(d: Desk, home: Home, tip: str, units: Vec<str>, o: Offer, mine: Map<str, str>, me: str, mut agreed: Agreed) -> Option<str> needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    let list = "${home.root}/run/shared-paths"
+    try {
+        for u in units { d.put(u, o)? }
+        std.sys.Fs.write_atomic(list, "${std.text.join(units, "\n")}\n")?
+    } catch { std.sys.IoError { path, .. } => fail unwritten(home, path) }
+    defer std.sys.Fs.remove(list) ?? ()
+    let _ = d.must(["add", "-A", "-f", "--pathspec-from-file=$list"])?
+    let tree = d.must(["write-tree"])?
+    if !tip.is_empty() && d.must(["rev-parse", "$tip^{tree}"])? == tree { return .Some(tip.clone()) }
+    let words: Vec<str> = ["commit-tree", tree, "-m", "From $me"]
+    if !tip.is_empty() { words.append_move(["-p", tip.clone()]) }
+    let made = d.must(words)?
+    agreed.sending = made.clone()
+    agreed.sends = [Unit { name: u.clone(), sum: mine.lookup(u) ?? "", here: mine.lookup(u) ?? "" } for u in units if !u.starts_with("machines/") && u != "shared.json"]
+    agreed.save(home)?
+    let h = d.run(["push", "-q", d.url.clone(), "$made:refs/heads/main"], 3 * ACROSS)
+    if h.ok { return .Some(made) }
+    if ["rejected", "fetch first", "non-fast-forward", "cannot lock ref"].any({ w => h.err.contains(w) }) { return .None }
+    fail Refused { why: "The shared repository would not take this machine's changes: ${h.said()}", code: "failed" }
+}
+
+priv fn Desk.show(d: Desk, tip: str, allowed: bool) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    if allowed && !tip.is_empty() {
+        let _ = d.must(["read-tree", "--reset", "-u", tip.clone()])?
+        return
+    }
+    for f in entries(d.dir) { if f.name != ".git" { (if f.kind is .Dir { std.sys.Fs.remove_tree("${d.dir}/${f.name}") ?? () } else { std.sys.Fs.remove("${d.dir}/${f.name}") ?? () }) } }
+    let _ = d.must(if tip.is_empty() { ["read-tree", "--empty"] } else { ["read-tree", "--reset", tip.clone()] })?
+}
+
+priv fn Desk.list(d: Desk, tip: str) -> Vec<str> needs { std.sys.Process } fails { Refused } {
+    if tip.is_empty() { return [] }
+    [l.clone() for l in d.must(["ls-tree", "-r", "-z", tip.clone()])?.split("\x00") if l.contains("\t")]
+}
+
+priv fn Desk.holds(d: Desk, commit: str, tip: str) -> bool needs { std.sys.Process } { !commit.is_empty() && !tip.is_empty() && (commit == tip || d.run(["merge-base", "--is-ancestor", commit.clone(), tip.clone()], NEARBY).ok) }
+
+priv fn peers(listing: Vec<str>, me: str, first: bool, card: Card) -> Vec<Peer> {
+    let out: Vec<Peer> = []
+    for line in listing {
+        let path = body.part(line, (line.find("\t") ?? 0) + 1, line.len())
+        if !path.starts_with("machines/") { continue }
+        let name = path.split("/")[1].clone()
+        if out.is_empty() || out[out.len() - 1].name != name { out.push(Peer { name: name.clone(), memories: 0, asking: name != card.home && !card.accepted.contains(name) }) }
+        if path.starts_with("machines/$name/memory/") {
+            let last = out.len() - 1
+            out[last].memories += 1
+        }
+    }
+    [p.clone() for p in out if p.name != me && body.plain_name(p.name) && (first || !p.asking)]
+}
+
+priv fn Shared.note(mut s: Shared, came: bool, unit: str) {
+    let words = body.unit_words(unit)
+    if came { if !s.came.contains(words) { s.came.push(words) } } else if !s.went.contains(words) { s.went.push(words) }
+}
+
+@derive(Copy)
+pub struct Wish { pub lead: bool = false, pub dry: bool = false }
+
+priv struct Turn { lead: bool, dry: bool, me: str, halfway: Vec<str> = [], passed: Vec<str> = [], binned: Vec<str> = [], trouble: Vec<str> = [] }
+
+priv fn Engine.accepted(mut e: Engine, card: Card, me: str) -> Vec<str> needs { Outside } fails { Refused } {
+    let (conf, _) = opened(e.home, "body.json")?
+    if conf.get_view("accepted") is .Some(_) { return [body.slug(n) for n in e.home.config.accepted if body.slug(n) != me] }
+    let kept = [n.clone() for n in card.accepted if n != me]
+    if !card.home.is_empty() && card.home != me && !kept.contains(card.home) { kept.push(card.home.clone()) }
+    if !kept.is_empty() {
+        let lock = e.grab()?
+        defer std.sys.Fs.close_quiet(move lock)
+        let _ = apply(e.home, [Change { key: "accepted", value: std.json.encode(kept) }], false)?
+        e.home.reload()
+    }
+    kept
+}
+
+priv fn Engine.part_of(mut e: Engine, mut o: Offer, me: str, had: u64) needs { Outside } {
+    let unit = "machines/$me"
+    let before = o.leaves.len()
+    o.memories(e.home, e.shelf.docs, me)
+    let found = o.leaves.len() - before
+    let why = if e.shelf.missed { "Some of it could not be read, so the others keep what was sent before." } else if found == 0 && had > 0 { "There is nothing here now, so the others keep what was sent before." } else { "" }
+    if why.is_empty() {
+        o.leaves.push(Leaf { path: "$unit/about.json", raw: std.bytes.of_str("${std.json.encode(About { name: me.clone(), system: e.fixed.kind.clone(), about: e.about(), body: VERSION })}\n") })
+        return
+    }
+    o.leaves.retain({ l => body.unit_of(l.path) != unit })
+    o.stay(unit, why)
+}
+
+priv fn Engine.round(mut e: Engine, d: Desk, mut turn: Turn, mut out: Shared) -> bool needs { Outside } fails { Refused } {
+    let me = turn.me.clone()
+    let mark = "machines/$me"
+    let tip = d.tip()?
+    let agreed = Agreed.read(e.home)
+    if agreed.address != d.url { agreed = Agreed { address: d.url.clone() } }
+    if d.holds(agreed.sending, tip) {
+        for u in agreed.sends.clone() { agreed.keep(u.name, u.sum, u.here) }
+        agreed.commit = agreed.sending.clone()
+    }
+    agreed.sending = ""
+    agreed.sends = []
+    if !d.holds(agreed.commit, tip) { agreed = Agreed { address: d.url.clone() } }
+    let was = d.card(tip)?
+    let card = Card { home: if tip.is_empty() { Shared.read(e.home).home } else { was.home.clone() }, accepted: was.accepted.clone() }
+    let allowed = tip.is_empty() || card.home == me || card.accepted.contains(me)
+    if turn.lead && !allowed { fail Refused { why: "${card.home} has to accept this machine first. There, run: body refresh accept $me" } }
+    let first = turn.lead || card.home.is_empty() || card.home == me
+    if first && !turn.dry { card.accepted = e.accepted(was, me)? }
+    if first { card.home = me.clone() }
+    let listing = d.list(tip)?
+    out.home = card.home.clone()
+    out.state = if allowed { "current" } else { "waiting" }
+    out.machines = if allowed { peers(listing, me, first, card) } else { [] }
+    let o = if allowed { e.offer()? } else { Offer {} }
+    if allowed { e.part_of(mut o, me, listing.count({ l => l.contains("\t$mark/memory/") })) } else { o.leaves.push(Leaf { path: "$mark/about.json", raw: std.bytes.of_str("{\"name\":${std.json.encode(me)}}\n") }) }
+    if first || tip.is_empty() { o.leaves.push(Leaf { path: "shared.json", raw: std.bytes.of_str("${std.json.encode(card)}\n") }) }
+    let (mine, theirs) = (signed(o.lines()), signed(listing))
+    let meant = drops(e.home)
+    e.doubt(mut o, agreed, mine, meant, first)
+    out.stays = [Stay { what: body.veil(body.unit_words(s.what)), why: s.why.clone() } for s in o.stays]
+    let units = mine.keys()
+    for u in theirs.keys() { if !mine.contains(u) { units.push(u.clone()) } }
+    for u in agreed.units { if !mine.contains(u.name) && !theirs.contains(u.name) { units.push(u.name.clone()) } }
+    let (come, go, clash): (Vec<str>, Vec<str>, Vec<str>) = ([], [], [])
+    let still = [s.what.clone() for s in o.stays]
+    let joining = allowed && !first && !tip.is_empty() && agreed.units.is_empty()
+    if !allowed {
+        let hello = "$mark/about.json"
+        if !listing.contains(o.lines()[0]) { go.push(hello) }
+    }
+    for u in units {
+        let (m, t, a) = (mine.lookup(u) ?? "", theirs.lookup(u) ?? "", agreed.of(u))
+        if allowed && (u == mark || u == "shared.json") {
+            if m != t && !m.is_empty() { go.push(u.clone()) }
+            continue
+        }
+        if !allowed { continue }
+        if u.starts_with("machines/") {
+            if t != a.sum {
+                if out.machines.any({ p => u == "machines/${p.name}" && p.memories > 0 }) { out.note(true, u) }
+                agreed.keep(u, t, t)
+            }
+            continue
+        }
+        if o.broken.contains(u) && !a.here.is_empty() {
+            out.stays.push(Stay { what: body.veil(body.unit_words(u)), why: "Its SKILL.md is missing." })
+            continue
+        }
+        let stopped = !agreed.taken(u).is_empty() && !script_of(u).is_empty() && theirs.contains(u) && !turn.passed.contains(u) && body.covers(still, u)
+        if stopped {
+            turn.halfway.push(u.clone())
+            come.push(u.clone())
+            continue
+        }
+        if turn.passed.contains(u) || body.covers(still, u) || !(e.takes(u) || turn.dry && u.starts_with("folders/")) { continue }
+        if joining && t.is_empty() && !skill_of(u).is_empty() {
+            agreed.keep(u, "", m)
+            continue
+        }
+        let taking = agreed.taken(u)
+        if m == t || (!taking.is_empty() && m == taking) {
+            a = Unit { name: u.clone(), sum: if m == t { t.clone() } else { taking.clone() }, here: m.clone() }
+            agreed.keep(u, a.sum, a.here)
+        }
+        let halfway = !taking.is_empty() && m != taking && m != a.here && (!script_of(u).is_empty() || !skill_of(u).is_empty())
+        if halfway && !t.is_empty() && m != t {
+            turn.halfway.push(u.clone())
+            come.push(u.clone())
+            continue
+        }
+        match body.decide(body.Sides { mine: m.clone(), had: a.here, theirs: t.clone(), sent: a.sum }, body.covers(o.mends, u)) {
+            .Same => {}
+            .Come => if t.is_empty() && SINGLES.any({ s => s == u }) { go.push(u.clone()) } else { come.push(u.clone()) },
+            .Go => go.push(u.clone()),
+            .Clash => if first {
+                clash.push(u.clone())
+                go.push(u.clone())
+            } else { come.push(u.clone()) },
+        }
+    }
+    if turn.dry {
+        for u in come { out.note(true, u) }
+        for u in go { if allowed { out.note(false, u) } else { out.went = ["a request to share"] } }
+        return true
+    }
+    if come.is_empty() && go.is_empty() && agreed.commit == tip {
+        agreed.save(e.home)?
+        e.forget_drops(meant)
+        return true
+    }
+    d.show(tip, allowed)?
+    if !come.is_empty() {
+        e.receive(d, come, o, theirs, mut agreed, mut turn, mut out)?
+        return false
+    }
+    if go.is_empty() {
+        let _ = d.must(["update-ref", "refs/body/main", tip.clone()])?
+        agreed.commit = tip
+        agreed.save(e.home)?
+        e.forget_drops(meant)
+        return true
+    }
+    for u in clash { e.keep_theirs(d, u, theirs.lookup(u) ?? "", mut turn, mut out)? }
+    let .Some(made) = d.send(e.home, tip, go, o, mine, me, mut agreed)? else { return false }
+    let _ = d.must(["update-ref", "refs/body/main", made.clone()])?
+    for u in go {
+        if allowed { out.note(false, u) } else { out.went = ["a request to share"] }
+        if !u.starts_with("machines/") && u != "shared.json" { agreed.keep(u, mine.lookup(u) ?? "", mine.lookup(u) ?? "") }
+    }
+    agreed.commit = made
+    agreed.sending = ""
+    agreed.sends = []
+    agreed.save(e.home)?
+    e.forget_drops(meant)
+    true
+}
+
+priv fn Engine.forget_drops(e: Engine, meant: Vec<str>) needs { std.sys.Fs } {
+    if meant.is_empty() { return }
+    let _ = save(e.home, "run/drops.json", std.json.encode(Drops { paths: [p.clone() for p in drops(e.home) if !meant.contains(p)] }))
+}
+
+priv fn Engine.keep_theirs(e: Engine, d: Desk, unit: str, sum: str, mut turn: Turn, mut out: Shared) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { Refused } {
+    let mark = "$unit $sum"
+    if sum.is_empty() || turn.binned.contains(mark) { return }
+    let (skill, at) = (skill_of(unit), "${d.dir}/$unit")
+    let old = if !skill.is_empty() { pack_skill(e.home, skill, at) ?? { fail unwritten(e.home, "${e.home.root}/trash") } } else {
+        let was = held(if script_of(unit).is_empty() { at.clone() } else { "$at/script.js" })
+        if !was.there || !was.bad.is_empty() { fail Refused { why: "What another machine sent as ${body.unit_words(unit)} could not be kept, so nothing was sent.", code: BROKEN } }
+        e.set_aside_loser(Loser { unit: unit.clone(), text: was.text, card: text_of("$at/card.json") })?
+    }
+    out.old.push(old)
+    turn.binned.push(mark)
+}
+
+priv fn Engine.receive(mut e: Engine, d: Desk, come: Vec<str>, o: Offer, theirs: Map<str, str>, mut agreed: Agreed, mut turn: Turn, mut out: Shared) needs { Outside } fails { Refused } {
+    let lock = e.grab()?
+    defer std.sys.Fs.close_quiet(move lock)
+    rescue(e.home)
+    let settings = [u.clone() for u in come if !setting_of(u).is_empty()]
+    let now = if settings.is_empty() { come.clone() } else { settings.clone() }
+    for u in now {
+        agreed.taking.retain({ x => x.name != u })
+        if theirs.lookup(u) is .Some(t) { agreed.taking.push(Unit { name: u.clone(), sum: t }) }
+    }
+    agreed.save(e.home)?
+    if !settings.is_empty() {
+        let changes = [Change { key: setting_of(u), value: text_of("${d.dir}/$u").trim() } for u in settings]
+        try {
+            let done = apply(e.home, changes, false)?
+            e.home.reload()
+            for id in done.old { out.old.push(id.clone()) }
+            for u in settings {
+                agreed.keep(u, theirs.lookup(u) ?? "", e.print_of(u)?)
+                out.note(true, u)
+            }
+        } catch { Refused { why, .. } => {
+            turn.trouble.push("Settings: $why")
+            for u in settings { turn.passed.push(u.clone()) }
+        } }
+    } else {
+        for u in come {
+            try {
+                let old = e.bring(u, o, d, turn.halfway.contains(u))?
+                if !old.is_empty() { out.old.push(old) }
+                agreed.keep(u, theirs.lookup(u) ?? "", e.print_of(u)?)
+                out.note(true, u)
+            } catch { Refused { why, code } => {
+                if code == "conflict" { agreed.taking.retain({ x => x.name != u }) }
+                turn.trouble.push(why)
+                turn.passed.push(u.clone())
+            } }
+        }
+    }
+    agreed.save(e.home)?
+    e.home.reload()
+    e.shelf.refresh(e.home, true)
+}
+
+pub fn Engine.refresh(mut e: Engine, wish: Wish) -> Shared needs { Outside } fails { Refused } {
+    let (lead, dry) = (wish.lead, wish.dry)
+    let was = Shared.read(e.home)
+    let out = Shared { address: e.home.config.shared.trim(), tried: share_clock(), began: std.sys.Clock.wall().ns.to_u64(), at: was.at, dry }
+    if out.address.is_empty() { fail Refused { why: NOT_SHARED } }
+    let bad: Option<Refused> = try {
+        if !e.home.trouble.is_empty() { fail Refused { why: "${e.home.trouble}. Fix it first, or bring an earlier one back from the trash. Nothing was shared." } }
+        let d = Desk.open(e.home)?
+        let lock = hold_at("${e.home.root}/run/refresh.lock", 90_000_000_000) ?? { fail Refused { why: "Another refresh is still running.", code: "failed" } }
+        defer std.sys.Fs.close_quiet(move lock)
+        for name in LEFTOVER {
+            let path = "${d.dir}/.git/$name"
+            if stamp(path) != 0 && changed(path) + 10 < share_clock() { std.sys.Fs.remove(path) ?? () }
+        }
+        let turn = Turn { lead, dry, me: e.myself(dry)? }
+        out.name = turn.me.clone()
+        let (done, mended) = (false, false)
+        for _try in 0..ROUNDS {
+            done = try { e.round(d, mut turn, mut out)? } catch { Refused { why, code } => {
+                if code != BROKEN || mended { fail Refused { why, code: if code == BROKEN { "failed" } else { code } } }
+                mended = true
+                std.sys.Fs.remove_tree(d.dir) ?? ()
+                d = Desk.open(e.home)?
+                false
+            } }
+            if done { break }
+            d.at = Agreed.read(e.home).commit
+        }
+        if !done { fail Refused { why: "Other machines kept changing things at the same moment. Body tries again by itself.", code: "conflict" } }
+        out.why = std.text.join(turn.trouble, " ")
+        Option<Refused>.None
+    } catch { Refused { why, code } => .Some(Refused { why, code }) }
+    out.changed = !out.came.is_empty() || !out.went.is_empty()
+    if !dry && !out.came.is_empty() { e.look_after() }
+    if dry {
+        if bad is .Some(r) { fail Refused { why: r.why.clone(), code: r.code.clone() } }
+        return out
+    }
+    let kept = out.clone()
+    if bad is .Some(r) {
+        kept.state = "stuck"
+        kept.why = r.why.clone()
+        if kept.home.is_empty() { kept.home = was.home.clone() }
+        if kept.machines.is_empty() { kept.machines = was.machines.clone() }
+    } else {
+        kept.at = share_clock()
+        out.at = kept.at
+    }
+    if out.changed { kept.moved = kept.tried } else {
+        kept.moved = was.moved
+        kept.came = was.came.clone()
+        kept.went = was.went.clone()
+        kept.old = was.old.clone()
+    }
+    let _ = save(e.home, "run/shared.json", std.json.encode(kept))
+    if bad is .Some(r) { fail Refused { why: r.why.clone(), code: r.code.clone() } }
+    out
+}
+
+pub fn Engine.sharing(e: Engine) -> Shared needs { std.sys.Fs, std.sys.Clock } {
+    let s = Shared.read(e.home)
+    s.running = s.began < e.pressed
+    s.line = s.said(share_clock())
+    s
+}
+
+pub fn Engine.share_due(e: Engine) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    if e.home.config.shared.trim().is_empty() { return false }
+    let s = e.sharing()
+    s.running || (s.state != "stuck" && s.why.is_empty()) || s.tried + 300 <= share_clock()
+}
+
+pub fn Engine.on_share(mut e: Engine, r: Request) -> str needs { Outside } fails { Refused } {
+    if r.ask == "accept" { return std.json.encode(e.accept(r)?) }
+    if r.ask == "refresh" {
+        if !e.resident { return std.json.encode(e.refresh(Wish { dry: r.dry })?) }
+        if r.dry { fail Refused { why: "To see what a refresh would do, run: body refresh --dry-run", code: "usage" } }
+        if e.home.config.shared.trim().is_empty() { fail Refused { why: NOT_SHARED } }
+        e.press()
+    }
+    std.json.encode(e.sharing())
+}
+
+priv fn Engine.accept(mut e: Engine, r: Request) -> Applied needs { Outside } fails { Refused } {
+    let (s, name) = (Shared.read(e.home), body.slug(r.id))
+    if r.id.trim().is_empty() { fail Refused { why: "Name the machine to accept.", code: "usage" } }
+    if s.home.is_empty() || s.home != body.slug(e.home.config.name) { fail Refused { why: if s.home.is_empty() { NOT_SHARED.clone() } else { "Only ${s.home} can accept a machine, because it is home. Do it there." } } }
+    if !s.machines.any({ p => p.name == name }) { fail Refused { why: "No machine called '$name' has asked to share.", code: "not-found" } }
+    let all = e.home.config.accepted.clone()
+    if !all.any({ n => body.slug(n) == name }) { all.push(name) }
+    let done = apply(e.home, [Change { key: "accepted", value: std.json.encode(all) }], r.dry)?
+    e.home.reload()
+    done
+}
+
+pub fn Engine.press(mut e: Engine) needs { std.sys.Clock } {
+    e.wants_share = true
+    e.pressed = std.sys.Clock.wall().ns.to_u64()
+}
+
+priv fn since_words(at: u64, now: u64) -> str {
+    let gone = now.saturating_sub(at)
+    if at == 0 { "never" } else if gone < 120 { "just now" } else if gone < 7200 { "${gone / 60} minutes ago" } else if gone < 172_800 { "${gone / 3600} hours ago" } else { "${gone / 86400} days ago" }
+}
+
+priv fn Shared.said(s: Shared, now: u64) -> str {
+    if s.running { return "Refreshing" }
+    match s.state {
+        "off" => "Not shared with your other machines",
+        "new" => "Not refreshed yet",
+        "waiting" => "Waiting for ${s.home} to accept this machine",
+        "stuck" => "Not in step, last matched ${since_words(s.at, now)}",
+        _ => if s.home == s.name { "In step, ${since_words(s.at, now)}" } else { "In step with ${s.home}, ${since_words(s.at, now)}" },
+    }
+}
+
+pub fn Engine.share_rows(e: Engine) -> Vec<body.Row> needs { std.sys.Fs, std.sys.Clock } {
+    let s = e.sharing()
+    if s.state == "off" { return [] }
+    let out: Vec<body.Row> = [body.Row { key: "shared", text: s.line.clone(), page: "fleet" }]
+    for p in s.machines { if p.asking { out.push(body.Row { key: "asking-${p.name}", text: "${p.name} would like to share", page: "fleet" }) } }
+    out.push(body.Row { key: "refresh", text: "Refresh", ask: "refresh" })
+    out
+}
+
+priv fn some(names: Vec<str>) -> str {
+    if names.len() <= 12 { return std.text.join(names, ", ") }
+    "${std.text.join(names.slice(0, 10), ", ")} and ${names.len() - 10} more"
+}
+
+pub fn share_told(reply: str, now: u64) -> str fails { std.json.Bad } {
+    let s: Shared = std.json.decode(reply)?
+    let out = if s.dry { if s.changed { "Would change these.\n" } else { "Nothing to change.\n" } } else { "${s.said(now)}.\n" }
+    if s.state == "off" { out.push("$NOT_SHARED\n") }
+    if s.state == "waiting" { out.push("There, run: body refresh accept ${s.name}\n") }
+    if s.state == "current" && s.home == s.name { out.push("This machine is home: when two change the same thing, its version wins.\n") }
+    if !s.came.is_empty() { out.push("Came here: ${some(s.came)}\n") }
+    if !s.went.is_empty() { out.push("Sent: ${some(s.went)}\n") }
+    for id in s.old { out.push("An earlier version is in the trash as $id\n") }
+    for p in s.machines { out.push(if p.asking { "${p.name} would like to share. Accept it with: body refresh accept ${p.name}\n" } else { "- ${p.name} remembers ${p.memories} ${if p.memories == 1 { "thing" } else { "things" }}\n" }) }
+    for t in s.stays { out.push("Stays here: ${t.what}. ${t.why}\n") }
+    if !s.why.is_empty() { out.push("Trouble: ${s.why}\n") }
+    out
+}

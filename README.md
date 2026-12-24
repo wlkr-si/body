@@ -32,12 +32,14 @@ Use thinkpad: not known to be online; has windows; 16 cores; 24 GB.
 
 ## Install
 
-Body runs on an Apple silicon Mac with macOS 15 or later, and on [Omarchy](https://omarchy.org) on a 64-bit Intel or AMD machine. It is made and tested on macOS 27 and Omarchy 4.6. No other Linux is supported. Body is built from source: there is no download. You need [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), Clang 16 or later and [rustup](https://rustup.rs). The first build takes about ten minutes.
+Body runs on an Apple silicon Mac with macOS 15 or later, and on [Omarchy](https://omarchy.org) on a 64-bit Intel or AMD machine. It is made and tested on macOS 27 and Omarchy 4.6. No other Linux is supported. Body is built from source: there is no download. You need [Blood 0.0.21](https://github.com/anomalyco/blood/releases/tag/v0.0.21), Clang 16 or later and [rustup](https://rustup.rs). The first build takes about ten minutes.
 
 ```sh
 git clone https://github.com/wlkr-si/body && cd body
 tools/install
 ```
+
+On a machine without a compiler, copy the folder with its `build` from one of the same kind and run `tools/install --built`.
 
 That links the `body` command into `~/.local/bin` and starts the resident, now and at every login. `body down` undoes the last part. Body itself goes in:
 
@@ -90,6 +92,31 @@ body rules write house-style.md --title "House style"
 
 In Claude Code and Codex, a new chat is also told how busy the machine is, how much disk is left, what your other machines can do and what has been remembered about the project. After that Body stays quiet, except when the machine gets overloaded or the disk gets low, and when either is fine again. Anything limited to a project reaches only these two.
 
+## Every machine the same
+
+Work on one machine, sit down at another, press **Refresh** and it knows what the first one knows. Machines share through a Git repository of yours. Any address Git can reach will do, on your own server or anywhere else. Start with an empty one, on the machine you call home:
+
+```sh
+body settings set shared ADDRESS
+body refresh
+```
+
+Do the same on the next machine. It sends its name and waits. Accept it once, on the Fleet page at home or by command, and from then on they keep in step:
+
+```sh
+body refresh accept attic
+```
+
+| Shared | How |
+| --- | --- |
+| Who you are, rules, Body's own memories, scripts, your machines and the Yoke team | Both ways |
+| Skills, in the folders listed under [What it reads](#what-it-reads) | Both ways. Remove one at home to remove it everywhere. Those a machine had before it joined stay on it unless you change them |
+| Settings: which agents are on, what loads, rule folders, pointers, `yoke` and `codex_approval` | Both ways |
+| What Claude Code, Codex and your own note folders remember | Each machine sends its own. The others can find and read it, and never change it |
+| A rule called `this-machine.md`, a skill's `.env` files, the machine's name and its other settings | Never |
+
+It refreshes by itself about once a minute and soon after you change something in Body. If two machines changed the same thing, home wins. Whatever is replaced or removed goes to the trash of the machine it was on. Anything that looks like it holds a password or key stays where it is, and so does a rule, memory or script that is only a link to somewhere else. Body says which. `body refresh --dry-run` shows what would move, and `body refresh --home` makes another machine home.
+
 ## Your Yoke team
 
 Yoke runs a job through a team of models. Body keeps the team on its own page: who leads, who works and how many at once, chosen from the models T3 Code knows about. `body yoke` prints it for agents, and `body window show yoke` opens the page.
@@ -121,7 +148,7 @@ A script gets only the programs and folders listed for it, and Body turns it off
 | `machine` | `body now` | How busy this machine is, and with what |
 | `where_to_run` | `body place android windows` | Which machine fits a job, and why the others don't |
 
-`body trend`, `body glance`, `body fleet`, `body links`, `body stack`, `body me`, `body rules`, `body agents`, `body yoke`, `body scripts`, `body trash` and `body status` cover the rest of what the app shows.
+`body trend`, `body glance`, `body fleet`, `body refresh`, `body links`, `body stack`, `body me`, `body rules`, `body agents`, `body yoke`, `body scripts`, `body trash` and `body status` cover the rest of what the app shows.
 
 ## Everything works from a terminal
 
@@ -133,6 +160,7 @@ An agent can set Body up, use it, look at it and fix it without touching the mou
 | Turn an agent on or off | `body agents on codex`, `body agents off codex` |
 | Change what loads | `body rules`, then `body rules load ID always`, `needed` or `off` |
 | Read and fix a script | `body scripts show NAME`, then `body scripts write NAME FILE` |
+| Bring this machine in step with the others | `body refresh`, and `body refresh status` to see how it went |
 | Change any setting | `body settings list`, then `body settings set machines.attic.can docker,always-on` |
 | Change many at once, all or none | `body settings apply changes.json` |
 | See what a change would do first | Add `--dry-run` to any command that changes a file |
@@ -161,6 +189,7 @@ Body reads your files where they are and notices when they change. It copies one
 | MCP server names | Claude Code, Codex, OpenCode, Cursor, Gemini, Antigravity and T3 Code settings |
 | Other machines | `tailscale status`, if you use Tailscale |
 | Executor | Its local address and `executor apps list` |
+| What other machines remember | The shared Git repository, if you set one |
 | Yoke models | What T3 Code keeps about its models, and Yoke's own files |
 | Codex hook approval | `~/.codex/config.toml` |
 
@@ -174,13 +203,15 @@ Its own folder is `~/.body`, plain files you can edit by hand or by command. Bod
 | `memory/` | What was remembered through Body, one Markdown file for each fact |
 | `rules/` | Your rules, one Markdown file each |
 | `scripts/` | Each script and what it may use |
+| `shared/` | This machine's copy of what your machines share. Change the real thing instead: Body writes over this one |
 | `trash/` | Earlier versions |
 
 [examples/home](examples/home) is a small made-up one.
 
 ## Private by default
 
-- Body sends nothing off the machine by itself. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open. The window listens on a second one in the same folder, so other programs you run can read and press what is in it.
+- Body sends nothing off the machine unless you set `shared`. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open. The window listens on a second one in the same folder, so other programs you run can read and press what is in it.
+- With `shared` set, Body uses Git to send what the table above lists to that one address, and nowhere else. Git keeps every earlier version there, so something you forget later is still in its history. Anyone who can read that repository can read your memories. **Anyone who can write to it can change what your agents are told and which scripts run on your machines**, so keep it as private as the machines themselves. Until home accepts it, a machine sends only its name, and Body there shows nothing from the others. That is not a lock: the repository's own access is.
 - What an agent reads from Body, in its global file, in a chat or by asking, goes wherever that agent sends its chats, usually to its model provider.
 - A script's listed programs can read your files, except the folders below, and use the network. They can write only in the script's own folders and temporary folders. They cannot run Body, reach its socket, open apps or start background jobs. They can still ask a server you already run, such as Docker, to do something for them. On Omarchy the closed folders are the same personal ones, unless you list one for the script, along with cloud and network drives.
 - Body needs no macOS permissions and no root on Linux. On a Mac it never opens your Desktop, Documents, Downloads, cloud folders or other drives to work out where a project lives, and on Linux it never opens cloud or network drives. If you add a source in one of those, macOS asks you once.
@@ -195,8 +226,10 @@ Outside its own folder, this is everything Body changes:
 | Its marked block in an agent's global file, from the table above | While that agent is on: kept current after a change and about once a minute. Turning it off takes the block out, and removes the file if Body made it and nothing else is in it |
 | Its own hook in `~/.claude/settings.json` and `~/.codex/hooks.json` | While that agent is on. Turning it off takes the hook out |
 | Approval of its own two hooks, in Codex's `~/.codex/config.toml` | Only if you turn on `codex_approval`, which is off to begin with. Codex normally asks you to look at a new hook first. Body asks Codex itself to record the approval, for those two exact commands and no others. Just before that it checks again that you still want it and that nothing has changed. A hook you turned off in Codex stays off. Turning Codex off in Body leaves the record, which matches nothing else |
-| A rule file in a rules folder you pointed it at | When you change, add, remove or restore that rule |
-| Yoke's `team.json` | When you save or restore the team |
+| A rule file in a rules folder you pointed it at | When you change, add, remove or restore that rule, or another of your machines did and `shared` is set |
+| A skill's own folder, or `~/.agents/skills` for one this machine did not have, with links to it in `~/.claude/skills` and `~/.gemini/config/skills` if you use those agents | When another of your machines changed, added or removed that skill and `shared` is set, or when you restore one |
+| Yoke's `team.json` | When you save or restore the team, or another of your machines did and `shared` is set |
+| The Git repository you named in `shared` | At each refresh with something to send |
 | `~/Library/LaunchAgents/si.wlkr.body.plist`, or `~/.config/systemd/user/si.wlkr.body.service` on Omarchy | `body up` and `body restart` write it, `body down` removes it |
 | `~/Applications/Body.app` and `~/.local/bin/body` | `tools/install` |
 | On Omarchy, `body`, `applications/si.wlkr.body.desktop` and the `si.wlkr.body` icons in `~/.local/share`, instead of the app | `tools/install` |
@@ -222,10 +255,11 @@ Measured on an M1 Max with a made-up home of 383 memories, 136 skills and 10 rul
 
 ## Limits
 
-- Body runs on one machine. It knows whether your other machines are online and what you said they can do. It does not know how busy they are, and it does not run anything on them.
+- Body knows whether your other machines are online and what you said they can do. It does not know how busy they are, and it does not run anything on them.
+- A refresh does not yet carry MCP servers or installed tools.
 - On a Mac, processor use by processes that belong to macOS or another user shows as one line. On Linux that line holds the kernel and programs that came and went between two readings.
 - Gemini, Antigravity, OpenCode and Pi get the global file only: no live facts, warnings or chat scripts.
-- [Blood](https://blood-lang.org) and [Rune](https://github.com/anomalyco/rune) are both pre-release. From Blood's cryptography, which nobody has audited, Body uses only SHA-256, to notice when a file has changed and whether Codex has approved its hook. It uses none of its TLS.
+- [Blood](https://blood-lang.org) and [Rune](https://github.com/anomalyco/rune) are both pre-release. From Blood's cryptography, which nobody has audited, Body uses only SHA-256 and SHA-1, to notice when a file has changed, whether Codex has approved its hook and what Git calls a file. It uses none of its TLS.
 
 ## Inside
 

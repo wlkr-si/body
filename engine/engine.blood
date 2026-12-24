@@ -16,6 +16,8 @@ pub struct Engine {
     priv mark: str = ""
     priv kept: Option<Links> = .None
     pub wants_fresh: bool = false
+    pub wants_share: bool = false
+    pub pressed: u64 = 0
     priv fixed: body.probe.Fixed
     priv host: str
     priv path: str
@@ -237,7 +239,7 @@ pub fn Engine.machines(mut e: Engine) -> Vec<body.Machine> needs { Outside } {
     fleet(e.home, peers, e.host, e.fixed, e.tools.offers(e.fixed.kind), e.vitals.judge().state)
 }
 
-priv fn Engine.called(e: Engine) -> str {
+pub fn Engine.called(e: Engine) -> str {
     if !e.home.config.name.is_empty() { return e.home.config.name.clone() }
     for p in e.net.peers { if p.here { return p.name.clone() } }
     e.host.clone()
@@ -294,7 +296,7 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
         }
         "glance" => {
             e.settle()
-            std.json.encode(body.glance(e.vitals, e.watch.jobs, e.machines(), e.home.config.menu_bar))
+            std.json.encode(body.glance(e.vitals, e.watch.jobs, e.machines(), e.share_rows(), e.home.config.menu_bar))
         }
         "place" => {
             e.settle()
@@ -358,6 +360,7 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
         "start" | "message" => e.on_chat(r),
         "team" | "yoke" | "set-team" => e.on_yoke(r)?,
         "scripts" | "script" | "write-script" | "switch-script" | "drop-script" | "ran" => e.on_scripts(r)?,
+        "shared" | "refresh" | "accept" => e.on_share(r)?,
         "describe" => std.json.encode(guide()),
         "links" => std.json.encode(e.linked()),
         "stack" => {
@@ -380,7 +383,7 @@ priv fn Engine.slip(mut e: Engine, ask: str, why: str, code: str) -> str needs {
 
 pub fn Engine.answer(mut e: Engine, text: str) -> str needs { Outside } {
     let r: Request = try { std.json.decode(text)? } catch { std.json.Bad { .. } => return e.slip("", "Send one JSON object with an ask field.", "usage") }
-    try { if !r.dry && (changes_files(r.ask) || r.ask == "ran") { e.change(r)? } else {
+    try { if !r.dry && r.ask != "refresh" && (changes_files(r.ask) || r.ask == "ran") { e.change(r)? } else {
         e.home.follow()
         e.reply(r)?
     } } catch { Refused { why, code } => e.slip(r.ask, why, code) }
@@ -399,12 +402,15 @@ priv fn Engine.change(mut e: Engine, r: Request) -> str needs { Outside } fails 
     rescue(e.home)
     e.home.follow()
     let reply = e.reply(r)?
-    if r.ask != "ran" && !(r.ask == "publish" && r.agent.is_empty()) { e.keep_up() }
+    if r.ask != "ran" && !(r.ask == "publish" && r.agent.is_empty()) {
+        e.keep_up()
+        if e.resident && !e.home.config.shared.is_empty() { e.wants_share = true }
+    }
     reply
 }
 
 pub fn Engine.look_after(mut e: Engine) needs { Outside } {
-    let lock = hold(e.home, 0) ?? return
+    let lock = hold(e.home, if e.resident { 0 } else { e.patience() }) ?? return
     defer std.sys.Fs.close_quiet(move lock)
     rescue(e.home)
     e.keep_up()

@@ -5,7 +5,7 @@ use std::time::Duration;
 use rune::{AppHandle, TextEdit, Tx};
 use serde_json::json;
 
-use crate::line::{self, Context, Failed, Fleet, Found, Kept, Links, Now, Page, Placement, Stack, Trend};
+use crate::line::{self, Context, Failed, Fleet, Found, Kept, Links, Now, Page, Placement, Shared, Stack, Trend};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -89,6 +89,8 @@ pub struct Body {
     pub needs: TextEdit,
     pub fleet: Fleet,
     pub placed: Option<Placement>,
+    pub shared: Shared,
+    pub refreshing: bool,
     pub links: Links,
     pub stack: Stack,
     pub folder: String,
@@ -123,6 +125,8 @@ impl Body {
             needs: TextEdit::new(""),
             fleet: Fleet::default(),
             placed: None,
+            shared: Shared::default(),
+            refreshing: false,
             links: Links::default(),
             stack: Stack::default(),
             folder: String::new(),
@@ -177,6 +181,7 @@ impl Body {
                     },
                 );
                 self.place();
+                self.share();
             }
             Tab::Tools => {
                 self.later(
@@ -343,6 +348,51 @@ impl Body {
         );
     }
 
+    pub fn share(&mut self) {
+        self.later(
+            || line::simple::<Shared>("shared"),
+            |s, r| {
+                if let Ok(v) = r {
+                    s.shared = v
+                }
+            },
+        );
+    }
+
+    pub fn refresh(&mut self) {
+        if self.refreshing {
+            return;
+        }
+        self.refreshing = true;
+        self.later(line::refresh, |s, r| {
+            s.refreshing = false;
+            match r {
+                Ok(v) => s.shared = v,
+                Err(Failed::Said(why)) => s.say(why),
+                Err(Failed::Away) => {}
+            }
+            s.later(
+                || line::simple::<Fleet>("fleet"),
+                |s, r| {
+                    if let Ok(v) = r {
+                        s.fleet = v
+                    }
+                },
+            );
+        });
+    }
+
+    pub fn accept(&mut self, name: String) {
+        self.later(
+            move || line::ask::<serde_json::Value>(json!({ "ask": "accept", "id": name })),
+            |s, r| match r {
+                Ok(_) => s.refresh(),
+                Err(Failed::Said(why)) => s.say(why),
+                Err(Failed::Away) => {}
+            },
+        );
+    }
+
     pub fn brief(&mut self) {
         let folder = self.folder.clone();
         self.later(
@@ -386,6 +436,7 @@ impl Body {
             self.page = line::ask(json!({ "ask": "read", "id": first.id })).ok();
         }
         self.fleet = line::simple("fleet").unwrap_or_default();
+        self.shared = line::simple("shared").unwrap_or_default();
         self.links = line::simple("links").unwrap_or_default();
         self.stack = line::simple("stack").unwrap_or_default();
         self.context = line::ask(json!({ "ask": "context", "folder": self.folder })).ok();

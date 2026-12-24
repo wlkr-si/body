@@ -311,6 +311,7 @@ priv fn drop_script(home: Home, r: Request) -> Kept needs { std.sys.Fs, std.sys.
         std.sys.Fs.remove(script_card_path(home, r.id))?
         std.sys.Fs.remove(path)?
         keep_script_log(home, r.id, .None)?
+        note_drop(home, path)
         Kept { id: r.id.clone(), path, old }
     } catch { std.sys.IoError { path: where, .. } => fail Refused { why: "Could not move $where.", code: "failed" } }
 }

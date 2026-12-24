@@ -221,10 +221,12 @@ pub fn strays(home: Home, path: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
-pub fn hold(home: Home, most: u64) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+pub fn hold(home: Home, most: u64) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } { hold_at("${home.root}/run/lock", most)? }
+
+pub fn hold_at(path: str, most: u64) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let until = std.sys.Clock.now() + most
     loop {
-        let fd = std.sys.Fs.open("${home.root}/run/lock", .ReadWriteCreateNoFollow)?
+        let fd = std.sys.Fs.open(path, .ReadWriteCreateNoFollow)?
         let bad = try {
             std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
             Option<std.sys.IoError>.None

@@ -22,6 +22,7 @@ pub struct Doc {
     pub path: str
     pub changed: u64 = 0
     pub own: bool = false
+    pub far: str = ""
     pub low: str = ""
 }
 

@@ -33,6 +33,8 @@ pub struct Config {
     pub yoke: str = ""
     pub codex_approval: bool = false
     pub menu_bar: bool = true
+    pub shared: str = ""
+    pub accepted: Vec<str> = []
 }
 
 pub struct Home {

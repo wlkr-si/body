@@ -120,6 +120,8 @@ pub enum Command {
     Rules { act: Rule },
     @cli.Command(help: "The global file Body keeps for each agent")
     Agents { act: Keep },
+    @cli.Command(help: "Bring this machine in step with your others: rules, memories, scripts and settings")
+    Refresh { act: Share },
     @cli.Command(help: "Your team of models: who leads, who works and how")
     Yoke { act: Team },
     @cli.Command(help: "Scripts Body runs for you, written in Psychoscript")
@@ -302,6 +304,33 @@ pub enum Keep {
     Publish {
         @cli.Command(help: "Say what would change without changing it")
         dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+}
+
+@derive(cli.Command)
+pub enum Share {
+    @cli.Command(root: true, help: "Do it now")
+    Go {
+        @cli.Command(long: "home", help: "Make this machine home: when two change the same thing, its version wins")
+        lead: bool = false,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Let another machine share, on the one that is home")
+    Accept {
+        @cli.Command(positional: true, help: "The machine that is asking")
+        name: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Whether it is in step, what came and went, and who is asking to share")
+    Status {
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
@@ -565,7 +594,7 @@ priv fn describe(json: bool) -> u8 needs { World } fails { std.sys.IoError } {
     }
     let commands: Vec<Known> = []
     for one in s.cmds {
-        for (above, lead) in [(Option.Some(cli.ROOT_CMD), "body"), (s.find_child(cli.ROOT_CMD, "window"), "body window"), (s.find_child(cli.ROOT_CMD, "settings"), "body settings"), (s.find_child(cli.ROOT_CMD, "rules"), "body rules"), (s.find_child(cli.ROOT_CMD, "agents"), "body agents"), (s.find_child(cli.ROOT_CMD, "yoke"), "body yoke"), (s.find_child(cli.ROOT_CMD, "scripts"), "body scripts")] {
+        for (above, lead) in [(Option.Some(cli.ROOT_CMD), "body"), (s.find_child(cli.ROOT_CMD, "window"), "body window"), (s.find_child(cli.ROOT_CMD, "settings"), "body settings"), (s.find_child(cli.ROOT_CMD, "rules"), "body rules"), (s.find_child(cli.ROOT_CMD, "agents"), "body agents"), (s.find_child(cli.ROOT_CMD, "refresh"), "body refresh"), (s.find_child(cli.ROOT_CMD, "yoke"), "body yoke"), (s.find_child(cli.ROOT_CMD, "scripts"), "body scripts")] {
             let .Some(parent) = above else { continue }
             if one.name.is_empty() || one.name == "body" { continue }
             if s.find_child(parent, one.name) is .Some(id) {
@@ -681,6 +710,19 @@ priv fn settle_setting(what: Tune) -> u8 needs { World } fails { std.sys.IoError
     }
 }
 
+priv fn refresh(what: Share) -> u8 needs { World } fails { std.sys.IoError } {
+    match what {
+        .Status { json } => show(body.engine.Request { ask: "shared" }, json)?,
+        .Accept { name, dry_run, json } => show(body.engine.Request { ask: "accept", id: name.clone(), dry: dry_run }, json)?,
+        .Go { lead, dry_run, json } => {
+            let e = body.engine.Engine.open(false)
+            let reply = try { std.json.encode(e.refresh(body.engine.Wish { lead, dry: dry_run })?) } catch { body.engine.Refused { why, code } => return sorry(why, code, json) }
+            std.sys.Stdio.write_out(if json { "$reply\n" } else { body.engine.tell("refresh", reply) })?
+            0
+        }
+    }
+}
+
 priv fn status(json: bool) -> u8 needs { World } fails { std.sys.IoError } {
     let reply = ask(std.json.encode(body.engine.Request { ask: "status" }))
     if body.engine.failure(reply) is .Some(t) { return sorry(t.error, t.code, json) }
@@ -735,6 +777,7 @@ priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std
         .Settings { act: what } => settle_setting(what)?,
         .Rules { act: what } => rules(what)?,
         .Agents { act: what } => keep_agents(what)?,
+        .Refresh { act: what } => refresh(what)?,
         .Yoke { act: what } => team(what)?,
         .Scripts { act: what } => scripts(what)?,
         .Hook { event, agent } => hook(event, agent),

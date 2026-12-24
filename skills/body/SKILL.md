@@ -72,6 +72,16 @@ body rules drop rule/releases
 
 Take `mark` and `editable` from `rules` and `text` from `read`. Put the whole new text in a file and write it with the mark. Exit code 6 means it changed meanwhile: read it again and redo your edit. `--id me` edits who they are. A rule that is not editable belongs to another file: tell the person which.
 
+## Other machines
+
+```sh
+body refresh --dry-run
+body refresh
+body refresh status
+```
+
+With `shared` set to a Git address, machines share rules, Body's memories, skills, scripts, settings and what each one's agents remember. It happens about once a minute by itself. Run `refresh` when the person wants the latest now. An id that ends in `@NAME` was remembered on that machine: read it, and change it there or with `remember` here. A rule for one machine only is called `this-machine.md`. Never edit in `~/.body/shared`. To remove a skill everywhere, remove it on the machine that is home. Set `shared`, run `body refresh accept NAME` or use `--home` only when the person asks.
+
 ## The Yoke team
 
 `body yoke` prints the team to follow. To change it, take `team` from `body yoke settings`, edit it, keep its `updated` and save it. Choose providers, models and effort values from `models` in the same reply.
@@ -114,7 +124,7 @@ body trash
 body restore ID
 ```
 
-The trash holds earlier versions of settings, rules, who they are, memories, scripts and the team, and each agent file as it was before Body first wrote it or before it put back a block someone had edited. To undo a new rule or script, drop it. To restore an agent's own file, turn that agent off first with `body agents off NAME`.
+The trash holds earlier versions of settings, rules, who they are, memories, scripts, skills and the team, and each agent file as it was before Body first wrote it or before it put back a block someone had edited. To undo a new rule or script, drop it. To restore an agent's own file, turn that agent off first with `body agents off NAME`.
 
 ## Look at it and drive it
 
@@ -129,7 +139,8 @@ body window shot window.png
 ```
 
 - Start with `body shot --tree`. It opens no window and prints the name of everything that can be pressed, in brackets. It needs the resident.
-- `body glance` prints what the dropdown under the menu bar figure says.- `body window` alone says whether the window is open and whether the figure is in the bar. `body window quit` hides the figure too, until the next login, `body restart` or `body window show`.
+- `body glance` prints what the dropdown under the menu bar figure says.
+- `body window` alone says whether the window is open and whether the figure is in the bar. `body window quit` hides the figure too, until the next login, `body restart` or `body window show`.
 - `body window` drives the window the person sees. It stays behind their work. Use `--front` only when they ask to see it.
 - Presses are real, in `shot` too. To practise, set both `HOME` and `BODY_HOME` to a scratch folder and run `body serve` there.
 
