@@ -1,0 +1,46 @@
+namespace body
+
+@derive(Copy, Eq)
+pub enum Way { Same, Come, Go, Clash }
+
+pub struct Sides { pub mine: str, pub had: str, pub theirs: str, pub sent: str }
+
+pub fn decide(s: Sides, mends: bool) -> Way {
+    if s.mine == s.theirs || (s.mine == s.had && s.theirs == s.sent) { return .Same }
+    if (s.mine.is_empty() && mends) || s.mine == s.had { return .Come }
+    if s.theirs == s.sent { .Go } else { .Clash }
+}
+
+pub fn unit_of(path: str) -> str {
+    let steps = path.split("/")
+    if steps.len() > 2 && (steps[0] == "machines" || steps[0] == "scripts") { return "${steps[0]}/${steps[1]}" }
+    path.clone()
+}
+
+pub fn plain_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 200 || name.starts_with(".") { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c < 32 || c == 127 || c == '/' || c == '\\' || c == '"' { return false }
+    }
+    true
+}
+
+pub fn covers(marks: Vec<str>, unit: str) -> bool { marks.any({ m => m == unit || (m.ends_with("/") && unit.starts_with(m)) }) }
+
+pub fn unit_words(unit: str) -> str {
+    let steps = unit.split("/")
+    let last = steps[steps.len() - 1].replace(".md", "").replace(".json", "")
+    match steps[0] {
+        "me.md" => "who you are",
+        "fleet.json" => "your machines",
+        "team.json" => "the Yoke team",
+        "shared.json" => "which machine is home",
+        "settings" => "the $last setting",
+        "rules" | "folders" => "the $last rule",
+        "memory" => "the $last memory",
+        "scripts" => "the $last script",
+        "machines" => "what $last remembers",
+        _ => unit.clone(),
+    }
+}

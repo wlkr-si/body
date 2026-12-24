@@ -50,6 +50,8 @@ pub struct Row {
     pub key: String,
     pub text: String,
     pub page: String,
+    #[serde(default)]
+    pub ask: String,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -115,6 +117,34 @@ pub struct Machine {
 #[derive(Clone, Default, Deserialize)]
 pub struct Fleet {
     pub machines: Vec<Machine>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+pub struct Stay {
+    pub what: String,
+    pub why: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+pub struct Peer {
+    pub name: String,
+    pub memories: u64,
+    pub asking: bool,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Shared {
+    pub state: String,
+    pub line: String,
+    pub why: String,
+    pub moved: u64,
+    pub came: Vec<String>,
+    pub went: Vec<String>,
+    pub old: Vec<String>,
+    pub stays: Vec<Stay>,
+    pub machines: Vec<Peer>,
+    pub running: bool,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -248,6 +278,18 @@ pub fn ask<T: DeserializeOwned>(request: Value) -> Result<T, Failed> {
 
 pub fn simple<T: DeserializeOwned>(what: &str) -> Result<T, Failed> {
     ask(json!({ "ask": what }))
+}
+
+pub fn refresh() -> Result<Shared, Failed> {
+    let mut shared = simple::<Shared>("refresh")?;
+    for _ in 0..300 {
+        if !shared.running {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        shared = simple("shared")?;
+    }
+    Ok(shared)
 }
 
 pub fn program() -> PathBuf {

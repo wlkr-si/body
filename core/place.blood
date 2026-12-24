@@ -16,6 +16,7 @@ pub struct Machine {
     pub seen: str = ""
     pub state: str = "unknown"
     pub declared: bool = true
+    pub shares: bool = false
 }
 
 @derive(std.Json)

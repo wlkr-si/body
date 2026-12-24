@@ -60,6 +60,8 @@ pub fn abilities() -> Vec<Ability> {
         Ability { ask: "switch-script", about: "Turn a script on or off", takes: ["id", "on", "dry"], changes: true },
         Ability { ask: "drop-script", about: "Move a script to the trash", takes: ["id", "dry"], changes: true },
         Ability { ask: "ran", about: "Record how a script run went; Body sends this itself", takes: ["id", "text"] },
+        Ability { ask: "refresh", about: "Bring this machine in step with your others now; shared says when it is done", changes: true },
+        Ability { ask: "shared", about: "Whether this machine is in step with your others, what came and went, and who is asking to share" },
         Ability { ask: "status", about: "What Body has loaded, any trouble with its files, and recent errors" },
         Ability { ask: "describe", about: "This list" },
     ]

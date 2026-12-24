@@ -43,7 +43,10 @@ fn lit(glance: Option<&Glance>) -> usize {
 fn menu(glance: Option<&Glance>) -> Vec<TrayItem> {
     let mut items = Vec::new();
     for group in glance.map(|g| g.groups.as_slice()).unwrap_or_default() {
-        items.extend(group.iter().map(|r| TrayItem::action(format!("{}:{}", r.page, r.key), r.text.clone()).enabled(!r.page.is_empty())));
+        items.extend(group.iter().map(|r| {
+            let id = if r.ask.is_empty() { format!("{}:{}", r.page, r.key) } else { format!("ask:{}", r.ask) };
+            TrayItem::action(id, r.text.clone()).enabled(!r.page.is_empty() || !r.ask.is_empty())
+        }));
         items.push(TrayItem::Separator);
     }
     if items.is_empty() {
@@ -87,6 +90,7 @@ pub fn put(slot: &Slot, app: AppHandle<Body>) {
                 app.quit();
             }
         }
+        TrayEvent::Menu(id) if id.as_str() == "ask:refresh" => app.update(|s, _| s.refresh()),
         TrayEvent::Menu(id) => turn(&app, &id),
         TrayEvent::Activate { .. } => present(&app),
         _ => {}

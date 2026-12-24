@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - name: Install Blood
         env:
-          VERSION: 0.0.19
+          VERSION: 0.0.21
           HOST: ${{ matrix.blood }}
         run: |
           base="https://github.com/anomalyco/blood/releases/download/v$VERSION"

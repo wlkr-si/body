@@ -7,6 +7,7 @@ you ── command ─┼── body.sock ── resident ── engine ──�
 the window ─────┘                                     ├── shelf    memories, skills, rules
    │                                                  ├── links    agent settings, Executor, Yoke
 window.sock ── body window                            ├── fleet    fleet.json and Tailscale
+                                                      ├── share    other machines, through Git
                                                       ├── publish  each agent's global file
                                                       └── scripts  kept here, run by `body`
 ```
@@ -66,9 +67,23 @@ Settings are `body.json` and `fleet.json` seen as one list of keys. The list is 
 
 If who you are, the settings, a rule folder or something that always loads was there and is now gone or unreadable, Body leaves what it wrote for every agent as it is and says why in `body agents` and `body status`. Turning an agent off still works.
 
+## Keeping machines in step
+
+`engine/share.blood` shares through an ordinary Git repository, so any Git server will do and nothing new listens on the network. `~/.body/shared` is this machine's checkout of it. Nobody edits there: Body lays it over the real files, one thing at a time.
+
+A thing is one rule, one memory, one setting, one script or one whole file such as `me.md`. For each, `run/agreed.json` holds a fingerprint of what this machine had and what was shared the last time the two were settled. `decide` in `core/share.blood` compares those with now. Only one side changed: that side wins. Both changed: home wins, and a machine that is not home takes what is shared. The version that loses goes to the trash first. If the repository is new, was replaced or lost history, the fingerprints are dropped, so everything is put together again and nothing counts as removed.
+
+Gone is not always removed. A missing `me.md`, `fleet.json`, team or settings file comes back. So does everything in a folder that is missing or suddenly empty. Away from home, so do cleared settings and more than half of a folder. A file that cannot be read, or that seems to hold a key, is left out and changes nothing for the others.
+
+What agents remember is different. Each machine writes only its own part, `machines/NAME/memory`, one file for each memory with your home folder written as `~`. The others read it as one more shelf, so two agents on two machines never fight over a file. If two share an id, the one from elsewhere gets `@NAME`.
+
+A machine that home has not accepted sends only its name and waits. This keeps a machine from joining by accident. It cannot stop someone who can write to the repository.
+
+A refresh is a short-lived `body refresh`, started from the resident's second thread, so requests keep being answered and a network that hangs is cut off. It holds `run/refresh.lock` throughout and Body's own lock only while it changes files. If another machine sent something first, Git refuses the push and the round starts again from the new state. It can be stopped at any moment: whatever was applied is found equal the next time.
+
 ## The resident
 
-One process and one loop. It takes a reading every five seconds, keeps 24 hours of them in memory and writes them to disk every five minutes, 16 bytes each. Anything that can be slow, such as Tailscale, Executor, asking 30 tools for their version or a scheduled script, happens on a second thread, so a request never waits for it. Scheduled scripts run one at a time.
+One process and one loop. It takes a reading every five seconds, keeps 24 hours of them in memory and writes them to disk every five minutes, 16 bytes each. Anything that can be slow, such as Tailscale, Executor, a refresh, asking 30 tools for their version or a scheduled script, happens on a second thread, so a request never waits for it. Scheduled scripts run one at a time.
 
 ## One program, two systems
 
@@ -117,8 +132,7 @@ A few hundred small files fit in memory, so there is no index to build or go sta
 
 Body is built to live on every machine you own and act as one. The parts that shape that are already here:
 
-- Memories are one file for each fact with a stable name, so two machines can merge them without a database.
 - Every machine already has the same shape in `fleet.json`. Today the state of another machine is "not known". It becomes known when that machine runs Body and answers `now`.
 - The engine has no window in it, so it can run on a server. What belongs to one system stays in its own files.
 
-None of that is built yet: no syncing between machines, no readings from them and nothing runs on them.
+None of that is built yet: no readings from other machines and nothing runs on them.

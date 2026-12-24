@@ -294,7 +294,7 @@ priv fn Engine.load(mut e: Engine, r: Request) -> Loaded needs { Outside } fails
     if was.load == r.load && was.projects == projects { return Loaded { id: r.id.clone(), load: r.load.clone(), projects, changed: false, dry: r.dry, note } }
     let all = [l.clone() for l in e.home.config.loads if l.id != r.id]
     if r.load != usual(r.id) || !projects.is_empty() { all.push(Load { id: r.id.clone(), load: r.load.clone(), projects: projects.clone() }) }
-    let done = apply(e.home, [Change { key: "loads", value: if all.is_empty() { "" } else { std.json.encode(all) } }], r.dry)?
+    let done = apply(e.home, [Change { key: "loads", value: if all.is_empty() && e.home.config.shared.is_empty() { "" } else { std.json.encode(all) } }], r.dry)?
     e.home.reload()
     Loaded { id: r.id.clone(), load: r.load.clone(), projects, changed: done.changed, old: if done.old.is_empty() { "" } else { done.old[0].clone() }, dry: r.dry, note }
 }
