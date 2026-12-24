@@ -3,7 +3,7 @@ namespace body
 pub const LIVE_MOST: u64 = 7_900
 pub const STANDING_MOST: u64 = 24_000
 priv const WHOLE_MOST: u64 = 5_000
-priv const ASKING: str = "Chats usually begin with a note from Body: live facts about this machine, this project and earlier chats. If yours did not, run `body context --live` before you start. For more, run `body now` before heavy work, `body place NEEDS` to pick a machine, `body recall WORDS` before asking something that may have been answered, and `body remember TEXT` to keep a fact that will matter again. Body's MCP tools machine, where_to_run, recall and remember do the same."
+priv const ASKING: str = "If this chat did not begin with a note from Body, run `body context --live`. Run `body now` before heavy work and `body place NEEDS` to pick a machine."
 
 pub struct Piece { pub title: str, pub about: str = "", pub text: str, pub at: str }
 
@@ -16,17 +16,11 @@ pub struct Standing {
 }
 
 pub struct Brief {
-    pub machine: Machine
+    pub machine: str
     pub busy: bool = true
     pub about: str
     pub vitals: Vitals
-    pub jobs: Vec<Job>
     pub fleet: Vec<Machine>
-    pub tools: Vec<str>
-    pub links: Vec<str>
-    pub project: str = ""
-    pub near: Vec<Hit> = []
-    pub general: Vec<Hit> = []
     pub always: Vec<Piece> = []
     pub needed: Vec<Pointed> = []
 }
@@ -78,8 +72,6 @@ priv fn Piece.whole(p: Piece) -> str {
     if text.starts_with("#") { text } else { "## ${clip(p.title, 120)}\n$text" }
 }
 
-priv fn noted(h: Hit) -> str { "- ${clip(h.title, 120)}: ${clip(if h.about.is_empty() { h.excerpt.clone() } else { h.about.clone() }, 170)} [${h.id}]" }
-
 priv fn Section.write(s: Section) -> str {
     if s.lines.is_empty() { return "" }
     let out = if s.title.is_empty() { "" } else { "## ${s.title}\n" }
@@ -107,29 +99,21 @@ priv fn fitted(move all: Vec<Section>, most: u64) -> str {
 
 priv fn few(move lines: Vec<str>) -> Vec<str> { lines.slice(0, std.num.min(lines.len(), 40)) }
 
+priv fn whereabouts(fleet: Vec<Machine>) -> str {
+    let (on, off, unknown): (Vec<str>, Vec<str>, Vec<str>) = ([], [], [])
+    for m in fleet {
+        if m.here || !m.declared { continue }
+        if m.online is .Some(up) { if up { on.push(m.name.clone()) } else { off.push(m.name.clone()) } } else { unknown.push(m.name.clone()) }
+    }
+    std.text.join(["$title: ${std.text.join(names, ", ")}." for (title, names) in [("On now", on), ("Off", off), ("Not known to be on", unknown)] if !names.is_empty()], " ")
+}
+
 priv fn Brief.sections(b: Brief) -> Vec<Section> {
     let out: Vec<Section> = []
-    if b.busy {
-        let verdict = b.vitals.judge()
-        let why = if verdict.reasons.len() > 0 { ": ${std.text.join(verdict.reasons, "; ")}" } else { "" }
-        out.push(Section {
-            title: "This machine, right now", part: "part/machine",
-            lines: [
-                clip("${b.machine.name}: ${b.about}.", 300),
-                clip("${verdict.line}$why. ${verdict.advice()}", 600),
-                "Processor ${percent(b.vitals.cpu)}, load ${tenth(b.vitals.load)}. Memory ${percent(b.vitals.memory_share())} used of ${size(b.vitals.memory_total)}, pressure ${b.vitals.memory_pressure}. Disk ${size(b.vitals.disk_free)} free (${percent(b.vitals.disk_share())}).",
-            ],
-        })
-        out.push(Section { title: "Using the most", part: "part/machine", gives: 2, lines: few(["- ${clip(j.line(), 200)}" for j in b.jobs]) })
-    }
-    out.push(Section {
-        title: "Other machines", lead: "Ask Body where a job should run before starting heavy work.", part: "part/fleet", gives: 6,
-        lines: few(["- ${clip(m.line(), 400)}" for m in b.fleet if !m.here && m.declared]),
-    })
-    out.push(Section { title: "Installed here", part: "part/tools", gives: 1, lines: if b.tools.is_empty() { [] } else { [clip(std.text.join(b.tools, ", "), 900)] } })
-    out.push(Section { title: "Connections", part: "part/links", gives: 3, lines: few(["- ${clip(l, 400)}" for l in b.links]) })
-    out.push(Section { title: "Remembered about ${clip(b.project, 80)}", gives: 7, lines: few([noted(h) for h in b.near]) })
-    out.push(Section { title: "Remembered everywhere", gives: 4, lines: few([noted(h) for h in b.general]) })
+    let v = b.vitals.clone()
+    if b.busy { out.push(Section { title: "", part: "part/machine", lines: [clip("${b.machine}: ${size(v.disk_free)} of disk free. ${b.about}. Processor ${percent(v.cpu)}, load ${tenth(v.load)}. Memory ${percent(v.memory_share())} used of ${size(v.memory_total)}.", 400)] }) }
+    let others = whereabouts(b.fleet)
+    if !others.is_empty() { out.push(Section { title: "", part: "part/fleet", lines: [clip(others, 600)] }) }
     let room = WHOLE_MOST
     let long: Vec<str> = []
     for p in b.always {

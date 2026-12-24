@@ -1,36 +1,24 @@
 namespace body
 
 @derive(Copy, Eq)
-pub enum Kind { Memory, Skill, Rule }
+pub enum Kind { Skill, Rule }
 
-pub fn Kind.name(k: Kind) -> str { match k { .Memory => "memory", .Skill => "skill", .Rule => "rule" } }
-
-pub fn Kind.parse(s: str) -> Option<Kind> {
-    match s { "memory" => .Some(.Memory), "skill" => .Some(.Skill), "rule" => .Some(.Rule), _ => .None }
-}
+pub fn Kind.name(k: Kind) -> str { match k { .Skill => "skill", .Rule => "rule" } }
 
 pub struct Doc {
     pub id: str
     pub kind: Kind
     pub from: str
-    pub sort: str = ""
     pub title: str
     pub about: str = ""
     pub text: str
-    pub project: str = ""
-    pub folder: str = ""
     pub path: str
     pub changed: u64 = 0
-    pub own: bool = false
-    pub far: str = ""
-    pub low: str = ""
 }
 
 pub struct Front {
     pub name: str = ""
     pub about: str = ""
-    pub sort: str = ""
-    pub project: str = ""
     pub body: str
 }
 
@@ -75,8 +63,6 @@ pub fn Front.read(text: str) -> Front {
             "description" => {
                 if value.starts_with(">") || value.starts_with("|") { block = key } else { out.about = value }
             }
-            "type" => out.sort = value,
-            "project" => out.project = value,
             _ => {}
         }
     }
@@ -140,18 +126,18 @@ pub fn slug(s: str) -> str {
     if out.is_empty() { "note" } else { out }
 }
 
-pub fn Doc.ready(move d: Doc) -> Doc {
-    let low = std.text.ascii_lower_str(d.title)
-    low.push("\n")
-    low.push(std.text.ascii_lower_str(d.id))
-    low.push("\n")
-    low.push(std.text.ascii_lower_str(d.about))
-    low.push("\n")
-    low.push(std.text.ascii_lower_str(d.project))
-    low.push("\n\n")
-    low.push(std.text.ascii_lower_str(d.text))
-    d.low = low
-    d
+priv fn in_name(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '-' || c == '_' || c == '/' || c == '~' || c >= 128 }
+
+pub fn mentions(text: str, path: str) -> bool {
+    if !path.contains("/") { return false }
+    let at = text.find(path) ?? text.len()
+    while at < text.len() {
+        let end = at + path.len()
+        let ends = end == text.len() || !in_name(text.byte(end)) && !(text.byte(end) == '.' && end + 1 < text.len() && in_name(text.byte(end + 1)))
+        if (at == 0 || !in_name(text.byte(at - 1))) && ends { return true }
+        at = text.find_from(path, end) ?? text.len()
+    }
+    false
 }
 
 pub fn within(folder: str, path: str) -> bool {

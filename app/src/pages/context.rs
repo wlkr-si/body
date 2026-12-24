@@ -5,8 +5,7 @@ use crate::look::{self, Look};
 use crate::rules::{self, Asking, Item, Keeper, Sheet};
 use crate::state::Body;
 
-const GROUPS: [(&str, &str); 5] =
-    [("me", "You"), ("rule", "Rules"), ("memory", "Memories"), ("skill", "Skills"), ("part", "Added when a chat starts")];
+const GROUPS: [(&str, &str); 4] = [("me", "You"), ("rule", "Rules"), ("skill", "Skills"), ("part", "Added when a chat starts")];
 const THREE: [(&str, &str); 3] = [("always", "Always"), ("needed", "When needed"), ("off", "Off")];
 const TWO: [(&str, &str); 2] = [("always", "Always"), ("off", "Off")];
 const SWITCH: f32 = 256.0;

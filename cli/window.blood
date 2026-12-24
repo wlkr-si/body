@@ -36,7 +36,7 @@ pub struct Window {
 @derive(std.Json)
 pub struct Picture { pub path: str, pub width: u64, pub height: u64 }
 
-priv const PAGES: [str; 6] = ["now", "memory", "fleet", "tools", "context", "yoke"]
+priv const PAGES: [str; 5] = ["now", "fleet", "tools", "context", "yoke"]
 priv const PRESSABLE: [str; 10] = ["button", "tab", "option", "textbox", "slider", "link", "checkbox", "radio", "switch", "menuitem"]
 
 pub fn window_door() -> str needs { std.sys.Env } { "${home()}/run/window.sock" }

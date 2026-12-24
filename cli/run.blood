@@ -92,7 +92,7 @@ priv fn Reach.left(r: Reach) -> u64 needs { std.sys.Clock } { std.num.max(r.unti
 
 priv fn Reach.ask(r: Reach, text: str) -> str needs { Hold } fails { body.engine.Refused } {
     let what: body.engine.Request = std.json.decode(text) ?? { fail body.engine.Refused { why: "body takes a request, such as {ask: \"now\"}.", code: "usage" } }
-    if what.ask == "ran" || what.ask != "remember" && !body.engine.abilities().any({ a => a.ask == what.ask && !a.changes }) { fail no("A script may not ask Body to '${what.ask}'. It may read and it may remember.") }
+    if what.ask == "ran" || !body.engine.abilities().any({ a => a.ask == what.ask && !a.changes }) { fail no("A script may not ask Body to '${what.ask}'. It may only read.") }
     let line = std.json.encode(what)
     let reply = call(line) ?? {
         try {

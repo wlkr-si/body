@@ -7,22 +7,22 @@ One understanding of you and your machines, for every agent.
   <img src="docs/now-light.png" alt="Body showing how busy this Mac is, with an hour of processor, load and memory, and which projects and agents are using it">
 </picture>
 
-Claude Code remembers one thing, Codex another, and none of them know your machine is already on its knees. Body is a small native resident that reads what is already on your machine and answers for all of them:
+Every agent has its own copy of your rules, and none of them know your machine is already on its knees. Body is a small native resident that keeps one set of rules for all of them and answers for your machines:
 
 - **Who you are** and how you like to work.
-- **What has been remembered**, by any agent, in any project. One search across all of it.
-- **What this machine can take right now**, and which project and agent is using it.
+- **Your rules**, written once and kept current for every agent.
+- **How busy this machine is**, and which project and agent is using it.
 - **Your other machines**, what they can do, and which one should run a job.
 - **What is connected**: MCP servers by agent, installed tools, [Executor](https://executor.sh) and its apps, and Yoke.
 
-It also gives them one set of rules, holds the team of models Yoke runs, and runs small scripts that agents write for you.
+It also holds the team of models Yoke runs, and runs small scripts that agents write for you.
 
 Body is not an agent and has no model in it. You keep working in T3 Code, Claude Code, Codex or whatever you like.
 
 ```console
 $ body now
 studio-mac: Apple M1 Max, 10 cores, 64 GB, macOS 27.3
-Overloaded: load is 40 on 10 cores. Do not start builds, emulators, browsers or large test runs here. Use another machine, or wait.
+Overloaded: load is 40 on 10 cores.
 - Google Chrome, started by Claude Code: 2.7 cores, 281 MB
 - rustc in lighthouse, started by Claude Code: 1.1 cores, 726 MB
 
@@ -82,7 +82,7 @@ body agents on claude codex
 
 Body keeps to its own marked block and leaves the rest of each file as it was. `body agents off claude` takes the block out again.
 
-You decide what loads: **always**, **when needed** or **never**, everywhere or only in the projects you name. That goes for rules, memories, skills and the live facts.
+You decide what loads: **always**, **when needed** or **never**, everywhere or only in the projects you name. That goes for rules, skills and the live facts. A guide that one of your always-loaded rules already names is not listed again.
 
 ```sh
 body rules
@@ -90,11 +90,19 @@ body rules load rule/releases needed --project lighthouse
 body rules write house-style.md --title "House style"
 ```
 
-In Claude Code and Codex, a new chat is also told how busy the machine is, how much disk is left, what your other machines can do and what has been remembered about the project. After that Body stays quiet, except when the machine gets overloaded or the disk gets low, and when either is fine again. Anything limited to a project reaches only these two.
+In Claude Code and Codex, a new chat is also told the facts of the moment: how much disk is left, how busy the machine is and which of your other machines are on. It is two lines, and it gives no advice:
+
+```text
+studio-mac: 412 GB of disk free. Apple M1 Max, 10 cores, 64 GB, macOS 27.3. Processor 20%, load 7.2. Memory 58% used of 64 GB.
+
+On now: attic. Off: thinkpad.
+```
+
+After that Body stays quiet, except when the machine gets overloaded or the disk gets low, and when either is fine again. Anything limited to a project reaches only these two.
 
 ## Every machine the same
 
-Work on one machine, sit down at another, press **Refresh** and it knows what the first one knows. Machines share through a Git repository of yours. Any address Git can reach will do, on your own server or anywhere else. Start with an empty one, on the machine you call home:
+Work on one machine, sit down at another, press **Refresh** and it is set up like the first one. Machines share through a Git repository of yours. Any address Git can reach will do, on your own server or anywhere else. Start with an empty one, on the machine you call home:
 
 ```sh
 body settings set shared ADDRESS
@@ -109,13 +117,12 @@ body refresh accept attic
 
 | Shared | How |
 | --- | --- |
-| Who you are, rules, Body's own memories, scripts, your machines and the Yoke team | Both ways |
+| Who you are, rules, scripts, your machines and the Yoke team | Both ways |
 | Skills, in the folders listed under [What it reads](#what-it-reads) | Both ways. Remove one at home to remove it everywhere. Those a machine had before it joined stay on it unless you change them |
 | Settings: which agents are on, what loads, rule folders, pointers, `tools`, `yoke` and `codex_approval` | Both ways |
-| What Claude Code, Codex and your own note folders remember | Each machine sends its own. The others can find and read it, and never change it |
-| A rule called `this-machine.md`, a skill's `.env` files, the machine's name and its other settings | Never |
+| What agents remember, a rule called `this-machine.md`, a skill's `.env` files, the machine's name and its other settings | Never |
 
-It refreshes by itself about once a minute and soon after you change something in Body. If two machines changed the same thing, home wins. Whatever is replaced or removed goes to the trash of the machine it was on. Anything that looks like it holds a password or key stays where it is, and so does a rule, memory or script that is only a link to somewhere else. Body says which. `body refresh --dry-run` shows what would move, and `body refresh --home` makes another machine home.
+It refreshes by itself about once a minute and soon after you change something in Body. If two machines changed the same thing, home wins. Whatever is replaced or removed goes to the trash of the machine it was on. Anything that looks like it holds a password or key stays where it is, and so does a rule or script that is only a link to somewhere else. Body says which. `body refresh --dry-run` shows what would move, and `body refresh --home` makes another machine home.
 
 Name the command-line tools you want everywhere and a refresh installs the missing ones with [mise](https://mise.jdx.dev), one at a time and without root:
 
@@ -149,14 +156,13 @@ A script gets only the programs and folders listed for it, and Body turns it off
 
 | MCP tool | Command | What it answers |
 | --- | --- | --- |
-| `context` | `body context` | Everything worth knowing before starting, kept short, with what is remembered about the project |
-| `recall` | `body recall deploy worker`, `body read ID` | Memories, skills and rules from every agent |
-| `remember` | `body remember "…" --title "…"` | Keeps a fact for all of them |
-| `forget` | `body forget ID` | Moves one of Body's own memories to its trash; `body restore` brings it back |
+| `context` | `body context` | Everything worth knowing before starting, kept short |
 | `machine` | `body now` | How busy this machine is, and with what |
 | `where_to_run` | `body place android windows` | Which machine fits a job, and why the others don't |
 
-`body trend`, `body glance`, `body fleet`, `body refresh`, `body links`, `body stack`, `body me`, `body rules`, `body agents`, `body yoke`, `body scripts`, `body trash` and `body status` cover the rest of what the app shows.
+Body leaves memories to the agents. Claude Code and Codex each keep their own, and Body neither reads nor stores them. What every agent has to know about a project belongs in that project's instructions file.
+
+`body read`, `body trend`, `body glance`, `body fleet`, `body refresh`, `body links`, `body stack`, `body me`, `body rules`, `body agents`, `body yoke`, `body scripts`, `body trash` and `body status` cover the rest of what the app shows.
 
 ## Everything works from a terminal
 
@@ -175,29 +181,28 @@ An agent can set Body up, use it, look at it and fix it without touching the mou
 | Undo | `body trash`, then `body restore ID` |
 | Find out what is wrong | `body status` shows files Body could not read, recent errors and the window; `body logs` shows the rest |
 | Stop, start and restart it | `body down`, `body up` and `body restart` |
-| Take a picture without opening a window | `body shot memory.png --page memory --theme dark` |
+| Take a picture without opening a window | `body shot now.png --page now --theme dark` |
 | Read a page instead of looking at it | `body shot --tree --page fleet` |
-| Try something without opening a window | `body shot --tree --page memory --do "type deploy worker" --do "key down"` |
-| Open the real window behind your work | `body window show memory` |
+| Try something without opening a window | `body shot --tree --page fleet --do "press needs" --do "type windows"` |
+| Open the real window behind your work | `body window show context` |
 | Use the real window | `body window tree`, then `press`, `type`, `key`, `scroll`, `wait`, `shot` or `hide` |
 
 Nothing takes the mouse or keyboard, and only `body window show --front` takes the front. No command stops to ask a question. What Body replaces or removes of yours goes to its trash, so there is no `--yes`. Commands that answer take `--json`, errors included, and each kind of error has its own exit code, such as 6 when something changed since you read it. Asking for something that is already so succeeds and says `"changed":false`.
 
 Steps press the real buttons and change your real files. To practise, set both `HOME` and `BODY_HOME` to another folder and run `body serve` there.
+
 ## What it reads
 
 Body reads your files where they are and notices when they change. It copies one only to keep the earlier version before changing it.
 
 | Source | Where |
 | --- | --- |
-| Claude Code memories | `~/.claude/projects/*/memory` |
-| Codex memories | `~/.codex/memories` |
 | Skills | `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, `~/.config/opencode/skills`, `~/.gemini/skills` |
 | Rules | Each agent's own instructions file |
 | MCP server names | Claude Code, Codex, OpenCode, Cursor, Gemini, Antigravity and T3 Code settings |
 | Other machines | `tailscale status`, if you use Tailscale |
 | Executor | Its local address and `executor apps list` |
-| What other machines remember | The shared Git repository, if you set one |
+| What your machines share | The Git repository you name in `shared`, if you set one |
 | Yoke models | What T3 Code keeps about its models, and Yoke's own files |
 | Codex hook approval | `~/.codex/config.toml` |
 
@@ -208,7 +213,6 @@ Its own folder is `~/.body`, plain files you can edit by hand or by command. Bod
 | `me.md` | Who you are and how to work with you. Agents get it word for word. |
 | `fleet.json` | What each machine is for, what it can do and how to reach it |
 | `body.json` | Settings: what loads, which agents are on, more folders to read, and files to point agents at |
-| `memory/` | What was remembered through Body, one Markdown file for each fact |
 | `rules/` | Your rules, one Markdown file each |
 | `scripts/` | Each script and what it may use |
 | `shared/` | This machine's copy of what your machines share. Change the real thing instead: Body writes over this one |
@@ -219,13 +223,12 @@ Its own folder is `~/.body`, plain files you can edit by hand or by command. Bod
 ## Private by default
 
 - Body sends nothing off the machine unless you set `shared`. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open. The window listens on a second one in the same folder, so other programs you run can read and press what is in it.
-- With `shared` set, Body uses Git to send what the table above lists to that one address, and nowhere else. Git keeps every earlier version there, so something you forget later is still in its history. Anyone who can read that repository can read your memories. **Anyone who can write to it can change what your agents are told and which scripts run on your machines**, so keep it as private as the machines themselves. Until home accepts it, a machine sends only its name, and Body there shows nothing from the others. That is not a lock: the repository's own access is.
+- With `shared` set, Body uses Git to send what the table above lists to that one address, and nowhere else. Git keeps every earlier version there, so something you remove later is still in its history. Anyone who can read that repository can read your rules and skills. **Anyone who can write to it can change what your agents are told and which scripts run on your machines**, so keep it as private as the machines themselves. Until home accepts it, a machine sends only its name, and Body there shows nothing from the others. That is not a lock: the repository's own access is.
 - What an agent reads from Body, in its global file, in a chat or by asking, goes wherever that agent sends its chats, usually to its model provider.
 - A script's listed programs can read your files, except the folders below, and use the network. They can write only in the script's own folders and temporary folders. They cannot run Body, reach its socket, open apps or start background jobs. They can still ask a server you already run, such as Docker, to do something for them. On Omarchy the closed folders are the same personal ones, unless you list one for the script, along with cloud and network drives.
 - Body needs no macOS permissions and no root on Linux. On a Mac it never opens your Desktop, Documents, Downloads, cloud folders or other drives to work out where a project lives, and on Linux it never opens cloud or network drives. If you add a source in one of those, macOS asks you once.
 - From agent settings it passes on only the names of MCP servers and whether they are on. Commands, addresses, headers and keys are never passed on.
-- Body refuses to remember anything that looks like a key, and hides anything that looks like one in what it reads and writes for agents. That is a safety net, not a vault: it knows common key shapes and will miss others.
-- Any agent you connect can read every memory Body can. Connect the ones you trust with that.
+- Body refuses to save anything that looks like a key, and hides anything that looks like one in what it reads and writes for agents. That is a safety net, not a vault: it knows common key shapes and will miss others.
 
 Outside its own folder, this is everything Body changes:
 
@@ -251,12 +254,11 @@ If one of those agent files is a link, Body writes to the file it points at. The
 
 ## Fast
 
-Measured on an M1 Max with a made-up home of 383 memories, 136 skills and 10 rules. Omarchy is quicker still. [How these were measured](docs/performance.md).
+Measured on an M1 Max with a made-up home of 136 skills and 10 rules, when Body also read agents' memories. Omarchy is quicker still. [How these were measured](docs/performance.md).
 
 | | |
 | --- | --- |
 | Full briefing for an agent | 0.16 ms |
-| Search across everything | 1.0 ms |
 | `body now`, start to finish | 5.7 ms |
 | What a chat's start waits for, with no scripts | 5.8 ms |
 | Resident memory | 6 MB |

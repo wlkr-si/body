@@ -87,13 +87,13 @@ pub fn down(how: Manner) -> u8 needs { World } fails { std.sys.IoError } {
         return 0
     }
     if how.dry {
-        told(how.json, Standing { resident: answers(), login: spot(), home: home(), dry: true }, "Would stop the resident and remove ${spot()}. Your memories stay in ${home()}.")?
+        told(how.json, Standing { resident: answers(), login: spot(), home: home(), dry: true }, "Would stop the resident and remove ${spot()}. Your rules and settings stay in ${home()}.")?
         return 0
     }
     end()?
     if std.sys.Fs.exists(spot())? { std.sys.Fs.remove(spot())? }
     let _ = waiting(false)
-    told(how.json, Standing { resident: false, login: "", home: home() }, "Body is no longer resident. Your memories stay in ${home()}.")?
+    told(how.json, Standing { resident: false, login: "", home: home() }, "Body is no longer resident. Your rules and settings stay in ${home()}.")?
     0
 }
 

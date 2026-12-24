@@ -1,9 +1,6 @@
 {
   "name": "studio-mac",
   "tailnet": false,
-  "general": [
-    "~"
-  ],
   "loads": [
     {
       "id": "rule/writing",

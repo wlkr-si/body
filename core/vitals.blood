@@ -125,7 +125,7 @@ pub fn Vitals.news(v: Vitals, mut heard: Heard) -> str {
     let strain = v.strain()
     if strain.state == "strained" && !heard.loud {
         heard.loud = true
-        out.push("This machine is now overloaded: ${std.text.join(strain.reasons, "; ")}. $STOP")
+        out.push("This machine is now overloaded: ${std.text.join(strain.reasons, "; ")}.")
     } else if strain.state == "calm" && heard.loud {
         heard.loud = false
         out.push("This machine has calmed down.")
@@ -134,16 +134,16 @@ pub fn Vitals.news(v: Vitals, mut heard: Heard) -> str {
     let free = size(v.disk_free)
     if share < 0.05 && heard.disk < 2 {
         heard.disk = 2
-        out.push("The disk is almost full, $free left: $FULL")
+        out.push("The disk is almost full, $free left.")
     } else if share < 0.1 && heard.disk < 1 {
         heard.disk = 1
-        out.push("The disk is getting low, $free left: $SPARE")
+        out.push("The disk is getting low, $free left.")
     } else if share >= 0.12 && heard.disk > 0 {
         heard.disk = 0
         out.push("The disk has room again, $free free.")
     } else if share >= 0.06 && heard.disk == 2 {
         heard.disk = 1
-        out.push("The disk has a little more room, $free free, but is still low: $SPARE")
+        out.push("The disk has a little more room, $free free, but is still low.")
     }
     std.text.join(out, " ")
 }

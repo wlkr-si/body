@@ -1,6 +1,6 @@
 # A sample home
 
-`examples/home` belongs to Robin, who does not exist. It holds who Robin is, three machines, settings, two rules and a few memories from Body, Claude Code and Codex. Try it without touching your own:
+`examples/home` belongs to Robin, who does not exist. It holds who Robin is, three machines, settings and two rules. Try it without touching your own:
 
 ```sh
 HOME=$PWD/examples/home body context

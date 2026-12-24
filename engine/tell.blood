@@ -3,7 +3,7 @@ namespace body.engine
 priv fn now_text(n: Now) -> str {
     let out = "${n.machine}: ${n.about}\n${n.verdict.line}"
     if n.verdict.reasons.len() > 0 { out.push(": ${std.text.join(n.verdict.reasons, "; ")}") }
-    out.push(". ${n.advice}\n")
+    out.push("\n")
     let v = n.vitals
     out.push("Processor ${body.percent(v.cpu)}, load ${body.tenth(v.load)} on ${v.cores} cores\n")
     out.push("Memory ${body.size(v.memory_used)} of ${body.size(v.memory_total)}, pressure ${v.memory_pressure}\n")
@@ -20,20 +20,6 @@ priv fn setting_text(s: Setting) -> str {
 }
 
 priv fn earlier(k: Kept) -> str { if k.old.is_empty() { "" } else { "The earlier version is in the trash as ${k.old}\n" } }
-
-priv fn found_text(f: Found) -> str {
-    if f.hits.len() == 0 { return "Nothing matched in ${f.total} entries.\n" }
-    let out: str = ""
-    for h in f.hits {
-        out.push("${h.title} [${h.id}]\n  ${h.from}")
-        if !h.project.is_empty() { out.push(", ${h.project}") }
-        if h.changed > 0 { out.push(", ${day(h.changed)}") }
-        out.push("\n")
-        if !h.about.is_empty() { out.push("  ${h.about}\n") }
-        if h.excerpt != h.about && !h.excerpt.is_empty() { out.push("  > ${h.excerpt}\n") }
-    }
-    out
-}
 
 priv fn page_text(p: Page) -> str {
     let out = "${p.title} [${p.id}]\n${p.from}, ${p.path}\n"
@@ -89,16 +75,7 @@ pub fn tell(ask: str, reply: str) -> str needs { std.sys.Clock } {
                 }
                 out
             }
-            "recall" => found_text(std.json.decode(reply)?),
             "read" => page_text(std.json.decode(reply)?),
-            "remember" => {
-                let k: Kept = std.json.decode(reply)?
-                "${if !k.changed { "Already remembered" } else if k.dry { "Would remember" } else if k.replaced { "Updated" } else { "Remembered" }} [${k.id}] at ${k.path}\n${earlier(k)}"
-            }
-            "forget" => {
-                let k: Kept = std.json.decode(reply)?
-                if k.dry { "Would forget [${k.id}]\n" } else { "Forgot [${k.id}]. Bring it back with: body restore ${k.old}\n" }
-            }
             "me" => {
                 let m: Me = std.json.decode(reply)?
                 if m.text.trim().is_empty() { "Nothing yet. Tell every agent who you are with: body me --set TEXT" } else { m.text }

@@ -45,49 +45,10 @@ pub enum Command {
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
-    @cli.Command(help: "Search memories, skills and rules from every agent")
-    Recall {
-        @cli.Command(positional: true, help: "A few words")
-        query: Vec<str> = [],
-        @cli.Command(short: "k", help: "memory, skill or rule", default: "")
-        kind: str,
-        @cli.Command(short: "C", help: "Favour this project folder", default: "")
-        folder: str,
-        @cli.Command(short: "n", help: "Most results", default: "8")
-        most: u64,
-        @cli.Command(help: "Print JSON")
-        json: bool = false,
-    },
-    @cli.Command(help: "Read one entry in full")
+    @cli.Command(help: "Read one rule or skill in full")
     Read {
-        @cli.Command(positional: true, help: "An id from recall")
+        @cli.Command(positional: true, help: "An id from body rules, or skill/NAME")
         id: str,
-        @cli.Command(help: "Print JSON")
-        json: bool = false,
-    },
-    @cli.Command(help: "Keep a fact every agent can find. Use - to read it from standard input")
-    Remember {
-        @cli.Command(positional: true, help: "The fact")
-        text: str,
-        @cli.Command(short: "t", help: "Title; the same title replaces the earlier version", default: "")
-        title: str,
-        @cli.Command(help: "One line about it", default: "")
-        about: str,
-        @cli.Command(help: "fact, preference, decision, project or reference", default: "fact")
-        sort: str,
-        @cli.Command(short: "C", help: "The project it belongs to", default: "")
-        folder: str,
-        @cli.Command(help: "Say what would change without changing it")
-        dry_run: bool = false,
-        @cli.Command(help: "Print JSON")
-        json: bool = false,
-    },
-    @cli.Command(help: "Move one of Body's own memories to its trash")
-    Forget {
-        @cli.Command(positional: true, help: "An id that starts with body/")
-        id: str,
-        @cli.Command(help: "Say what would change without changing it")
-        dry_run: bool = false,
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
@@ -100,7 +61,7 @@ pub enum Command {
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
-    @cli.Command(help: "Earlier versions and forgotten memories")
+    @cli.Command(help: "Earlier versions of what was changed or dropped")
     Trash {
         @cli.Command(help: "Print JSON")
         json: bool = false,
@@ -116,11 +77,11 @@ pub enum Command {
     },
     @cli.Command(help: "Read and change every setting, your machines included")
     Settings { act: Tune },
-    @cli.Command(help: "What loads into every chat: rules, memories and live facts")
+    @cli.Command(help: "What loads into every chat: rules and live facts")
     Rules { act: Rule },
     @cli.Command(help: "The global file Body keeps for each agent")
     Agents { act: Keep },
-    @cli.Command(help: "Bring this machine in step with your others: rules, memories, scripts and settings")
+    @cli.Command(help: "Bring this machine in step with your others: rules, skills, scripts and settings")
     Refresh { act: Share },
     @cli.Command(help: "Your team of models: who leads, who works and how")
     Yoke { act: Team },
@@ -149,7 +110,7 @@ pub enum Command {
     Shot {
         @cli.Command(positional: true, help: "Where to write the PNG; leave out with --tree")
         out: Option<str>,
-        @cli.Command(help: "now, memory, fleet, tools, context, yoke, compose, me or away", default: "")
+        @cli.Command(help: "now, fleet, tools, context, yoke, me or away", default: "")
         page: str,
         @cli.Command(long: "do", help: "A step to take first, in order: show PAGE, press NAME, type TEXT, key CHORD, scroll POINTS or wait TEXT")
         steps: Vec<str> = [],
@@ -477,7 +438,7 @@ pub enum Act {
     },
     @cli.Command(help: "Open it behind your other windows")
     Show {
-        @cli.Command(positional: true, help: "now, memory, fleet, tools, context or yoke")
+        @cli.Command(positional: true, help: "now, fleet, tools, context or yoke")
         page: Option<str>,
         @cli.Command(help: "Bring it to the front as well")
         front: bool = false,
@@ -505,7 +466,7 @@ pub enum Act {
     },
     @cli.Command(help: "Press or focus something by its bracketed name or its label")
     Press {
-        @cli.Command(positional: true, help: "Such as new, or New memory")
+        @cli.Command(positional: true, help: "Such as new-rule, or New rule")
         target: str,
         @cli.Command(help: "Print JSON")
         json: bool = false,
@@ -777,12 +738,7 @@ priv fn run(command: Command) -> u8 needs { World } fails { std.sys.IoError, std
         .Fleet { json } => show(body.engine.Request { ask: "fleet" }, json)?,
         .Glance { json } => show(body.engine.Request { ask: "glance" }, json)?,
         .Place { needs, light, json } => show(body.engine.Request { ask: "place", needs: needs.clone(), heavy: !light }, json)?,
-        .Recall { query, kind, folder, most, json } => show(body.engine.Request { ask: "recall", query: std.text.join(query, " "), kind: kind.clone(), folder: if folder.is_empty() { "" } else { here(folder) }, most }, json)?,
         .Read { id, json } => show(body.engine.Request { ask: "read", id: id.clone() }, json)?,
-        .Remember { text, title, about, sort, folder, dry_run, json } => {
-            show(body.engine.Request { ask: "remember", text: words_of(text)?, title: title.clone(), about: about.clone(), sort: sort.clone(), folder: if folder.is_empty() { "" } else { here(folder) }, dry: dry_run }, json)?
-        }
-        .Forget { id, dry_run, json } => show(body.engine.Request { ask: "forget", id: id.clone(), dry: dry_run }, json)?,
         .Me { set, dry_run, json } => {
             if set.is_empty() { show(body.engine.Request { ask: "me" }, json)? } else { show(body.engine.Request { ask: "set-me", text: words_of(set)?, dry: dry_run }, json)? }
         }
