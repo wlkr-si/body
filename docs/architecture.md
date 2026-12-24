@@ -83,6 +83,8 @@ Only home says who may share. Its `accepted` setting goes into `shared.json`, wh
 
 A skill is a folder, so `engine/skills.blood` fingerprints its files and remembers each by its time and size in `run/prints.json`. It updates a skill where it already lives, even behind a link, and otherwise puts it in `~/.agents/skills`. `.env` files, `.git` and `node_modules` are neither sent nor touched. The earlier version goes to the trash as one archive.
 
+When everything is settled, the same process looks after what cannot be copied (`engine/kit.blood`). It installs one missing tool from `tools` with mise, tries a failed one again after an hour, and connects Body to an agent that has it at home. It does that once, so taking the connection out again lasts. Each machine shares the names of its MCP servers, and the others list what they lack.
+
 A refresh is a short-lived `body refresh`, started from the resident's second thread, so requests keep being answered and a network that hangs is cut off. What comes due meanwhile waits its turn. It holds `run/refresh.lock` throughout and Body's own lock only while it changes files. If another machine sent something first, Git refuses the push and the round starts again from the new state.
 
 ## The resident

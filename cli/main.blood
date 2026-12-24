@@ -716,7 +716,21 @@ priv fn refresh(what: Share) -> u8 needs { World } fails { std.sys.IoError } {
         .Accept { name, dry_run, json } => show(body.engine.Request { ask: "accept", id: name.clone(), dry: dry_run }, json)?,
         .Go { lead, dry_run, json } => {
             let e = body.engine.Engine.open(false)
-            let reply = try { std.json.encode(e.refresh(body.engine.Wish { lead, dry: dry_run })?) } catch { body.engine.Refused { why, code } => return sorry(why, code, json) }
+            let done = try { e.refresh(body.engine.Wish { lead, dry: dry_run })? } catch { body.engine.Refused { why, code } => return sorry(why, code, json) }
+            if !dry_run && done.state == "current" {
+                let got: Vec<str> = []
+                let whys: Vec<str> = []
+                for agent in if done.home == done.name { [] } else { e.unjoined(done.home) } {
+                    let why = join_quietly(agent)
+                    e.note_joined(agent)
+                    if why.is_empty() { got.push("Body's connection in $agent") } else { whys.push(why) }
+                }
+                let fitted = e.fit()
+                if !fitted.installed.is_empty() { got.push("the ${fitted.installed} tool") }
+                if !fitted.why.is_empty() { whys.push(fitted.why.clone()) }
+                done.add(e.home, got, std.text.join(whys, " "))
+            }
+            let reply = std.json.encode(done)
             std.sys.Stdio.write_out(if json { "$reply\n" } else { body.engine.tell("refresh", reply) })?
             0
         }

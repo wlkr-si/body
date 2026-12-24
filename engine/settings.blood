@@ -43,6 +43,7 @@ priv fn about_settings() -> Vec<Field> {
         Field { key: "menu_bar", kind: "bool", about: "Keep Body's figure in the menu bar, or Omarchy's bar, from login; Quit in its menu hides it until the next login" },
         Field { key: "shared", kind: "text", about: "The Git address your machines share rules, memories, scripts and settings through; nothing is shared unless this is set" },
         Field { key: "accepted", kind: "list", about: "Machines that may share with this one; it only counts on the machine that is home. Easier with body refresh accept" },
+        Field { key: "tools", kind: "list", about: "Command-line tools every machine should have; a refresh installs a missing one with mise: bun, deno, gh, go, java, node, pnpm, python3, sst, uv, vercel, wrangler or zig" },
         Field { key: "yoke", kind: "text", about: "The folder with Yoke's team.json and models.json; found from the yoke command unless set" },
     ]
 }

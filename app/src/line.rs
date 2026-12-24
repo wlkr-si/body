@@ -143,6 +143,7 @@ pub struct Shared {
     pub went: Vec<String>,
     pub old: Vec<String>,
     pub stays: Vec<Stay>,
+    pub lacks: Vec<String>,
     pub machines: Vec<Peer>,
     pub running: bool,
 }

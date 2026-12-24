@@ -111,11 +111,19 @@ body refresh accept attic
 | --- | --- |
 | Who you are, rules, Body's own memories, scripts, your machines and the Yoke team | Both ways |
 | Skills, in the folders listed under [What it reads](#what-it-reads) | Both ways. Remove one at home to remove it everywhere. Those a machine had before it joined stay on it unless you change them |
-| Settings: which agents are on, what loads, rule folders, pointers, `yoke` and `codex_approval` | Both ways |
+| Settings: which agents are on, what loads, rule folders, pointers, `tools`, `yoke` and `codex_approval` | Both ways |
 | What Claude Code, Codex and your own note folders remember | Each machine sends its own. The others can find and read it, and never change it |
 | A rule called `this-machine.md`, a skill's `.env` files, the machine's name and its other settings | Never |
 
 It refreshes by itself about once a minute and soon after you change something in Body. If two machines changed the same thing, home wins. Whatever is replaced or removed goes to the trash of the machine it was on. Anything that looks like it holds a password or key stays where it is, and so does a rule, memory or script that is only a link to somewhere else. Body says which. `body refresh --dry-run` shows what would move, and `body refresh --home` makes another machine home.
+
+Name the command-line tools you want everywhere and a refresh installs the missing ones with [mise](https://mise.jdx.dev), one at a time and without root:
+
+```sh
+body settings set tools bun,go,vercel
+```
+
+If Claude Code or Codex can ask Body at home, a refresh connects it on the other machines too. It cannot bring your other MCP servers, because Body never passes on their commands or keys, so it lists the ones that are missing.
 
 ## Your Yoke team
 
@@ -233,7 +241,8 @@ Outside its own folder, this is everything Body changes:
 | `~/Library/LaunchAgents/si.wlkr.body.plist`, or `~/.config/systemd/user/si.wlkr.body.service` on Omarchy | `body up` and `body restart` write it, `body down` removes it |
 | `~/Applications/Body.app` and `~/.local/bin/body` | `tools/install` |
 | On Omarchy, `body`, `applications/si.wlkr.body.desktop` and the `si.wlkr.body` icons in `~/.local/share`, instead of the app | `tools/install` |
-| An agent's MCP settings | `body connect`, which asks the agent's own command to add Body |
+| An agent's MCP settings | `body connect`, which asks the agent's own command to add Body. A refresh does the same once for Claude Code and Codex, if home has it |
+| Tools, and the list of them in `~/.config/mise/config.toml` | When a refresh finds that one named in `tools` is missing. It asks `mise` to install it |
 | Folders listed for a script, and temporary folders | When that script runs |
 | A picture | Where you tell `shot` or `window shot` to write it |
 | Any file above that has an earlier version in the trash | When you bring it back with `body restore` |
@@ -256,7 +265,7 @@ Measured on an M1 Max with a made-up home of 383 memories, 136 skills and 10 rul
 ## Limits
 
 - Body knows whether your other machines are online and what you said they can do. It does not know how busy they are, and it does not run anything on them.
-- A refresh does not yet carry MCP servers or installed tools.
+- A refresh does not carry MCP servers other than Body's own. It says which are missing.
 - On a Mac, processor use by processes that belong to macOS or another user shows as one line. On Linux that line holds the kernel and programs that came and went between two readings.
 - Gemini, Antigravity, OpenCode and Pi get the global file only: no live facts, warnings or chat scripts.
 - [Blood](https://blood-lang.org) and [Rune](https://github.com/anomalyco/rune) are both pre-release. From Blood's cryptography, which nobody has audited, Body uses only SHA-256 and SHA-1, to notice when a file has changed, whether Codex has approved its hook and what Git calls a file. It uses none of its TLS.
