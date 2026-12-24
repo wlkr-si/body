@@ -13,7 +13,7 @@ pub fn decide(s: Sides, mends: bool) -> Way {
 
 pub fn unit_of(path: str) -> str {
     let steps = path.split("/")
-    if steps.len() > 2 && (steps[0] == "machines" || steps[0] == "scripts") { return "${steps[0]}/${steps[1]}" }
+    if steps.len() > 2 && ["machines", "scripts", "skills"].any({ k => k == steps[0] }) { return "${steps[0]}/${steps[1]}" }
     path.clone()
 }
 
@@ -40,6 +40,7 @@ pub fn unit_words(unit: str) -> str {
         "rules" | "folders" => "the $last rule",
         "memory" => "the $last memory",
         "scripts" => "the $last script",
+        "skills" => "the $last skill",
         "machines" => "what $last remembers",
         _ => unit.clone(),
     }

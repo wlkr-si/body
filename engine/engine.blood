@@ -360,7 +360,7 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
         "start" | "message" => e.on_chat(r),
         "team" | "yoke" | "set-team" => e.on_yoke(r)?,
         "scripts" | "script" | "write-script" | "switch-script" | "drop-script" | "ran" => e.on_scripts(r)?,
-        "shared" | "refresh" => e.on_share(r)?,
+        "shared" | "refresh" | "accept" => e.on_share(r)?,
         "describe" => std.json.encode(guide()),
         "links" => std.json.encode(e.linked()),
         "stack" => {

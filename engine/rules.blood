@@ -395,6 +395,7 @@ priv fn Engine.drop_rule(mut e: Engine, r: Request) -> Kept needs { Outside } fa
     if r.dry { return Kept { id: d.id.clone(), path: d.path.clone(), dry: true } }
     let old = set_aside(e.home, Outer { was: d.id.clone(), title: d.title.clone(), path: d.path.clone() }, "$OUTSIDE.", ending(d.path))?
     Ledger.release(e.home, d.id)
+    note_drop(e.home, d.path)
     e.shelf.refresh(e.home, true)
     Kept { id: d.id.clone(), path: d.path.clone(), old }
 }

@@ -59,7 +59,7 @@ pub fn remember(home: Home, note: Note, dry: bool) -> Kept needs { std.sys.Fs, s
     let name = body.slug(title)
     let path = "${home.root}/memory/$name.md"
     let out = "---\nname: ${std.json.encode(title)}\ndescription: ${std.json.encode(about)}\ntype: $sort\n"
-    if !note.folder.is_empty() { out.push("project: ${std.json.encode(note.folder)}\n") }
+    if !note.folder.is_empty() { out.push("project: ${std.json.encode(home.short(note.folder))}\n") }
     out.push("---\n\n$text\n")
     let was = whole_file(home, path)?
     let replaced = was.there
@@ -78,6 +78,7 @@ pub fn forget(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.sy
     if dry { return Kept { id: id.clone(), path, dry } }
     let old = set_aside(home, Outer { was: id.clone(), title: name.clone(), path: path.clone() }, "$name-", "md")?
     Ledger.release(home, id)
+    note_drop(home, path)
     Kept { id: id.clone(), path, old }
 }
 
@@ -160,6 +161,7 @@ priv fn wholes() -> Vec<Whole> {
 
 priv fn binned(home: Home, id: str) -> Option<(Binned, str, str)> needs { std.sys.Fs } {
     if script_binned(home, id) is .Some(found) { return .Some(found) }
+    if skill_binned(home, id) is .Some(found) { return .Some(found) }
     let dot = id.find(".") ?? 0
     let cut = if dot > 0 { dot } else { id.rfind("-") ?? 0 }
     if cut == 0 { return .None }
@@ -204,10 +206,11 @@ pub fn trash(home: Home) -> Trash needs { std.sys.Fs } {
 
 priv fn kind_of_entry(link: str) -> str { if link.is_empty() { "a plain file" } else { "a link to $link" } }
 
-pub fn restore(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+pub fn restore(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { Refused } {
     let .Some(found) = binned(home, id) else { fail Refused { why: "Nothing in the trash is called '$id'. Use trash to list it.", code: "not-found" } }
     let (b, path, kind) = found
     if kind == "script" { return restore_script(home, b, dry)? }
+    if kind == "skill" { return restore_skill(home, b, dry)? }
     let short = home.short(path)
     let safe = "The earlier version is at ${home.short(b.path)}."
     if left_alone(path) { fail Refused { why: "Body leaves $path alone, because $ALONE. $safe" } }
@@ -215,6 +218,13 @@ pub fn restore(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.s
     if !agent.is_empty() {
         if !home.trouble.is_empty() { fail Refused { why: "${home.trouble}, so Body cannot tell whether $agent is on. $safe" } }
         if home.config.agents.contains(agent) { fail Refused { why: "$agent is on, so Body would write over this again. Turn it off first with body agents off $agent, then restore." } }
+    }
+    let marked = outer(home, id) ?? Outer { was: "", title: "", path: "" }
+    if marked.was.starts_with("settings/") {
+        let key = body.part(marked.was, 9, marked.was.len())
+        let done = apply(home, [Change { key: key.clone(), value: text_of(b.path).trim() }], dry)?
+        if !dry { std.sys.Fs.remove(b.path) ?? () ; std.sys.Fs.remove("${home.root}/trash/$id.from") ?? () }
+        return Kept { id: marked.was, path: "${home.root}/body.json", replaced: true, changed: done.changed, old: if done.old.is_empty() { "" } else { done.old[0].clone() }, dry }
     }
     let o = outer(home, id) ?? Outer { was: b.was.clone(), title: b.title.clone(), path: path.clone() }
     let link = link_at(path)

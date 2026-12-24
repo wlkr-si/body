@@ -119,7 +119,7 @@ pub fn tell(ask: str, reply: str) -> str needs { std.sys.Clock } {
                 let all: Settings = std.json.decode(reply)?
                 std.text.join([setting_text(s) for s in all.settings if s.set || !s.key.starts_with("machines.") || all.settings.len() <= 8], "\n")
             }
-            "set" | "apply" => {
+            "set" | "apply" | "accept" => {
                 let a: Applied = std.json.decode(reply)?
                 let what = std.text.join(a.keys, ", ")
                 let out = if !a.changed { "Already so: $what\n" } else if a.dry { "Would change $what\n" } else { "Changed $what\n" }

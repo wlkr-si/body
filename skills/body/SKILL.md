@@ -80,7 +80,7 @@ body refresh
 body refresh status
 ```
 
-With `shared` set to a Git address, machines share rules, Body's memories, scripts, settings and what each one's agents remember. It happens about once a minute by itself. Run `refresh` when the person wants the latest now. An id that ends in `@NAME` was remembered on that machine: read it, and change it there or with `remember` here. A rule for one machine only is called `this-machine.md`. Never edit in `~/.body/shared`. Set `shared`, accept a machine (`machines.NAME.shares`) or use `--home` only when the person asks.
+With `shared` set to a Git address, machines share rules, Body's memories, skills, scripts, settings and what each one's agents remember. It happens about once a minute by itself. Run `refresh` when the person wants the latest now. An id that ends in `@NAME` was remembered on that machine: read it, and change it there or with `remember` here. A rule for one machine only is called `this-machine.md`. Never edit in `~/.body/shared`. To remove a skill everywhere, remove it on the machine that is home. Set `shared`, run `body refresh accept NAME` or use `--home` only when the person asks.
 
 ## The Yoke team
 
@@ -124,7 +124,7 @@ body trash
 body restore ID
 ```
 
-The trash holds earlier versions of settings, rules, who they are, memories, scripts and the team, and each agent file as it was before Body first wrote it or before it put back a block someone had edited. To undo a new rule or script, drop it. To restore an agent's own file, turn that agent off first with `body agents off NAME`.
+The trash holds earlier versions of settings, rules, who they are, memories, scripts, skills and the team, and each agent file as it was before Body first wrote it or before it put back a block someone had edited. To undo a new rule or script, drop it. To restore an agent's own file, turn that agent off first with `body agents off NAME`.
 
 ## Look at it and drive it
 

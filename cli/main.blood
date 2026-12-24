@@ -309,12 +309,21 @@ pub enum Keep {
     },
 }
 
-@derive(cli.Command, Copy)
+@derive(cli.Command)
 pub enum Share {
     @cli.Command(root: true, help: "Do it now")
     Go {
         @cli.Command(long: "home", help: "Make this machine home: when two change the same thing, its version wins")
         lead: bool = false,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Let another machine share, on the one that is home")
+    Accept {
+        @cli.Command(positional: true, help: "The machine that is asking")
+        name: str,
         @cli.Command(help: "Say what would change without changing it")
         dry_run: bool = false,
         @cli.Command(help: "Print JSON")
@@ -704,6 +713,7 @@ priv fn settle_setting(what: Tune) -> u8 needs { World } fails { std.sys.IoError
 priv fn refresh(what: Share) -> u8 needs { World } fails { std.sys.IoError } {
     match what {
         .Status { json } => show(body.engine.Request { ask: "shared" }, json)?,
+        .Accept { name, dry_run, json } => show(body.engine.Request { ask: "accept", id: name.clone(), dry: dry_run }, json)?,
         .Go { lead, dry_run, json } => {
             let e = body.engine.Engine.open(false)
             let reply = try { std.json.encode(e.refresh(body.engine.Wish { lead, dry: dry_run })?) } catch { body.engine.Refused { why, code } => return sorry(why, code, json) }

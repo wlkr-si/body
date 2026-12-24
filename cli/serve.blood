@@ -49,9 +49,19 @@ priv const LIMIT: u64 = 150_000_000_000
 priv const GLANCE: u64 = 200_000_000
 priv const HEARD: u64 = 65536
 
+priv struct Later { fresh: bool = false, share: bool = false, runs: Vec<str> = [] }
+
+priv fn Later.next(mut l: Later) -> Option<Errand> {
+    if l.share {
+        l.share = false
+        return .Some(.Share)
+    }
+    if l.runs.is_empty() { .None } else { .Some(.Run(l.runs.remove(0) ?? "")) }
+}
+
 priv struct Watched { said: str, error: str }
 
-priv fn attend(root: str, move words: Vec<str>, inbox: std.sync.Channel<Errand>, mut fresh: bool) -> Watched needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+priv fn attend(root: str, move words: Vec<str>, inbox: std.sync.Channel<Errand>, mut later: Later) -> Watched needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
     let began = std.sys.Clock.now()
     let child = std.sys.spawn_io(std.sys.Command { program: "/usr/bin/env", args: words, cwd: root.clone(), stdout: .Capture, stderr: .MergeStdout, timeout_ns: 0 }, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: true, reset_sigpipe: true })?
     let said = std.bytes.Bytes.new()
@@ -60,8 +70,10 @@ priv fn attend(root: str, move words: Vec<str>, inbox: std.sync.Channel<Errand>,
     while code is .None && cut.is_empty() {
         code = try { child.wait_within(GLANCE)? } catch { std.sys.IoError { .. } => { cut = "It could not be watched, so it was stopped." ; Option<std.sys.Exit>.None } }
         match inbox.try_recv() {
-            .Ok(.Fresh) => { fresh = true }
-            .Ok(.Run(_)) | .Ok(.Figure) | .Ok(.Share) => {}
+            .Ok(.Fresh) => { later.fresh = true }
+            .Ok(.Share) => { later.share = true }
+            .Ok(.Run(name)) => later.runs.push(name),
+            .Ok(.Figure) => {}
             .Err(why) => if why is .Closed { cut = "Body stopped while it was running." },
         }
         if std.sys.Clock.now() - began > LIMIT { cut = "It was stopped after 150 seconds." }
@@ -77,13 +89,13 @@ priv fn attend(root: str, move words: Vec<str>, inbox: std.sync.Channel<Errand>,
     Watched { said: text, error: if code is .Some(.Code { code: 0 }) { "" } else if !cut.is_empty() { cut } else if last.is_empty() || last == BEGAN.trim() { "It failed without saying why." } else { last } }
 }
 
-priv fn run_on_time(root: str, name: str, inbox: std.sync.Channel<Errand>, mut fresh: bool) -> body.engine.ScriptEnded needs { std.sys.Process, std.sys.Clock, body.probe.Kernel } {
+priv fn run_on_time(root: str, name: str, inbox: std.sync.Channel<Errand>, mut later: Later) -> body.engine.ScriptEnded needs { std.sys.Process, std.sys.Clock, body.probe.Kernel } {
     let group = fresh_mark()
     let ran = false
     let at = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
     let began = std.sys.Clock.now()
     let error = try {
-        let w = attend(root, ["BODY_RUN=$group", std.sys.Process.self_path()?, "scripts", "run", name.clone(), "--by", "schedule"], inbox, mut fresh)?
+        let w = attend(root, ["BODY_RUN=$group", std.sys.Process.self_path()?, "scripts", "run", name.clone(), "--by", "schedule"], inbox, mut later)?
         sweep(group, SWEEP)
         ran = w.said.starts_with(BEGAN)
         w.error
@@ -91,19 +103,21 @@ priv fn run_on_time(root: str, name: str, inbox: std.sync.Channel<Errand>, mut f
     body.engine.ScriptEnded { id: name.clone(), at, ms: (std.sys.Clock.now() - began) / 1_000_000, error, began: ran || error.is_empty() }
 }
 
-priv fn share_now(root: str, inbox: std.sync.Channel<Errand>, mut fresh: bool) -> bool needs { std.sys.Process, std.sys.Clock } {
-    (try attend(root, ["BODY_HOME=$root", std.sys.Process.self_path() ?? "body", "refresh"], inbox, mut fresh)).is_ok()
+priv fn share_now(root: str, inbox: std.sync.Channel<Errand>, mut later: Later) -> bool needs { std.sys.Process, std.sys.Clock } {
+    (try attend(root, ["BODY_HOME=$root", std.sys.Process.self_path() ?? "body", "refresh"], inbox, mut later)).is_ok()
 }
 
 priv fn lane(home: body.engine.Home, path: str, app: str, desks: str, inbox: std.sync.Channel<Errand>, outbox: std.sync.Channel<body.engine.Slow>, ended: std.sync.Channel<body.engine.ScriptEnded>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Unix, body.probe.Kernel } {
     if home.config.menu_bar { stand_figure(app, home.root, desks) }
     let here = home.clone()
     let net = body.engine.Net.new()
-    let fresh = false
+    let later = Later {}
     let helper = body.engine.Helper {}
     let approver = body.engine.Approver.new()
     let round: u64 = 0
     loop {
+        let fresh = later.fresh
+        later.fresh = false
         here.follow()
         net.refresh(path, here.config.tailnet)
         helper = body.engine.Helper.look(path, round % 10 == 0 || fresh, helper)
@@ -112,13 +126,13 @@ priv fn lane(home: body.engine.Home, path: str, app: str, desks: str, inbox: std
         approver.look(here, path)
         if outbox.send(body.engine.Slow { net: net.clone(), tools: body.engine.probe(home, path, fresh), helper: helper.clone(), codex: approver.why.clone() }) is .Err(_) { return }
         let until = std.sys.Clock.now() + ROUND
-        fresh = false
-        while !fresh {
+        while !later.fresh {
+            if later.next() is .Some(errand) { let _ = inbox.try_send(errand) }
             match inbox.recv_timeout(until.saturating_sub(std.sys.Clock.now())) {
-                .Ok(.Fresh) => { fresh = true }
+                .Ok(.Fresh) => { later.fresh = true }
                 .Ok(.Figure) => stand_figure(app, home.root, desks),
-                .Ok(.Share) => { let _ = share_now(home.root, inbox, mut fresh) }
-                .Ok(.Run(name)) => if ended.send(run_on_time(home.root, name, inbox, mut fresh)) is .Err(_) { return },
+                .Ok(.Share) => { let _ = share_now(home.root, inbox, mut later) }
+                .Ok(.Run(name)) => if ended.send(run_on_time(home.root, name, inbox, mut later)) is .Err(_) { return },
                 .Err(why) => {
                     if why is .Closed { return }
                     break

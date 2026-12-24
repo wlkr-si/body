@@ -383,13 +383,12 @@ impl Body {
     }
 
     pub fn accept(&mut self, name: String) {
-        let key = format!("machines.{name}.shares");
         self.later(
-            move || line::tell(&json!({ "ask": "set", "key": key, "value": "on" })),
-            move |s, r| match r {
-                Ok(v) if v.get("error").is_some() => s.say(format!("{name} could not be accepted")),
+            move || line::ask::<serde_json::Value>(json!({ "ask": "accept", "id": name })),
+            |s, r| match r {
                 Ok(_) => s.refresh(),
-                Err(_) => {}
+                Err(Failed::Said(why)) => s.say(why),
+                Err(Failed::Away) => {}
             },
         );
     }
