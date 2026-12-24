@@ -662,6 +662,7 @@ priv fn Engine.round(mut e: Engine, d: Desk, mut turn: Turn, mut out: Shared) ->
     for u in agreed.units { if !mine.contains(u.name) && !theirs.contains(u.name) { units.push(u.name.clone()) } }
     let (come, go, clash): (Vec<str>, Vec<str>, Vec<str>) = ([], [], [])
     let still = [s.what.clone() for s in o.stays]
+    let joining = allowed && !first && !tip.is_empty() && agreed.units.is_empty()
     if !allowed {
         let hello = "$mark/about.json"
         if !listing.contains(o.lines()[0]) { go.push(hello) }
@@ -691,6 +692,10 @@ priv fn Engine.round(mut e: Engine, d: Desk, mut turn: Turn, mut out: Shared) ->
             continue
         }
         if turn.passed.contains(u) || body.covers(still, u) || !(e.takes(u) || turn.dry && u.starts_with("folders/")) { continue }
+        if joining && t.is_empty() && !skill_of(u).is_empty() {
+            agreed.keep(u, "", m)
+            continue
+        }
         let taking = agreed.taken(u)
         if m == t || (!taking.is_empty() && m == taking) {
             a = Unit { name: u.clone(), sum: if m == t { t.clone() } else { taking.clone() }, here: m.clone() }

@@ -108,7 +108,7 @@ body refresh accept attic
 | Shared | How |
 | --- | --- |
 | Who you are, rules, Body's own memories, scripts, your machines and the Yoke team | Both ways |
-| Skills, in the folders listed under [What it reads](#what-it-reads) | Both ways. Remove one at home to remove it everywhere |
+| Skills, in the folders listed under [What it reads](#what-it-reads) | Both ways. Remove one at home to remove it everywhere. Those a machine had before it joined stay on it unless you change them |
 | Settings: which agents are on, what loads, rule folders, pointers, `yoke` and `codex_approval` | Both ways |
 | What Claude Code, Codex and your own note folders remember | Each machine sends its own. The others can find and read it, and never change it |
 | A rule called `this-machine.md`, a skill's `.env` files, the machine's name and its other settings | Never |
