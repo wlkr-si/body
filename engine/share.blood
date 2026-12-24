@@ -941,14 +941,19 @@ pub fn Engine.share_rows(e: Engine) -> Vec<body.Row> needs { std.sys.Fs, std.sys
     out
 }
 
+priv fn some(names: Vec<str>) -> str {
+    if names.len() <= 12 { return std.text.join(names, ", ") }
+    "${std.text.join(names.slice(0, 10), ", ")} and ${names.len() - 10} more"
+}
+
 pub fn share_told(reply: str, now: u64) -> str fails { std.json.Bad } {
     let s: Shared = std.json.decode(reply)?
     let out = if s.dry { if s.changed { "Would change these.\n" } else { "Nothing to change.\n" } } else { "${s.said(now)}.\n" }
     if s.state == "off" { out.push("$NOT_SHARED\n") }
     if s.state == "waiting" { out.push("There, run: body refresh accept ${s.name}\n") }
     if s.state == "current" && s.home == s.name { out.push("This machine is home: when two change the same thing, its version wins.\n") }
-    if !s.came.is_empty() { out.push("Came here: ${std.text.join(s.came, ", ")}\n") }
-    if !s.went.is_empty() { out.push("Sent: ${std.text.join(s.went, ", ")}\n") }
+    if !s.came.is_empty() { out.push("Came here: ${some(s.came)}\n") }
+    if !s.went.is_empty() { out.push("Sent: ${some(s.went)}\n") }
     for id in s.old { out.push("An earlier version is in the trash as $id\n") }
     for p in s.machines { out.push(if p.asking { "${p.name} would like to share. Accept it with: body refresh accept ${p.name}\n" } else { "- ${p.name} remembers ${p.memories} ${if p.memories == 1 { "thing" } else { "things" }}\n" }) }
     for t in s.stays { out.push("Stays here: ${t.what}. ${t.why}\n") }
