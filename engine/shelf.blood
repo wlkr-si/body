@@ -71,6 +71,13 @@ pub fn Shelf.refresh(mut s: Shelf, home: Home, force: bool) needs { std.sys.Fs, 
         let _ = s.stamps.remove(path)
         s.docs.retain({ d => d.path != path })
     }
+    if gone.is_empty() { return }
+    let shown: Set<str> = Set.new()
+    for d in s.docs { let _ = shown.insert(d.path.clone()) }
+    let passed_over: Vec<str> = []
+    s.stamps.for_each({ path, _mark => if !shown.contains(path) { passed_over.push(path.clone()) } })
+    for path in passed_over { let _ = s.stamps.remove(path) }
+    s.looked = 0
 }
 
 pub fn Shelf.id_at(s: Shelf, path: str) -> str {
@@ -78,9 +85,19 @@ pub fn Shelf.id_at(s: Shelf, path: str) -> str {
     ""
 }
 
+priv fn gone(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
+        false
+    } catch { std.sys.IoError { kind, .. } => kind is .NotFound }
+}
+
 priv fn Shelf.one(mut s: Shelf, home: Home, path: str, shape: Shape, from: str, hint: str) needs { std.sys.Fs } {
     let now = stamp(path)
-    if now == 0 { return }
+    if now == 0 {
+        if shape is .Rule && !gone(path) { s.unread.push(path.clone()) }
+        return
+    }
     let round = s.round
     if s.stamps.get_view(path) is .Some(old) {
         let same = old.stamp == now

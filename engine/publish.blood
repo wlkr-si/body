@@ -341,6 +341,7 @@ priv fn Engine.lost(e: Engine, ledger: Ledger, always: Vec<str>) -> str needs { 
     for f in e.shelf.unread { return "${e.home.short(f)} could not be read." }
     for f in ledger.folders { if stamp(f) == 0 && e.shelf.racks.any({ r => r.folder == f }) { return "${e.home.short(f)} was there and is gone. Put it back." } }
     for id in e.owed(ledger) {
+        if id != "me" && !id.starts_with("rule/") && !id.starts_with("skill/") { continue }
         let l = e.home.load_of(id)
         if l.load != "always" || !l.projects.is_empty() || always.contains(id) { continue }
         return if id == "me" { "${e.home.short(path)} was there and is now gone or empty. Bring an earlier one back from the trash, save who you are again, or run body rules load me off." } else { "$id always loads, but its file is gone or empty. Put it back, or run body rules load $id needed." }

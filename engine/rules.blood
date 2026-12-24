@@ -144,7 +144,10 @@ pub fn Engine.standing_now(e: Engine) -> (str, Vec<str>) needs { std.sys.Fs } {
     for p in e.home.config.pointers {
         if !known.contains(e.home.full(p.path)) { out.needed.push(body.Pointed { title: p.title.clone(), at: p.path.clone() }) }
     }
-    out.needed.retain({ p => !out.always.any({ a => a.text.contains(above(p.at)) && a.text.contains(leaf(p.at)) }) })
+    let long = out.long()
+    let told = [out.always[i].text.clone() for i in 0..out.always.len() if !long.contains(i)]
+    told.push(out.me.clone())
+    out.needed.retain({ p => !told.any({ text => body.mentions(text, p.at) }) })
     (out.write(), always)
 }
 

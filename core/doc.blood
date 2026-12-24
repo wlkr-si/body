@@ -126,6 +126,20 @@ pub fn slug(s: str) -> str {
     if out.is_empty() { "note" } else { out }
 }
 
+priv fn in_name(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '-' || c == '_' || c == '/' || c == '~' || c >= 128 }
+
+pub fn mentions(text: str, path: str) -> bool {
+    if !path.contains("/") { return false }
+    let at = text.find(path) ?? text.len()
+    while at < text.len() {
+        let end = at + path.len()
+        let ends = end == text.len() || !in_name(text.byte(end)) && !(text.byte(end) == '.' && end + 1 < text.len() && in_name(text.byte(end + 1)))
+        if (at == 0 || !in_name(text.byte(at - 1))) && ends { return true }
+        at = text.find_from(path, end) ?? text.len()
+    }
+    false
+}
+
 pub fn within(folder: str, path: str) -> bool {
     if folder.is_empty() || !path.starts_with(folder) { return false }
     path.len() == folder.len() || path.byte(folder.len()) == '/' || folder.ends_with("/")
