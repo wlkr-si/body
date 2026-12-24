@@ -22,6 +22,7 @@ pub struct Shared {
     pub went: Vec<str> = []
     pub old: Vec<str> = []
     pub stays: Vec<Stay> = []
+    pub lacks: Vec<str> = []
     pub machines: Vec<Peer> = []
     pub running: bool = false
     pub changed: bool = false
@@ -38,7 +39,10 @@ priv struct Unit { pub name: str, pub sum: str = "", pub here: str = "" }
 priv struct Agreed { pub address: str = "", pub commit: str = "", pub units: Vec<Unit> = [], pub taking: Vec<Unit> = [], pub sending: str = "", pub sends: Vec<Unit> = [] }
 
 @derive(std.Json)
-priv struct About { pub name: str, pub system: str, pub about: str, pub body: str }
+priv struct Joint { pub agent: str, pub links: Vec<str> = [] }
+
+@derive(std.Json)
+priv struct About { pub name: str, pub system: str = "", pub about: str = "", pub body: str = "", pub joints: Vec<Joint> = [] }
 
 @derive(std.Json)
 priv struct Drops { pub paths: Vec<str> = [] }
@@ -53,7 +57,7 @@ priv struct Heard { ok: bool, out: str, err: str }
 
 priv struct Spot { path: str, was: str, title: str, stem: str, kind: str, folder: str = "" }
 
-priv const SHARED_KEYS: [str; 8] = ["agents", "codex_approval", "general", "loads", "pointers", "rules", "sources", "yoke"]
+priv const SHARED_KEYS: [str; 9] = ["agents", "codex_approval", "general", "loads", "pointers", "rules", "sources", "tools", "yoke"]
 priv const SINGLES: [str; 3] = ["me.md", "fleet.json", "team.json"]
 priv const OWN_RULE: str = "this-machine.md"
 priv const MOST_SHARED: u64 = 1_048_576
@@ -328,10 +332,12 @@ priv fn Desk.run(d: Desk, move words: Vec<str>, most: u64) -> Heard needs { std.
     } catch { std.sys.IoError { kind, .. } => Heard { ok: false, out: "", err: if kind is .TimedOut { "It took too long." } else { "Git could not be started." } } }
 }
 
-priv fn Heard.said(h: Heard) -> str {
-    let all = [l.trim().clone() for l in h.err.lines() if !l.trim().is_empty()]
+priv fn Heard.said(h: Heard) -> str { why_of(h.err) }
+
+priv fn why_of(text: str) -> str {
+    let all = [l.trim().clone() for l in text.lines() if !l.trim().is_empty()]
     for start in ["fatal: ", "error: "] { for l in all { if l.starts_with(start) { return body.veil(body.part(l, start.len(), l.len())) } } }
-    if all.is_empty() { "Git did not say why." } else { body.veil(all[all.len() - 1]) }
+    if all.is_empty() { "It did not say why." } else { body.veil(all[all.len() - 1]) }
 }
 
 priv fn Desk.must(d: Desk, move words: Vec<str>) -> str needs { std.sys.Process } fails { Refused } {
@@ -619,7 +625,7 @@ priv fn Engine.part_of(mut e: Engine, mut o: Offer, me: str, had: u64) needs { O
     let found = o.leaves.len() - before
     let why = if e.shelf.missed { "Some of it could not be read, so the others keep what was sent before." } else if found == 0 && had > 0 { "There is nothing here now, so the others keep what was sent before." } else { "" }
     if why.is_empty() {
-        o.leaves.push(Leaf { path: "$unit/about.json", raw: std.bytes.of_str("${std.json.encode(About { name: me.clone(), system: e.fixed.kind.clone(), about: e.about(), body: VERSION })}\n") })
+        o.leaves.push(Leaf { path: "$unit/about.json", raw: std.bytes.of_str("${std.json.encode(About { name: me.clone(), system: e.fixed.kind.clone(), about: e.about(), body: VERSION, joints: connected(e) })}\n") })
         return
     }
     o.leaves.retain({ l => body.unit_of(l.path) != unit })
@@ -846,6 +852,7 @@ pub fn Engine.refresh(mut e: Engine, wish: Wish) -> Shared needs { Outside } fai
         }
         if !done { fail Refused { why: "Other machines kept changing things at the same moment. Body tries again by itself.", code: "conflict" } }
         out.why = std.text.join(turn.trouble, " ")
+        if out.state == "current" && out.home != out.name { out.lacks = lacks(e, out.home) }
         Option<Refused>.None
     } catch { Refused { why, code } => .Some(Refused { why, code }) }
     out.changed = !out.came.is_empty() || !out.went.is_empty()
@@ -873,6 +880,28 @@ pub fn Engine.refresh(mut e: Engine, wish: Wish) -> Shared needs { Outside } fai
     let _ = save(e.home, "run/shared.json", std.json.encode(kept))
     if bad is .Some(r) { fail Refused { why: r.why.clone(), code: r.code.clone() } }
     out
+}
+
+pub fn Shared.add(mut s: Shared, home: Home, got: Vec<str>, why: str) needs { std.sys.Fs } {
+    let kept = Shared.read(home)
+    if !got.is_empty() {
+        if !s.changed {
+            kept.came = []
+            kept.went = []
+            kept.old = []
+        }
+        kept.moved = s.tried
+        s.changed = true
+    }
+    for g in got {
+        s.came.push(g.clone())
+        kept.came.push(g.clone())
+    }
+    if !why.is_empty() {
+        s.why = std.text.join([w.clone() for w in [s.why.clone(), why.clone()] if !w.is_empty()], " ")
+        kept.why = s.why.clone()
+    }
+    if !got.is_empty() || !why.is_empty() { let _ = save(home, "run/shared.json", std.json.encode(kept)) }
 }
 
 pub fn Engine.sharing(e: Engine) -> Shared needs { std.sys.Fs, std.sys.Clock } {
@@ -957,6 +986,7 @@ pub fn share_told(reply: str, now: u64) -> str fails { std.json.Bad } {
     for id in s.old { out.push("An earlier version is in the trash as $id\n") }
     for p in s.machines { out.push(if p.asking { "${p.name} would like to share. Accept it with: body refresh accept ${p.name}\n" } else { "- ${p.name} remembers ${p.memories} ${if p.memories == 1 { "thing" } else { "things" }}\n" }) }
     for t in s.stays { out.push("Stays here: ${t.what}. ${t.why}\n") }
+    if !s.lacks.is_empty() { out.push("Connected at home and not here: ${some(s.lacks)}\n") }
     if !s.why.is_empty() { out.push("Trouble: ${s.why}\n") }
     out
 }

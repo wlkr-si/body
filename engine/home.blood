@@ -35,6 +35,7 @@ pub struct Config {
     pub menu_bar: bool = true
     pub shared: str = ""
     pub accepted: Vec<str> = []
+    pub tools: Vec<str> = []
 }
 
 pub struct Home {

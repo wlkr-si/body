@@ -99,6 +99,9 @@ fn sharing(k: Look, shared: &Shared, busy: bool) -> El {
             said.push(format!("Earlier versions in the trash: {}", shared.old.len()));
         }
     }
+    if !shared.lacks.is_empty() {
+        said.push(format!("Connected at home and not here: {}", some(&shared.lacks)));
+    }
     for stay in &shared.stays {
         said.push(format!("Stays on this machine: {}. {}", stay.what, stay.why));
     }

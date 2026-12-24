@@ -1,0 +1,87 @@
+namespace body.engine
+
+@derive(std.Json)
+priv struct Try { pub name: str, pub at: u64, pub why: str = "" }
+
+@derive(std.Json)
+priv struct Kit { pub tries: Vec<Try> = [], pub joined: Vec<str> = [] }
+
+@derive(std.Json)
+pub struct Fitted { pub installed: str = "", pub why: str = "", pub left: u64 = 0 }
+
+priv const RETRY: u64 = 3600
+priv const PATIENT: u64 = 130_000_000_000
+priv const KITS: [(str, str); 13] = [
+    ("bun", "bun"), ("deno", "deno"), ("gh", "gh"), ("go", "go"), ("java", "java"), ("node", "node"), ("pnpm", "pnpm"), ("python3", "python"),
+    ("sst", "npm:sst"), ("uv", "uv"), ("vercel", "npm:vercel"), ("wrangler", "npm:wrangler"), ("zig", "zig"),
+]
+
+priv fn kit_of(name: str) -> str {
+    for (tool, kit) in KITS { if tool == name { return kit.clone() } }
+    ""
+}
+
+priv fn Kit.read(home: Home) -> Kit needs { std.sys.Fs } { std.json.decode<Kit>(text_of("${home.root}/run/kit.json")) ?? Kit {} }
+
+priv fn tool_path(home: Home) -> str { "${home.path}:${home.user}/.local/share/mise/shims:${home.user}/.local/bin:$MORE_PROGRAMS" }
+
+pub fn Engine.fit(e: Engine) -> Fitted needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let (home, path) = (e.home.clone(), tool_path(e.home))
+    let missing = [t.clone() for t in home.config.tools if find(path, t).is_empty()]
+    if missing.is_empty() { return Fitted {} }
+    let kit = Kit.read(home)
+    let now = share_clock()
+    let whys: Vec<str> = []
+    let next = ""
+    for t in missing {
+        let last = for x in kit.tries { if x.name == t { break x.clone() } } else { Try { name: t.clone(), at: 0 } }
+        if last.at + RETRY > now { whys.push(last.why) } else if next.is_empty() { next = t.clone() }
+    }
+    if next.is_empty() { return Fitted { why: std.text.join(whys, " "), left: missing.len() } }
+    let from = kit_of(next)
+    let mise = find(path, "mise")
+    let why = if from.is_empty() { "Body does not know how to install $next." } else if mise.is_empty() { "$next is missing, and installing it needs mise." } else {
+        try {
+            let o = std.sys.Process.run_status(std.sys.Command { program: mise, args: ["use", "--global", "--yes", from], cwd: home.user.clone(), stdout: .Capture, stderr: .MergeStdout, timeout_ns: PATIENT })?
+            if o.status is .Code { code: 0 } && !find(path, next).is_empty() { "" } else { "$next could not be installed: ${body.shorten(body.veil(why_of(o.stdout)), 200)}" }
+        } catch { std.sys.IoError { .. } => "$next took too long to install." }
+    }
+    kit.tries.retain({ x => x.name != next })
+    if !why.is_empty() {
+        kit.tries.push(Try { name: next.clone(), at: now, why: why.clone() })
+        whys.push(why.clone())
+    }
+    let _ = save(home, "run/kit.json", std.json.encode(kit))
+    Fitted { installed: if why.is_empty() { next } else { "" }, why: std.text.join(whys, " "), left: missing.len() - (if why.is_empty() { 1 } else { 0 }) }
+}
+
+priv fn about_of(home: Home, name: str) -> About needs { std.sys.Fs } {
+    std.json.decode<About>(text_of("${home.root}/shared/machines/$name/about.json")) ?? About { name: name.clone() }
+}
+
+priv fn connected(e: Engine) -> Vec<Joint> needs { std.sys.Fs } {
+    [Joint { agent: a.name.clone(), links: [l.name.clone() for l in a.links if l.on && body.plain_name(l.name) && body.veil(l.name) == l.name] } for a in links(e.home, e.path, Helper {}, Catalog {}).agents]
+}
+
+priv fn has_link(all: Vec<Joint>, agent: str, link: str) -> bool { all.any({ a => a.agent == agent && a.links.contains(link) }) }
+
+pub fn Engine.unjoined(e: Engine, home_name: str) -> Vec<str> needs { std.sys.Fs } {
+    let (there, here, kit) = (about_of(e.home, home_name).joints, connected(e), Kit.read(e.home))
+    [id.clone() for (id, name) in [("claude", "Claude Code"), ("codex", "Codex")] if e.home.config.agents.contains(id) && has_link(there, name, "body") && !has_link(here, name, "body") && !kit.joined.contains(id) && !find(e.path, id).is_empty()]
+}
+
+pub fn Engine.note_joined(e: Engine, id: str) needs { std.sys.Fs } {
+    let kit = Kit.read(e.home)
+    if !kit.joined.contains(id) { kit.joined.push(id.clone()) }
+    let _ = save(e.home, "run/kit.json", std.json.encode(kit))
+}
+
+priv fn lacks(e: Engine, home_name: str) -> Vec<str> needs { std.sys.Fs } {
+    let (there, here) = (about_of(e.home, home_name).joints, connected(e))
+    let out: Vec<str> = []
+    for a in there {
+        if !here.any({ h => h.agent == a.agent }) { continue }
+        for l in a.links { if l != "body" && !has_link(here, a.agent, l) { out.push("$l in ${a.agent}") } }
+    }
+    out
+}
