@@ -52,11 +52,10 @@ priv const HEARD: u64 = 65536
 priv struct Later { fresh: bool = false, share: bool = false, runs: Vec<str> = [] }
 
 priv fn Later.next(mut l: Later) -> Option<Errand> {
-    if l.share {
-        l.share = false
-        return .Some(.Share)
-    }
-    if l.runs.is_empty() { .None } else { .Some(.Run(l.runs.remove(0) ?? "")) }
+    if !l.runs.is_empty() { return .Some(.Run(l.runs.remove(0) ?? "")) }
+    if !l.share { return .None }
+    l.share = false
+    .Some(.Share)
 }
 
 priv struct Watched { said: str, error: str }

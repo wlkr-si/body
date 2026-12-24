@@ -1,6 +1,6 @@
 namespace body.engine
 
-priv struct Skill { name: str, place: str }
+priv struct Skill { name: str, place: str, whole: bool = true }
 
 priv struct Part { path: str, stamp: u64, runs: bool }
 
@@ -29,11 +29,13 @@ priv fn skill_of(unit: str) -> str {
 
 priv fn skills_here(home: Home) -> Vec<Skill> needs { std.sys.Fs } {
     let out: Vec<Skill> = []
-    for dir in SKILL_HOMES {
-        for f in entries("${home.user}/$dir") {
-            if f.kind is .File || !body.plain_name(f.name) || out.any({ s => s.name == f.name }) { continue }
-            let place = real("${home.user}/$dir/${f.name}")
-            if !place.is_empty() && is_plain("$place/SKILL.md") { out.push(Skill { name: f.name.clone(), place }) }
+    for whole in [true, false] {
+        for dir in SKILL_HOMES {
+            for f in entries("${home.user}/$dir") {
+                if f.kind is .File || !body.plain_name(f.name) || out.any({ s => s.name == f.name }) { continue }
+                let place = real("${home.user}/$dir/${f.name}")
+                if !place.is_empty() && is_dir(place) && is_plain("$place/SKILL.md") == whole { out.push(Skill { name: f.name.clone(), place, whole }) }
+            }
         }
     }
     out
@@ -47,12 +49,12 @@ priv fn skill_place(home: Home, name: str) -> str needs { std.sys.Fs } {
     ""
 }
 
-priv fn skill_parts(place: str, under: str, mut out: Vec<Part>, mut weight: u64) needs { std.sys.Fs } {
-    for f in entries(if under.is_empty() { place.clone() } else { "$place/$under" }) {
+priv fn skill_parts(place: str, under: str, mut out: Vec<Part>, mut weight: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for f in std.sys.Fs.list(if under.is_empty() { place.clone() } else { "$place/$under" })? {
         if SKILL_SKIPS.any({ s => s == f.name }) || f.name.starts_with(".env") || f.name.contains("\"") || f.name.contains("\n") || f.name.contains("\\") { continue }
         let path = if under.is_empty() { f.name.clone() } else { "$under/${f.name}" }
-        let s = try { std.sys.Fs.lstat("$place/$path")? } catch { std.sys.IoError { .. } => continue }
-        if s.kind is .Dir { skill_parts(place, path, mut out, mut weight) } else if s.kind is .File {
+        let s = std.sys.Fs.lstat("$place/$path")?
+        if s.kind is .Dir { skill_parts(place, path, mut out, mut weight)? } else if s.kind is .File {
             weight += s.len
             out.push(Part { path, stamp: std.num.max(s.modified.ns.to_u64().wrapping_mul(31).wrapping_add(s.len), 1), runs: s.mode & 64 != 0 })
         }
@@ -65,7 +67,10 @@ priv fn read_raw(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoEr
 priv fn offer_skill(mut o: Offer, name: str, place: str, old: Map<str, Print>) -> Vec<Print> needs { std.sys.Fs } {
     let (unit, prints): (str, Vec<Print>) = ("skills/$name", [])
     let (parts, weight): (Vec<Part>, u64) = ([], 0)
-    skill_parts(place, "", mut parts, mut weight)
+    try { skill_parts(place, "", mut parts, mut weight)? } catch { std.sys.IoError { .. } => {
+        o.stays.push(Stay { what: unit.clone(), why: "Some of it could not be read." })
+        return prints
+    } }
     if parts.len() > SKILL_MOST_FILES || weight > SKILL_MOST_BYTES {
         o.stays.push(Stay { what: unit.clone(), why: "It is over 32 MB or 4,000 files." })
         return prints
@@ -96,7 +101,7 @@ priv fn offer_skills(mut o: Offer, home: Home) needs { std.sys.Fs } {
     let old: Map<str, Print> = Map.new()
     for p in (std.json.decode<Prints>(was) ?? Prints {}).prints { old.insert(p.path.clone(), p.clone()) }
     let next = Prints {}
-    for s in skills_here(home) { next.prints.append_move(offer_skill(mut o, s.name, s.place, old)) }
+    for s in skills_here(home) { if s.whole { next.prints.append_move(offer_skill(mut o, s.name, s.place, old)) } else { o.broken.push("skills/${s.name}") } }
     let text = std.json.encode(next)
     if text != was { let _ = save(home, "run/prints.json", text) }
 }
@@ -127,7 +132,7 @@ priv fn pack_skill(home: Home, name: str, place: str) -> str needs { std.sys.Fs,
     let at = std.sys.Clock.wall().ns.to_u64() / 1_000_000
     while std.sys.Fs.exists("$dir/skill_$name-$at.tgz")? { at += 1 }
     let path = "$dir/skill_$name-$at.tgz"
-    try { tar(["-czf", path.clone(), "--exclude", ".git", "--exclude", "node_modules", "-C", place.clone(), "."])? } catch { std.sys.IoError { kind, path: where } => {
+    try { tar(["-czf", path.clone(), "--exclude", ".git", "--exclude", "node_modules", "--exclude", ".env*", "-C", place.clone(), "."])? } catch { std.sys.IoError { kind, path: where } => {
         std.sys.Fs.remove(path) ?? ()
         fail std.sys.IoError { kind, path: where }
     } }
@@ -146,34 +151,72 @@ priv fn link_skill(home: Home, name: str, place: str) needs { std.sys.Fs } fails
     }
 }
 
-priv fn lay_skill(home: Home, name: str, from: str) -> (str, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
-    let was = skill_place(home, name)
-    let place = if was.is_empty() { "${home.user}/.agents/skills/$name" } else { was.clone() }
-    if left_alone(place) { fail std.sys.IoError { kind: .Denied, path: place } }
-    let old = if was.is_empty() { "" } else { pack_skill(home, name, was)? }
-    let (next, there): (Vec<Part>, Vec<Part>) = ([], [])
-    let weight: u64 = 0
-    skill_parts(from, "", mut next, mut weight)
-    for p in next {
+priv fn prune(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let empty = true
+    for f in std.sys.Fs.list(dir)? { if !(f.kind is .Dir) || !prune("$dir/${f.name}")? { empty = false } }
+    if empty { std.sys.Fs.remove_tree(dir)? }
+    empty
+}
+
+priv fn take_parts(place: str, parts: Vec<Part>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for p in parts {
         let at = "$place/${p.path}"
         if real(at) != at { fail std.sys.IoError { kind: .Denied, path: at } }
+        std.sys.Fs.remove(at)?
+        let dir = above(at)
+        while body.within(place, dir) && dir != place && std.sys.Fs.list(dir)?.is_empty() {
+            std.sys.Fs.remove_tree(dir)?
+            dir = above(dir)
+        }
+    }
+}
+
+priv fn lay_skill(home: Home, name: str, from: str) -> (str, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
+    let was = skill_place(home, name)
+    let place = if was.is_empty() { real("${home.user}/.agents/skills/$name") } else { was.clone() }
+    if place.is_empty() || left_alone(place) { fail std.sys.IoError { kind: .Denied, path: "${home.user}/.agents/skills/$name" } }
+    let (next, there): (Vec<Part>, Vec<Part>) = ([], [])
+    let weight: u64 = 0
+    skill_parts(from, "", mut next, mut weight)?
+    let old = ""
+    if std.sys.Fs.exists(place)? {
+        weight = 0
+        skill_parts(place, "", mut there, mut weight)?
+        if !may_write(place) { fail std.sys.IoError { kind: .Denied, path: place } }
+        for p in next {
+            let at = "$place/${p.path}"
+            let under: Vec<str> = []
+            if is_dir(at) { files_under(place, p.path, mut under) }
+            if real(at) != at || under.any({ u => !there.any({ t => t.path == u }) }) { fail std.sys.IoError { kind: .Denied, path: at } }
+        }
+        if !there.is_empty() { old = pack_skill(home, name, place)? }
+    }
+    take_parts(place, [Part { path: p.path.clone(), stamp: 0, runs: false } for p in there if !next.any({ n => n.path == p.path })])?
+    for p in next {
+        let at = "$place/${p.path}"
+        if real(at) != at || (is_dir(at) && !prune(at)?) { fail std.sys.IoError { kind: .Denied, path: at } }
         put_part(at, read_raw("$from/${p.path}")?, p.runs)?
     }
-    weight = 0
-    skill_parts(place, "", mut there, mut weight)
-    for p in there { if !next.any({ n => n.path == p.path }) { std.sys.Fs.remove("$place/${p.path}")? } }
     if was.is_empty() { link_skill(home, name, place)? }
     (place, old)
 }
 
 priv fn remove_skill(home: Home, name: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
     let place = skill_place(home, name)
-    let old = if place.is_empty() { "" } else { pack_skill(home, name, place)? }
+    if place.is_empty() { return "" }
+    let old = pack_skill(home, name, place)?
     let folders: Vec<str> = [".gemini/config/skills"]
     for dir in SKILL_HOMES { folders.push(dir.clone()) }
     for dir in folders {
         let at = "${home.user}/$dir/$name"
-        if !link_at(at).is_empty() { std.sys.Fs.remove(at)? } else if is_dir(at) && real(at) == at && is_plain("$at/SKILL.md") { std.sys.Fs.remove_tree(at)? }
+        if !link_at(at).is_empty() && real(at) == place { std.sys.Fs.remove(at)? }
+    }
+    if SKILL_HOMES.any({ dir => real("${home.user}/$dir") == above(place) }) {
+        let parts: Vec<Part> = []
+        let weight: u64 = 0
+        skill_parts(place, "", mut parts, mut weight)?
+        take_parts(place, parts)?
+        let _ = prune(place)?
     }
     old
 }
