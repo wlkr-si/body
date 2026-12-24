@@ -39,6 +39,8 @@ git clone https://github.com/wlkr-si/body && cd body
 tools/install
 ```
 
+On a machine without a compiler, copy the folder with its `build` from one of the same kind and run `tools/install --built`.
+
 That links the `body` command into `~/.local/bin` and starts the resident, now and at every login. `body down` undoes the last part. Body itself goes in:
 
 | | Body | What starts it at login |
