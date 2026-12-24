@@ -38,10 +38,9 @@ pub fn unit_words(unit: str) -> str {
         "shared.json" => "which machine is home",
         "settings" => "the $last setting",
         "rules" | "folders" => "the $last rule",
-        "memory" => "the $last memory",
         "scripts" => "the $last script",
         "skills" => "the $last skill",
-        "machines" => "what $last remembers",
+        "machines" => "the details of $last",
         _ => unit.clone(),
     }
 }

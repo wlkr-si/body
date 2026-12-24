@@ -72,32 +72,9 @@ pub struct Trend {
 }
 
 #[derive(Clone, Default, Deserialize)]
-pub struct Hit {
-    pub id: String,
-    pub from: String,
-    pub title: String,
-    pub about: String,
-    pub excerpt: String,
-    pub project: String,
-    pub changed: u64,
-}
-
-#[derive(Clone, Default, Deserialize)]
-pub struct Found {
-    pub hits: Vec<Hit>,
-}
-
-#[derive(Clone, Default, Deserialize)]
 pub struct Page {
-    pub id: String,
-    pub from: String,
     pub title: String,
-    pub about: String,
     pub text: String,
-    pub project: String,
-    pub path: String,
-    pub changed: u64,
-    pub own: bool,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -128,7 +105,6 @@ pub struct Stay {
 #[derive(Clone, Default, Deserialize)]
 pub struct Peer {
     pub name: String,
-    pub memories: u64,
     pub asking: bool,
 }
 

@@ -8,7 +8,6 @@ pub struct Item {
     pub about: str
     pub from: str
     pub path: str
-    pub project: str
     pub load: str
     pub projects: Vec<str>
     pub tokens: u64
@@ -29,17 +28,14 @@ pub struct Loaded {
     pub changed: bool
     pub old: str = ""
     pub dry: bool = false
-    pub note: str = ""
 }
 
 priv struct Entry { item: Item, text: str }
 
 priv fn parts() -> Vec<(str, str, str, str)> {
     [
-        ("part/machine", "This machine, right now", "How busy it is, what is using it and how much disk is left", "body now"),
-        ("part/fleet", "Other machines", "What your other machines can do and which are online", "body fleet"),
-        ("part/tools", "Installed here", "Languages, build tools and agents, with versions", "body stack"),
-        ("part/links", "Connections", "Whether Executor and Yoke are ready to use", "body links"),
+        ("part/machine", "This machine, right now", "How much disk is left and how busy it is", "body now"),
+        ("part/fleet", "Other machines", "Which of your other machines are on", "body fleet"),
     ]
 }
 
@@ -53,12 +49,6 @@ pub fn Home.load_of(h: Home, id: str) -> Load {
 }
 
 priv fn Home.told(h: Home, id: str) -> bool { h.config.loads.any({ l => l.id == id }) }
-
-priv fn Engine.everywhere(e: Engine, d: body.Doc) -> bool {
-    if d.own { return d.folder.is_empty() }
-    if d.sort != "user" && d.sort != "feedback" { return false }
-    e.home.config.general.any({ g => d.folder == e.home.full(g) })
-}
 
 priv fn Engine.places(e: Engine, folder: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
@@ -80,8 +70,8 @@ priv fn Engine.entry(e: Engine, d: body.Doc) -> Entry {
     Entry {
         text: if l.load == "always" { d.text.clone() } else { "" },
         item: Item {
-            id: d.id.clone(), kind: d.kind.name(), title: body.veil(d.title), about: body.veil(d.about), from: d.from.clone(), path: e.home.short(d.path), project: d.project.clone(),
-            load: l.load, projects: l.projects, tokens: d.text.len() / 4, changed: d.changed, own: d.own || (rule && body.within(e.home.root, d.path)),
+            id: d.id.clone(), kind: d.kind.name(), title: body.veil(d.title), about: body.veil(d.about), from: d.from.clone(), path: e.home.short(d.path),
+            load: l.load, projects: l.projects, tokens: d.text.len() / 4, changed: d.changed, own: rule && body.within(e.home.root, d.path),
             editable: rack is .Some(_), mark: e.shelf.mark_of(d.path),
         },
     }
@@ -93,18 +83,18 @@ priv fn Engine.entries_of(e: Engine, kind: str) -> Vec<Entry> needs { std.sys.Fs
         let (m, l) = (me(e.home), e.home.load_of("me"))
         out.push(Entry {
             item: Item {
-                id: "me", kind: "me", title: "Who you are", about: body.veil(body.first_line(m.text)), from: "Body", path: e.home.short(m.path), project: "",
+                id: "me", kind: "me", title: "Who you are", about: body.veil(body.first_line(m.text)), from: "Body", path: e.home.short(m.path),
                 load: l.load, projects: l.projects, tokens: m.text.len() / 4, changed: m.changed, own: true, editable: true, mark: "${stamp(m.path)}",
             },
             text: m.text,
         })
     }
-    for (want, name) in [(body.Kind.Rule, "rule"), (body.Kind.Memory, "memory"), (body.Kind.Skill, "skill")] {
+    for (want, name) in [(body.Kind.Rule, "rule"), (body.Kind.Skill, "skill")] {
         if !kind.is_empty() && kind != name { continue }
         let some: Vec<Entry> = []
         for d in e.shelf.docs {
             if d.kind != want { continue }
-            if kind.is_empty() && !(want is .Rule) && !e.home.told(d.id) && !(want is .Memory && e.everywhere(d)) { continue }
+            if kind.is_empty() && !(want is .Rule) && !e.home.told(d.id) { continue }
             some.push(e.entry(d))
         }
         some.sort_by({ a, b =>
@@ -118,7 +108,7 @@ priv fn Engine.entries_of(e: Engine, kind: str) -> Vec<Entry> needs { std.sys.Fs
             let l = e.home.load_of(id)
             out.push(Entry {
                 text: "",
-                item: Item { id: id.clone(), kind: "part", title: title.clone(), about: about.clone(), from: "Body", path: "", project: "", load: l.load, projects: l.projects, tokens: 0, changed: 0, own: true, editable: false, mark: "" },
+                item: Item { id: id.clone(), kind: "part", title: title.clone(), about: about.clone(), from: "Body", path: "", load: l.load, projects: l.projects, tokens: 0, changed: 0, own: true, editable: false, mark: "" },
             })
         }
     }
@@ -147,13 +137,14 @@ pub fn Engine.standing_now(e: Engine) -> (str, Vec<str>) needs { std.sys.Fs } {
         if x.item.load == "always" && x.item.kind != "part" && !x.text.trim().is_empty() { always.push(x.item.id.clone()) }
         match x.item.load {
             "always" => if x.item.kind == "me" { out.me = x.text.clone() } else if x.item.kind != "part" { out.always.push(x.piece()) },
-            "needed" => if x.item.kind != "memory" && (x.item.kind != "rule" || x.item.editable || x.item.from != "Rules" || e.home.told(x.item.id)) { out.needed.push(x.item.pointed()) },
+            "needed" => if x.item.kind != "rule" || x.item.editable || x.item.from != "Rules" || e.home.told(x.item.id) { out.needed.push(x.item.pointed()) },
             _ => {}
         }
     }
     for p in e.home.config.pointers {
         if !known.contains(e.home.full(p.path)) { out.needed.push(body.Pointed { title: p.title.clone(), at: p.path.clone() }) }
     }
+    out.needed.retain({ p => !out.always.any({ a => a.text.contains(above(p.at)) && a.text.contains(leaf(p.at)) }) })
     (out.write(), always)
 }
 
@@ -173,65 +164,26 @@ pub fn Engine.standing(mut e: Engine) -> str needs { Outside } {
 
 priv fn Engine.brief(mut e: Engine) -> body.Brief needs { Outside } {
     let machines = e.machines()
-    let l = e.linked()
-    let lines: Vec<str> = []
-    if l.executor.running {
-        let apps = if l.executor.apps.is_empty() { "no apps yet" } else { "apps ${std.text.join(l.executor.apps, ", ")}" }
-        lines.push("Executor is running at ${l.executor.endpoint} with $apps; it calls connected accounts without showing you a credential")
-    } else if l.executor.installed {
-        lines.push("Executor is installed but not running; start it with `executor`")
-    }
-    if l.yoke.installed { lines.push("Yoke runs a job through a team of models: run `yoke` for the current team (${l.yoke.orchestrators.len()} orchestrators, ${l.yoke.workers.len()} workers, ${l.yoke.parallel} at once)") }
-    let installed = listed(e.tools, "languages")
-    installed.append_move(listed(e.tools, "build"))
-    installed.append_move(listed(e.tools, "agents"))
-    let here = body.Machine { name: e.host.clone(), here: true }
-    for m in machines { if m.here { here = m.clone() } }
-    body.Brief {
-        machine: here, about: e.about(), vitals: e.vitals.clone(), fleet: machines, tools: installed, links: lines,
-        jobs: [j.clone() for j in e.watch.jobs.slice(0, std.num.min(e.watch.jobs.len(), 4)) if j.cores >= 0.3],
-    }
+    let here = e.host.clone()
+    for m in machines { if m.here { here = m.name.clone() } }
+    body.Brief { machine: here, about: e.about(), vitals: e.vitals.clone(), fleet: machines }
 }
 
 pub fn Engine.live(mut e: Engine, folder: str) -> str needs { Outside } {
     e.settle()
     e.shelf.refresh(e.home, false)
     let b = e.brief()
-    let real = origin(folder)
-    let spot = if real.is_empty() { folder.clone() } else { real }
-    b.project = project_of(e.home, folder)
     let places = e.places(folder)
-    let titled: Set<str> = Set.new()
     for x in e.entries_of("") {
         let limited = !x.item.projects.is_empty()
         let fits = !limited || meets(x.item.projects, places)
         if x.item.kind == "part" {
             if fits && x.item.load == "always" { continue }
-            match x.item.id {
-                "part/machine" => b.busy = false,
-                "part/fleet" => b.fleet = [],
-                "part/tools" => b.tools = [],
-                _ => b.links = [],
-            }
+            if x.item.id == "part/machine" { b.busy = false } else { b.fleet = [] }
         }
         if !limited || !fits { continue }
-        if x.item.load == "always" { b.always.push(x.piece()) } else if x.item.load == "needed" {
-            if x.item.kind == "memory" { let _ = titled.insert(x.item.id.clone()) } else { b.needed.push(x.item.pointed()) }
-        }
+        if x.item.load == "always" { b.always.push(x.piece()) } else if x.item.load == "needed" { b.needed.push(x.item.pointed()) }
     }
-    let wide: Vec<body.Doc> = []
-    let close: Vec<body.Doc> = []
-    let beside = !spot.is_empty() && spot != e.home.user
-    for d in e.shelf.docs {
-        if !(d.kind is .Memory) { continue }
-        let l = e.home.load_of(d.id)
-        if l.load != "needed" { continue }
-        if titled.contains(d.id) { b.near.push(d.hit([], 0.0)) } else if l.projects.is_empty() {
-            if beside && body.within(d.folder, spot) && d.project != "home" { close.push(d.clone()) } else if e.everywhere(d) { wide.push(d.clone()) }
-        }
-    }
-    b.near.append_move(body.search(close, body.Ask { most: 10 }))
-    b.general = body.search(wide, body.Ask { most: 8 })
     b.live()
 }
 
@@ -241,25 +193,15 @@ pub fn Engine.part_page(mut e: Engine, id: str) -> Option<Page> needs { Outside 
         e.settle()
         let text = e.brief().part(id)
         return .Some(Page {
-            id: id.clone(), kind: "part", from: "Body", sort: "", title: title.clone(), about: about.clone(), text: if text.is_empty() { "There is nothing to add here right now." } else { text },
-            project: "", path: "", changed: 0, own: true,
+            id: id.clone(), kind: "part", from: "Body", title: title.clone(), about: about.clone(), text: if text.is_empty() { "There is nothing to add here right now." } else { text },
+            path: "", changed: 0,
         })
     }
     .None
 }
 
-pub fn Engine.recalled(e: Engine, ask: body.Ask) -> (Vec<body.Hit>, u64) {
-    let off = [l.id.clone() for l in e.home.config.loads if l.load == "off"]
-    let most = ask.most
-    let hidden = if off.is_empty() { 0 } else { e.shelf.docs.count({ d => off.contains(d.id) }) }
-    let found = body.search(e.shelf.docs, body.Ask { query: ask.query.clone(), kind: ask.kind, folder: ask.folder.clone(), most: most + hidden })
-    if hidden == 0 { return (found, e.shelf.docs.len()) }
-    let kept = [h.clone() for h in found if !off.contains(h.id)]
-    (kept.slice(0, std.num.min(kept.len(), most)), e.shelf.docs.len() - hidden)
-}
-
 priv fn Engine.listing(mut e: Engine, kind: str) -> Items needs { Outside } fails { Refused } {
-    if !["", "me", "part", "rule", "memory", "skill"].any({ k => k == kind }) { fail Refused { why: "kind is me, part, rule, memory or skill, not '$kind'.", code: "usage" } }
+    if !["", "me", "part", "rule", "skill"].any({ k => k == kind }) { fail Refused { why: "kind is me, part, rule or skill, not '$kind'.", code: "usage" } }
     e.shelf.refresh(e.home, false)
     let items = [x.item.clone() for x in e.entries_of(kind)]
     if kind.is_empty() || kind == "part" {
@@ -268,11 +210,6 @@ priv fn Engine.listing(mut e: Engine, kind: str) -> Items needs { Outside } fail
         for i in mut items { if i.kind == "part" { i.tokens = b.weight(i.id) / 4 } }
     }
     Items { items, tokens: e.standing_now().0.len() / 4 }
-}
-
-priv fn Engine.strange(e: Engine, projects: Vec<str>) -> str {
-    let odd = [p.clone() for p in projects if !e.shelf.docs.any({ d => std.text.eq_ignore_ascii_case(d.project, p) || std.text.ascii_lower_str(d.folder).split("/").contains(std.text.ascii_lower_str(p)) })]
-    if odd.is_empty() { "" } else { "Body has not seen a project called ${std.text.join(odd, " or ")} yet. This applies in any folder with that name." }
 }
 
 priv fn Engine.load(mut e: Engine, r: Request) -> Loaded needs { Outside } fails { Refused } {
@@ -289,14 +226,13 @@ priv fn Engine.load(mut e: Engine, r: Request) -> Loaded needs { Outside } fails
             if !projects.contains(name) { projects.push(name) }
         }
     }
-    let note = e.strange(projects)
     let was = e.home.load_of(r.id)
-    if was.load == r.load && was.projects == projects { return Loaded { id: r.id.clone(), load: r.load.clone(), projects, changed: false, dry: r.dry, note } }
+    if was.load == r.load && was.projects == projects { return Loaded { id: r.id.clone(), load: r.load.clone(), projects, changed: false, dry: r.dry } }
     let all = [l.clone() for l in e.home.config.loads if l.id != r.id]
     if r.load != usual(r.id) || !projects.is_empty() { all.push(Load { id: r.id.clone(), load: r.load.clone(), projects: projects.clone() }) }
     let done = apply(e.home, [Change { key: "loads", value: if all.is_empty() && e.home.config.shared.is_empty() { "" } else { std.json.encode(all) } }], r.dry)?
     e.home.reload()
-    Loaded { id: r.id.clone(), load: r.load.clone(), projects, changed: done.changed, old: if done.old.is_empty() { "" } else { done.old[0].clone() }, dry: r.dry, note }
+    Loaded { id: r.id.clone(), load: r.load.clone(), projects, changed: done.changed, old: if done.old.is_empty() { "" } else { done.old[0].clone() }, dry: r.dry }
 }
 
 priv const STALE: str = "changed since you read it, so nothing was saved. Read it again first."
@@ -425,7 +361,7 @@ pub fn rules_told(ask: str, reply: str) -> str fails { std.json.Bad } {
         "load" => {
             let l: Loaded = std.json.decode(reply)?
             let how = when_loaded(l.load, l.projects)
-            "${if !l.changed { "Already so" } else if l.dry { "Would change" } else { "Changed" }}: [${l.id}] loads $how\n${if l.old.is_empty() { "" } else { "The earlier settings are in the trash as ${l.old}\n" }}${if l.note.is_empty() { "" } else { "${l.note}\n" }}"
+            "${if !l.changed { "Already so" } else if l.dry { "Would change" } else { "Changed" }}: [${l.id}] loads $how\n${if l.old.is_empty() { "" } else { "The earlier settings are in the trash as ${l.old}\n" }}"
         }
         "write-rule" => {
             let k: Kept = std.json.decode(reply)?

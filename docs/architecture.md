@@ -4,7 +4,7 @@
 agents ── MCP ──┐
 chats ── hooks ─┤
 you ── command ─┼── body.sock ── resident ── engine ──┬── probe    the macOS or Linux kernel
-the window ─────┘                                     ├── shelf    memories, skills, rules
+the window ─────┘                                     ├── shelf    rules and skills
    │                                                  ├── links    agent settings, Executor, Yoke
 window.sock ── body window                            ├── fleet    fleet.json and Tailscale
                                                       ├── share    other machines, through Git
@@ -14,7 +14,7 @@ window.sock ── body window                            ├── fleet    fle
 
 | Folder | Language | What it holds |
 | --- | --- | --- |
-| `core/` | Blood | Decisions with no files, clock or network: judging how busy a machine is, search, placing a job, writing the briefing, hiding keys |
+| `core/` | Blood | Decisions with no files, clock or network: judging how busy a machine is, placing a job, writing the briefing, hiding keys |
 | `probe/` | Blood | Processor, memory, disk, heat, battery and processes, straight from the kernel, with one file for each system |
 | `engine/` | Blood | Reads files, keeps state and answers requests |
 | `cli/` | Blood | The `body` command, the MCP server, the resident, chat hooks, the script runner and login setup |
@@ -47,7 +47,7 @@ On Linux the resident can start before anyone logs in and carry on after they lo
 
 ## What a chat gets
 
-The text comes in two halves. The standing half changes only when you change something: who you are, what loads always and everywhere, a list of what to read when needed and how to ask Body. It goes in each agent's global file, inside a marked block, and nothing outside the block is touched. The live half is true only now: the machine, the disk, the other machines, what is remembered about the project, entries limited to this project and what `start` scripts said. A hook adds it as a chat starts. `body context` gives both.
+The text comes in two halves. The standing half changes only when you change something: who you are, what loads always and everywhere, a list of what to read when needed and how to ask Body. It goes in each agent's global file, inside a marked block, and nothing outside the block is touched. The live half is true only now: the disk, how busy the machine is, which other machines are on, entries limited to this project and what `start` scripts said. It states facts and gives no advice, because every word of it costs tokens in every chat. A hook adds it as a chat starts. `body context` gives both.
 
 Claude Code and Codex have hooks Body can use. With later messages the hook says nothing unless the machine has become overloaded or the disk low, or either has recovered, or a `message` script has something to say. A hook never breaks a chat: if anything goes wrong it prints nothing, and it does not wait long for a slow script.
 
@@ -57,7 +57,7 @@ Body writes an agent's files only while that agent is turned on. The resident re
 
 ## Changing and undoing
 
-Replacing, dropping or forgetting something you told Body keeps the earlier version in `~/.body/trash` with the time in its name: settings, memories, rules, who you are, the Yoke team and scripts. So does the first change to an agent's file, and putting back a block someone edited. Ordinary refreshes of the block keep no copy, because it is built from things that do. Files a script writes are the exception: nothing is kept of those. Restoring puts whatever it replaces in the trash, so a restore can be undone too, and lets go of the earlier version only once the restored file reads back the same. If a link now stands where a file was, or the other way round, Body refuses. An agent's own files can be restored only while that agent is off.
+Replacing or dropping something you told Body keeps the earlier version in `~/.body/trash` with the time in its name: settings, rules, who you are, the Yoke team and scripts. So does the first change to an agent's file, and putting back a block someone edited. Ordinary refreshes of the block keep no copy, because it is built from things that do. Files a script writes are the exception: nothing is kept of those. Restoring puts whatever it replaces in the trash, so a restore can be undone too, and lets go of the earlier version only once the restored file reads back the same. If a link now stands where a file was, or the other way round, Body refuses. An agent's own files can be restored only while that agent is off.
 
 Other apps save the same files. Body writes a new file beside the old one and exchanges the two in one step, then looks at what came out. If that is not what it read, another app saved in between: Body puts that save back and starts again from it. The new file is prepared in `~/.body/run/out` with a note of what Body is about to do, so being stopped at any moment leaves nothing behind in the agent's folder and nothing unaccounted for. The file that came out waits there for ten minutes. If another app was still writing into it, that version goes to the trash and `body status` says so. Body never puts one back over a newer file by itself.
 
@@ -71,13 +71,13 @@ If who you are, the settings, a rule folder or something that always loads was t
 
 `engine/share.blood` shares through an ordinary Git repository, so any Git server will do and nothing new listens on the network. `~/.body/shared` is this machine's checkout of it. Nobody edits there: Body lays it over the real files, one thing at a time.
 
-A thing is one rule, one memory, one setting, one script, one skill or one whole file such as `me.md`. For each, `run/agreed.json` holds a fingerprint of what this machine had and what was shared the last time the two were settled. `decide` in `core/share.blood` compares those with now. Only one side changed: that side wins. Both changed: home wins, and a machine that is not home takes what is shared. The version that loses goes to the trash first. If the repository is new, was replaced or lost history, the fingerprints are dropped, so everything is put together again and nothing counts as removed.
+A thing is one rule, one setting, one script, one skill or one whole file such as `me.md`. For each, `run/agreed.json` holds a fingerprint of what this machine had and what was shared the last time the two were settled. `decide` in `core/share.blood` compares those with now. Only one side changed: that side wins. Both changed: home wins, and a machine that is not home takes what is shared. The version that loses goes to the trash first. If the repository is new, was replaced or lost history, the fingerprints are dropped, so everything is put together again and nothing counts as removed.
 
 A refresh can be stopped at any moment. Before Body changes anything here, or sends anything, it writes down what it is about to do, and the next refresh looks at how far it got. That is how it tells its own unfinished work from an edit. Without that note, a machine stopped just after sending would take the next machine's answer for a clash.
 
 Gone is not always removed. A missing `me.md`, `fleet.json`, team or settings file comes back. So does everything in a folder that is missing or suddenly empty. Away from home, so do cleared settings, missing skills and more than half of a folder. What was dropped through Body is written in `run/drops.json` and always counts as removed. A file that cannot be read, seems to hold a key or links out of its folder is left out and changes nothing for the others.
 
-What agents remember is different. Each machine writes only its own part, `machines/NAME/memory`, one file for each memory with your home folder written as `~`. If some of it could not be read, that part is not sent. The others read it as one more shelf, so two agents on two machines never fight over a file. If two share an id, the one from elsewhere gets `@NAME`.
+Each machine also writes its own card, `machines/NAME/about.json`: what it is and the names of the MCP servers its agents have.
 
 Only home says who may share. Its `accepted` setting goes into `shared.json`, which no other machine writes. A machine that is not on that list sends its name, and its checkout stays empty, so there is nothing for its agents to find.
 
@@ -118,7 +118,7 @@ Body adds up processor time for each process between two readings, then walks up
 
 ## Running a script
 
-A script runs in a short-lived `body` process, never in the resident. Psychoscript has no files, network or processes of its own, so `cli/run.blood` hands it five things: `body`, `run`, `read`, `write` and `list`. `body` can read and remember, and change nothing else. `run` starts only the programs listed for it. `read`, `write` and `list` stay inside the folders listed for it: `engine/walk.blood` follows a path one folder at a time and remembers each by its place on the disk, so another spelling, a link or a swapped folder cannot lead anywhere else.
+A script runs in a short-lived `body` process, never in the resident. Psychoscript has no files, network or processes of its own, so `cli/run.blood` hands it five things: `body`, `run`, `read`, `write` and `list`. `body` can read and change nothing. `run` starts only the programs listed for it. `read`, `write` and `list` stay inside the folders listed for it: `engine/walk.blood` follows a path one folder at a time and remembers each by its place on the disk, so another spelling, a link or a swapped folder cannot lead anywhere else.
 
 Programs run inside walls: a macOS sandbox, or bubblewrap on Omarchy. They may read what you can, except your personal folders and cloud drives, and use the network. They may write only in the script's own folders and temporary folders. They cannot run Body, reach its socket, open apps or start background jobs. On a Mac, everything a program starts carries a mark in its sandbox that it cannot shed, and Body stops whatever still carries it when the script ends. On Omarchy each program has its own process space, and the kernel ends everything in it when the program ends or the script does.
 
@@ -128,11 +128,11 @@ Scripts for a chat run side by side, each in its own process, so one that breaks
 
 ## Folders it leaves alone
 
-macOS asks before a program looks in Desktop, Documents, Downloads, cloud folders and other drives. Agents often name projects there, so Body takes the project's name from the agent's own notes and never looks. On Linux nothing asks, but a cloud or network drive can hang whoever opens it, so Body leaves those alone too. `core/guard.blood` holds both lists.
+macOS asks before a program looks in Desktop, Documents, Downloads, cloud folders and other drives. Agents often name projects there, so Body takes the project's name from the path and never looks. On Linux nothing asks, but a cloud or network drive can hang whoever opens it, so Body leaves those alone too. `core/guard.blood` holds both lists.
 
-## Search
+## Memories
 
-A few hundred small files fit in memory, so there is no index to build or go stale. Body checks which files changed, reads only those and scores every entry by how rare each word is and where it appears. Memories come before skills, the current project comes first, and anything scoring under a tenth of the best match is left out. So is anything you set never to load.
+Body used to search what every agent remembered, list some of it in each chat and copy it between machines. It came out on 24 December 2026. Claude Code already loads its own memories for a project, so nearly all of that list was there twice, and agents hardly ever searched. Agents keep their own memories, and what all of them must know goes in the project's instructions file. Do not bring it back without evidence that chats need it.
 
 ## What comes next
 

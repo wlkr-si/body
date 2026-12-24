@@ -85,10 +85,6 @@ fn sharing(k: Look, shared: &Shared, busy: bool) -> El {
     if !shared.why.is_empty() {
         said.push(shared.why.clone());
     }
-    let known: Vec<String> = shared.machines.iter().filter(|m| m.memories > 0).map(|m| format!("{} memories from {}", m.memories, m.name)).collect();
-    if !known.is_empty() {
-        said.push(format!("Has {}", known.join(", ")));
-    }
     if shared.moved > 0 {
         for (names, verb) in [(&shared.came, "Came here"), (&shared.went, "Sent")] {
             if !names.is_empty() {
@@ -124,7 +120,7 @@ fn sharing(k: Look, shared: &Shared, busy: bool) -> El {
                 .gap(14.0)
                 .center_y()
                 .child(
-                    text(format!("{} would like to share rules, memories and scripts", m.name))
+                    text(format!("{} would like to share rules, skills and scripts", m.name))
                         .font(look::PLAIN)
                         .color(k.ink)
                         .wrap()

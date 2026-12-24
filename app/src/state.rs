@@ -2,29 +2,24 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use rune::{AppHandle, TextEdit, Tx};
+use rune::{AppHandle, TextEdit};
 use serde_json::json;
 
-use crate::line::{self, Context, Failed, Fleet, Found, Kept, Links, Now, Page, Placement, Shared, Stack, Trend};
+use crate::line::{self, Context, Failed, Fleet, Kept, Links, Now, Placement, Shared, Stack, Trend};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     Now,
-    Memory,
     Fleet,
     Tools,
     Context,
     Yoke,
 }
 
-pub const TABS: [(Tab, &str); 6] =
-    [(Tab::Now, "Now"), (Tab::Memory, "Memory"), (Tab::Fleet, "Fleet"), (Tab::Tools, "Tools"), (Tab::Context, "Context"), (Tab::Yoke, "Yoke")];
+pub const TABS: [(Tab, &str); 5] = [(Tab::Now, "Now"), (Tab::Fleet, "Fleet"), (Tab::Tools, "Tools"), (Tab::Context, "Context"), (Tab::Yoke, "Yoke")];
 
 pub const SPANS: [(&str, &str, u64); 3] = [("span-1h", "1 hour", 60), ("span-6h", "6 hours", 360), ("span-24h", "24 hours", 1440)];
-
-pub const KINDS: [(&str, &str, &str); 4] =
-    [("kind-all", "Everything", ""), ("kind-memory", "Memories", "memory"), ("kind-skill", "Skills", "skill"), ("kind-rule", "Rules", "rule")];
 
 pub struct Signal {
     pub shown: AtomicBool,
@@ -56,13 +51,6 @@ impl Signal {
     }
 }
 
-#[derive(Default)]
-pub struct Draft {
-    pub title: TextEdit,
-    pub text: TextEdit,
-    pub trouble: String,
-}
-
 pub struct Notice {
     pub line: String,
     pub undo: String,
@@ -78,12 +66,6 @@ pub struct Body {
     pub now: Option<Now>,
     pub trend: Trend,
     pub span: usize,
-    pub query: TextEdit,
-    pub kind: usize,
-    pub found: Found,
-    pub picked: Option<String>,
-    pub page: Option<Page>,
-    pub draft: Option<Draft>,
     pub notice: Option<Notice>,
     pub copied: bool,
     pub needs: TextEdit,
@@ -97,8 +79,6 @@ pub struct Body {
     pub context: Option<Context>,
     pub rules: crate::rules::Desk,
     pub team: crate::team::Desk,
-    pub landed: u64,
-    searches: u64,
     places: u64,
 }
 
@@ -114,12 +94,6 @@ impl Body {
             now: None,
             trend: Trend::default(),
             span: 0,
-            query: TextEdit::new(""),
-            kind: 0,
-            found: Found::default(),
-            picked: None,
-            page: None,
-            draft: None,
             notice: None,
             copied: false,
             needs: TextEdit::new(""),
@@ -133,8 +107,6 @@ impl Body {
             context: None,
             rules: crate::rules::Desk::default(),
             team: crate::team::Desk::default(),
-            landed: 0,
-            searches: 0,
             places: 0,
         }
     }
@@ -161,16 +133,12 @@ impl Body {
         .ok();
     }
 
-    pub fn go(&mut self, tab: Tab, tx: &mut Tx) {
+    pub fn go(&mut self, tab: Tab) {
         self.tab = tab;
         self.copied = false;
         self.notice = None;
         match tab {
             Tab::Now => self.signal.wake(),
-            Tab::Memory => {
-                self.search();
-                tx.focus("search", false);
-            }
             Tab::Fleet => {
                 self.later(
                     || line::simple::<Fleet>("fleet"),
@@ -215,103 +183,6 @@ impl Body {
         }
     }
 
-    pub fn search(&mut self) {
-        self.searches += 1;
-        let turn = self.searches;
-        let request = json!({ "ask": "recall", "query": self.query.text, "kind": KINDS[self.kind].2, "most": 1000 });
-        self.later(
-            move || line::ask::<Found>(request),
-            move |s, r| {
-                if s.searches != turn {
-                    return;
-                }
-                if let Ok(found) = r {
-                    let kept = s.picked.as_ref().is_some_and(|id| found.hits.iter().any(|h| &h.id == id));
-                    s.found = found;
-                    s.landed = turn;
-                    if !kept && s.draft.is_none() {
-                        s.pick(s.found.hits.first().map(|h| h.id.clone()));
-                    }
-                }
-            },
-        );
-    }
-
-    pub fn pick(&mut self, id: Option<String>) {
-        self.draft = None;
-        self.picked = id.clone();
-        let Some(id) = id else {
-            self.page = None;
-            return;
-        };
-        let wanted = id.clone();
-        self.later(
-            move || line::ask::<Page>(json!({ "ask": "read", "id": id })),
-            move |s, r| {
-                if s.picked.as_deref() == Some(wanted.as_str()) {
-                    s.page = r.ok();
-                }
-            },
-        );
-    }
-
-    pub fn step(&mut self, by: isize, tx: &mut Tx) {
-        if self.found.hits.is_empty() {
-            return;
-        }
-        let at = self.picked.as_ref().and_then(|id| self.found.hits.iter().position(|h| &h.id == id));
-        let next = at.map_or(0, |i| (i as isize + by).clamp(0, self.found.hits.len() as isize - 1) as usize);
-        let id = self.found.hits[next].id.clone();
-        tx.instant();
-        tx.scroll_into_view(id.clone());
-        self.pick(Some(id));
-    }
-
-    pub fn compose(&mut self, tx: &mut Tx) {
-        self.tab = Tab::Memory;
-        self.notice = None;
-        self.draft = Some(Draft::default());
-        tx.focus("draft-title", false);
-    }
-
-    pub fn keep(&mut self) {
-        let Some(draft) = &self.draft else { return };
-        let request = json!({ "ask": "remember", "title": draft.title.text, "text": draft.text.text });
-        self.later(
-            move || line::ask::<Kept>(request),
-            |s, r| match r {
-                Ok(kept) => {
-                    s.draft = None;
-                    s.query.clear();
-                    s.pick(Some(kept.id));
-                    s.search();
-                }
-                Err(Failed::Said(why)) => {
-                    if let Some(draft) = &mut s.draft {
-                        draft.trouble = why;
-                    }
-                }
-                Err(Failed::Away) => {}
-            },
-        );
-    }
-
-    pub fn forget(&mut self) {
-        let Some(page) = self.page.take() else { return };
-        self.picked = None;
-        self.later(
-            move || line::ask::<Kept>(json!({ "ask": "forget", "id": page.id })),
-            move |s, r| {
-                match r {
-                    Ok(kept) => s.notice = Some(Notice { line: format!("Forgot {}", page.title), undo: kept.old }),
-                    Err(Failed::Said(why)) => s.say(why),
-                    Err(Failed::Away) => {}
-                }
-                s.search();
-            },
-        );
-    }
-
     pub fn say(&mut self, line: impl Into<String>) {
         self.notice = Some(Notice { line: line.into(), undo: String::new() });
     }
@@ -321,11 +192,7 @@ impl Body {
         self.later(
             move || line::ask::<Kept>(json!({ "ask": "restore", "id": notice.undo })),
             |s, r| match r {
-                Ok(_) if s.tab == Tab::Context => crate::rules::open(s),
-                Ok(kept) => {
-                    s.pick(Some(kept.id));
-                    s.search();
-                }
+                Ok(_) => crate::rules::open(s),
                 Err(Failed::Said(why)) => s.say(why),
                 Err(Failed::Away) => {}
             },
@@ -411,12 +278,12 @@ impl Body {
         let Some(handle) = self.handle.clone() else { return };
         rune::task::spawn("start body", move || {
             let done = line::start();
-            handle.update(move |s, tx| {
+            handle.update(move |s, _| {
                 s.starting = false;
                 match done {
                     Ok(()) => {
                         s.away = false;
-                        s.go(s.tab, tx);
+                        s.go(s.tab);
                     }
                     Err(why) => s.trouble = why,
                 }
@@ -430,11 +297,6 @@ impl Body {
         self.now = line::simple("now").ok();
         self.away = self.now.is_none();
         self.trend = line::ask(json!({ "ask": "trend", "minutes": 60, "points": 120 })).unwrap_or_default();
-        self.found = line::ask(json!({ "ask": "recall", "query": self.query.text, "most": 1000 })).unwrap_or_default();
-        if let Some(first) = self.found.hits.first() {
-            self.picked = Some(first.id.clone());
-            self.page = line::ask(json!({ "ask": "read", "id": first.id })).ok();
-        }
         self.fleet = line::simple("fleet").unwrap_or_default();
         self.shared = line::simple("shared").unwrap_or_default();
         self.links = line::simple("links").unwrap_or_default();

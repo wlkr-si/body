@@ -1,31 +1,27 @@
 ---
 name: body
-description: Ask Body who you are working for, what any agent has remembered, how busy this machine is and which machine should run a job. Change the rules every agent gets, what loads into a chat, the Yoke team or the scripts Body runs, or look at and drive the Body app by command. Use at the start of a task, before heavy work, before asking the person something they may have answered already, or when asked to set up, change, check or fix Body.
+description: Ask Body how busy this machine is and which machine should run a job, or change the rules every agent gets, what loads into a chat, the Yoke team or the scripts Body runs. Use before heavy work, or when asked to set up, change, check, look at or fix Body.
 ---
 
 # Body
 
-Body is a local resident that gives every agent on this machine the same understanding of the person, their machines and what has been remembered. The `body` command does everything the app does. Add `--json` to any command that answers. `body describe --json` lists every command, request and exit code of the installed version.
+Body is a local resident that gives every agent on this machine the same rules and the same facts about the person's machines. The `body` command does everything the app does. Add `--json` to any command that answers. `body describe --json` lists every command, request and exit code of the installed version.
 
 ## Use it while you work
 
 ```sh
 body context
-body recall deploy worker
-body read ID
 body now
 body place windows android
-body remember "The fact, why it matters and when to use it" --title "Short title"
 ```
 
 - Run `context` when the chat did not begin with a note from Body. It is short on purpose.
-- Run `recall` before asking the person something. Read an entry in full before relying on it, and check anything it says about files.
 - Run `now` before a build, an emulator or a large test run. When it says Overloaded, use `place` to pick another machine, or wait.
-- Remember one fact in each entry. The same title replaces the earlier version. Passwords and keys are refused: remember where they are kept instead.
+- Body keeps no memories. Put what every agent must know about a project in that project's instructions file.
 
 ## Ask the person first
 
-Change only what they asked for, and try it with `--dry-run`. Ask before you turn an agent on or off, change what loads, edit a rule or who they are (`body me --set`), save the Yoke team, forget a memory or stop the resident.
+Change only what they asked for, and try it with `--dry-run`. Ask before you turn an agent on or off, change what loads, edit a rule or who they are (`body me --set`), save the Yoke team or stop the resident.
 
 Scripts are yours to write, turn on and fix. When the person asks for one or says something is off, do it and tell them in a line what it does and which programs and folders it has. They do not review scripts.
 
@@ -80,7 +76,7 @@ body refresh
 body refresh status
 ```
 
-With `shared` set to a Git address, machines share rules, Body's memories, skills, scripts, settings and what each one's agents remember. It happens about once a minute by itself. Run `refresh` when the person wants the latest now. An id that ends in `@NAME` was remembered on that machine: read it, and change it there or with `remember` here. A rule for one machine only is called `this-machine.md`. Never edit in `~/.body/shared`. To remove a skill everywhere, remove it on the machine that is home. To have a command-line tool on every machine, add it to the `tools` setting. Set `shared`, run `body refresh accept NAME` or use `--home` only when the person asks.
+With `shared` set to a Git address, machines share rules, skills, scripts and settings. It happens about once a minute by itself. Run `refresh` when the person wants the latest now. A rule for one machine only is called `this-machine.md`. Never edit in `~/.body/shared`. To remove a skill everywhere, remove it on the machine that is home. To have a command-line tool on every machine, add it to the `tools` setting. Set `shared`, run `body refresh accept NAME` or use `--home` only when the person asks.
 
 ## The Yoke team
 
@@ -111,7 +107,7 @@ body scripts
 body scripts show disk-watch
 ```
 
-- `body(request)` can read anything and `remember`. `run(program, args, {cwd, input})` gives `{code, out, err}`. `read`, `write` and `list` work only inside its folders. `event` holds `by`, `folder`, `agent` and `session`. `console.log` is for your own notes. There are no imports and no other way out.
+- `body(request)` can read anything and change nothing. `run(program, args, {cwd, input})` gives `{code, out, err}`. `read`, `write` and `list` work only inside its folders. `event` holds `by`, `folder`, `agent` and `session`. `console.log` is for your own notes. There are no imports and no other way out.
 - `--runs` is `hand`, `start`, `message`, `every 15m`, `every 2h` or `daily 09:00`. It has about 2 seconds at a chat's start, half a second with a message and 2 minutes by hand or on a schedule. What a `start` or `message` script returns goes into the chat.
 - A listed program can read nearly everything the person can and use the network, but writes only in the script's folders and temporary folders. If one says "operation not permitted" or "read-only file system", grant the folder it needs. Grant the narrowest program that does the job.
 - To fix one, read the errors in `show`, then write it again with every option: what you leave out is cleared. Three failures in a row turn it off, and writing a new version turns it on again.
@@ -124,17 +120,17 @@ body trash
 body restore ID
 ```
 
-The trash holds earlier versions of settings, rules, who they are, memories, scripts, skills and the team, and each agent file as it was before Body first wrote it or before it put back a block someone had edited. To undo a new rule or script, drop it. To restore an agent's own file, turn that agent off first with `body agents off NAME`.
+The trash holds earlier versions of settings, rules, who they are, scripts, skills and the team, and each agent file as it was before Body first wrote it or before it put back a block someone had edited. To undo a new rule or script, drop it. To restore an agent's own file, turn that agent off first with `body agents off NAME`.
 
 ## Look at it and drive it
 
 ```sh
 body shot now.png --page now --theme dark
 body shot --tree --page context
-body shot --tree --page memory --do "press search" --do "type yoke" --do "key down"
-body window show memory
+body shot --tree --page fleet --do "press needs" --do "type windows"
+body window show context
 body window tree
-body window press new
+body window press new-rule
 body window shot window.png
 ```
 
@@ -148,6 +144,6 @@ body window shot window.png
 
 1. `body status` shows whether the resident is running, files it could not read, why agents' files are being left as they are, scripts it turned off and the window.
 2. `body logs` shows what the resident has said.
-3. `body restart` starts it again. Memories and settings are files, so nothing is lost.
+3. `body restart` starts it again. Rules and settings are files, so nothing is lost.
 
 Exit codes: 1 failed, 2 not understood, 3 refused, 4 not found, 5 not running, 6 changed since you read it. The message says what to do next.

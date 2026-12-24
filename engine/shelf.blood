@@ -3,16 +3,11 @@ namespace body.engine
 pub struct Shelf {
     pub docs: Vec<body.Doc> = []
     priv stamps: Map<str, Mark> = Map.new()
-    priv folders: Map<str, str> = Map.new()
-    priv lists: Map<str, Vec<str>> = Map.new()
     priv round: u64 = 0
     priv looked: u64 = 0
-    priv salt: u64 = 0
     priv mark: u64 = 0
-    priv stirred: bool = false
     pub racks: Vec<Rack> = []
     pub unread: Vec<str> = []
-    pub missed: bool = false
 }
 
 pub struct Rack { pub folder: str, pub name: str, pub from: str }
@@ -21,7 +16,7 @@ pub struct Rack { pub folder: str, pub name: str, pub from: str }
 priv struct Mark { stamp: u64, round: u64 }
 
 @derive(Copy, Eq)
-priv enum Shape { Own, Claude, Groups, Sections, Skill, Rule, Note, Far }
+priv enum Shape { Skill, Rule }
 
 priv const FRESH: u64 = 1_500_000_000
 
@@ -30,23 +25,13 @@ pub fn Shelf.refresh(mut s: Shelf, home: Home, force: bool) needs { std.sys.Fs, 
     if !force && s.looked > 0 && now.saturating_sub(s.looked) < FRESH { return }
     s.looked = now
     s.round += 1
-    s.lists = Map.new()
     s.unread = []
-    s.missed = false
     if s.mark != home.mark {
         s.mark = home.mark
         s.racks = racks(home)
         for d in s.docs { if d.kind is .Rule { let _ = s.stamps.remove(d.path) } }
         s.docs.retain({ d => !(d.kind is .Rule) })
     }
-    s.folder_of(home, "${home.root}/memory", .Own, "Body", "")
-    let projects = "${home.user}/.claude/projects"
-    for e in s.listed(projects) {
-        if !(e.kind is .Dir) { continue }
-        s.folder_of(home, "$projects/${e.name}/memory", .Claude, "Claude Code", e.name)
-    }
-    s.one(home, "${home.user}/.codex/memories/MEMORY.md", .Groups, "Codex", "")
-    s.one(home, "${home.user}/.codex/memories/memory_summary.md", .Sections, "Codex", "")
     for dir in [".claude/skills", ".agents/skills", ".codex/skills", ".config/opencode/skills", ".gemini/skills"] {
         let base = "${home.user}/$dir"
         for e in entries(base) {
@@ -71,13 +56,14 @@ pub fn Shelf.refresh(mut s: Shelf, home: Home, force: bool) needs { std.sys.Fs, 
     s.unread.truncate(unread)
     for source in home.config.sources {
         let path = home.full(source.path)
-        if source.kind == "rule" && !path.ends_with(".md") { continue }
-        let shape: Shape = match source.kind { "rule" => .Rule, "skill" => .Skill, _ => .Note }
+        let single = path.ends_with(".md")
+        let shape: Shape = match source.kind { "rule" => .Rule, "skill" => .Skill, _ => continue }
+        if shape is .Rule && !single { continue }
         let from = if source.from.is_empty() { leaf(path) } else { source.from.clone() }
-        if path.ends_with(".md") { s.one(home, path, shape, from, "") } else { s.folder_of(home, path, shape, from, "") }
+        if single { s.one(home, path, shape, from, "") } else {
+            for e in entries(path) { if !e.hidden && e.name.ends_with(".md") && e.name != "MEMORY.md" { s.one(home, "$path/${e.name}", shape, from, "") } }
+        }
     }
-    let others = others(home)
-    for m in others { s.folder_of(home, "${home.root}/shared/machines/$m/memory", .Far, "", m) }
     let round = s.round
     let gone: Vec<str> = []
     s.stamps.for_each({ path, mark => if mark.round != round { gone.push(path.clone()) } })
@@ -85,32 +71,6 @@ pub fn Shelf.refresh(mut s: Shelf, home: Home, force: bool) needs { std.sys.Fs, 
         let _ = s.stamps.remove(path)
         s.docs.retain({ d => d.path != path })
     }
-    if !others.is_empty() && (s.stirred || !gone.is_empty()) { s.tell_apart(others) }
-    s.stirred = false
-}
-
-priv fn Shelf.tell_apart(mut s: Shelf, others: Vec<str>) {
-    let taken: Set<str> = Set.new()
-    for d in s.docs { if d.far.is_empty() { let _ = taken.insert(d.id.clone()) } }
-    for m in others {
-        for d in mut s.docs {
-            if d.far != m { continue }
-            let own = if d.id.ends_with("@$m") { body.part(d.id, 0, d.id.len() - m.len() - 1) } else { d.id.clone() }
-            d.id = if taken.contains(own) { "$own@$m" } else { own }
-            let _ = taken.insert(d.id.clone())
-        }
-    }
-}
-
-priv fn Shelf.far(mut s: Shelf, home: Home, path: str, text: str, when: u64, machine: str) {
-    let front = body.Front.read(text)
-    let id = field(text, "id: ")
-    let folder = field(text, "folder: ")
-    if !id.contains("/") || ["body/", "rule/", "skill/", "part/", "script/"].any({ k => id.starts_with(k) }) { return }
-    s.add(body.Doc {
-        id, kind: .Memory, from: "${field(text, "from: ")} on $machine", sort: front.sort, title: front.name, about: front.about, text: front.body, project: front.project,
-        folder: if folder.is_empty() { "" } else { home.full(folder) }, path: path.clone(), changed: std.num.parse_u64(field(text, "changed: ")) ?? when, far: machine.clone(),
-    })
 }
 
 pub fn Shelf.id_at(s: Shelf, path: str) -> str {
@@ -118,66 +78,27 @@ pub fn Shelf.id_at(s: Shelf, path: str) -> str {
     ""
 }
 
-priv fn Shelf.folder_of(mut s: Shelf, home: Home, dir: str, shape: Shape, from: str, hint: str) needs { std.sys.Fs } {
-    s.salt = stamp("$dir/MEMORY.md")
-    defer s.salt = 0
-    for e in s.listed(dir) {
-        if e.hidden || !e.name.ends_with(".md") || e.name == "MEMORY.md" { continue }
-        s.one(home, "$dir/${e.name}", shape, from, hint)
-    }
-}
-
-priv fn Shelf.listed(mut s: Shelf, dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
-    try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { kind, .. } => {
-        if !(kind is .NotFound) { s.missed = true }
-        []
-    } }
-}
-
-priv fn gone(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.len == std.u64.MAX } catch { std.sys.IoError { kind, .. } => kind is .NotFound } }
-
 priv fn Shelf.one(mut s: Shelf, home: Home, path: str, shape: Shape, from: str, hint: str) needs { std.sys.Fs } {
-    let own = stamp(path)
-    if own == 0 {
-        if !(shape is .Rule) && !(shape is .Skill) && !gone(path) { s.missed = true }
-        return
-    }
-    let now = own.wrapping_add(s.salt.wrapping_mul(17))
+    let now = stamp(path)
+    if now == 0 { return }
     let round = s.round
     if s.stamps.get_view(path) is .Some(old) {
         let same = old.stamp == now
         s.stamps.insert(path.clone(), Mark { stamp: now, round })
         if same { return }
         s.docs.retain({ d => d.path != path })
-        s.stirred = true
-    } else {
-        s.stirred = true
-        s.stamps.insert(path.clone(), Mark { stamp: now, round })
-    }
+    } else { s.stamps.insert(path.clone(), Mark { stamp: now, round }) }
     let text = try { std.text.from_utf8_lossy(std.sys.Fs.read_regular_bounded(path, MOST_FILE)?.view_of()) } catch { std.sys.IoError { kind, .. } => {
         let _ = s.stamps.remove(path)
-        if shape is .Rule && !(kind is .IsDir) { s.unread.push(path.clone()) } else if !(shape is .Skill) && !(kind is .IsDir) { s.missed = true }
+        if shape is .Rule && !(kind is .IsDir) { s.unread.push(path.clone()) }
         return
     } }
     let when = changed(path)
     match shape {
-        .Own => s.own(home, path, text, when),
-        .Claude => s.claude(home, path, text, when, hint),
-        .Groups => s.groups(home, path, text, when),
-        .Sections => s.sections(path, text, when),
         .Skill => s.skill(path, text, when, hint),
         .Rule => s.rule(home, path, text, when, from, hint),
-        .Far => s.far(home, path, text, when, hint),
-        .Note => {
-            let front = body.Front.read(text)
-            let name = leaf(path).replace(".md", "")
-            let title = if front.name.is_empty() { name.clone() } else { front.name.clone() }
-            s.add(body.Doc { id: "${body.slug(from)}/$name", kind: .Memory, from: from.clone(), sort: front.sort, title, about: front.about, text: front.body, path: path.clone(), changed: when })
-        }
     }
 }
-
-priv fn Shelf.add(mut s: Shelf, move d: body.Doc) { s.docs.push(d.ready()) }
 
 priv fn title_of(name: str) -> str {
     let spaced = name.replace("-", " ").replace("_", " ").trim()
@@ -185,148 +106,6 @@ priv fn title_of(name: str) -> str {
     let out = std.text.ascii_upper_str(body.part(spaced, 0, spaced.floor_char_boundary(1)))
     out.push(body.part(spaced, spaced.floor_char_boundary(1), spaced.len()))
     out
-}
-
-priv fn listed_as(path: str, name: str) -> str needs { std.sys.Fs } {
-    let mark = "]($name.md)"
-    for line in text_of("${above(path)}/MEMORY.md").lines() {
-        let end = line.find(mark) ?? 0
-        let from = line.find("[") ?? line.len()
-        if end > from + 1 { return body.part(line, from + 1, end) }
-    }
-    title_of(name)
-}
-
-priv fn Shelf.own(mut s: Shelf, home: Home, path: str, text: str, when: u64) {
-    let front = body.Front.read(text)
-    let name = leaf(path).replace(".md", "")
-    let title = if front.name.is_empty() { title_of(name) } else { front.name.clone() }
-    s.add(body.Doc {
-        id: "body/$name", kind: .Memory, from: "Body", sort: front.sort, title, about: front.about, text: front.body,
-        project: leaf(front.project), folder: home.full(front.project), path: path.clone(), changed: when, own: true,
-    })
-}
-
-priv fn Shelf.claude(mut s: Shelf, home: Home, path: str, text: str, when: u64, hint: str) needs { std.sys.Fs } {
-    let front = body.Front.read(text)
-    let name = leaf(path).replace(".md", "")
-    let folder = s.unfold("${home.user}/.claude/projects", hint)
-    let project = if folder.is_empty() { if hint.contains("scratch") { "scratch" } else { leaf(hint.replace("-", "/")) } } else { project_of(home, folder) }
-    let place = if project == "scratch" { body.slug(if folder.is_empty() { hint } else { leaf(folder) }) } else { body.slug(project) }
-    s.add(body.Doc {
-        id: "claude/$place/$name", kind: .Memory, from: "Claude Code", sort: front.sort, title: listed_as(path, name),
-        about: front.about, text: front.body, project, folder, path: path.clone(), changed: when,
-    })
-}
-
-priv fn folded(name: str) -> str {
-    let out: str = ""
-    for i in 0..name.len() {
-        let c = name.byte(i)
-        if c < 128 && std.text.is_ascii_alnum(c) { out.push_byte(c) } else { out.push("-") }
-    }
-    out
-}
-
-priv fn told_folder(projects: str, encoded: str) -> str needs { std.sys.Fs } {
-    let mark = "\"cwd\":\""
-    for e in entries("$projects/$encoded") {
-        if !e.name.ends_with(".jsonl") { continue }
-        let b = std.bytes.Bytes.new()
-        try {
-            let fd = std.sys.Fs.open("$projects/$encoded/${e.name}", .ReadNonBlock)?
-            defer std.sys.Fs.close_quiet(move fd)
-            if !(std.sys.Fs.stat_fd(fd)?.kind is .File) { continue }
-            let _ = std.sys.Fs.read_at(fd, 0, 65536, mut b)?
-        } catch { std.sys.IoError { .. } => continue }
-        let text = std.text.from_utf8_lossy(b.view_of())
-        let at = text.find(mark) ?? text.len()
-        if at == text.len() { continue }
-        let folder = body.part(text, at + mark.len(), text.find_from("\"", at + mark.len()) ?? text.len())
-        if folded(folder) == encoded { return folder }
-    }
-    ""
-}
-
-priv fn guessed_folder(projects: str, dir: str, encoded: str, at: u64) -> str needs { std.sys.Fs } {
-    let told = told_folder(projects, encoded)
-    if !told.is_empty() || at >= encoded.len() { return if told.is_empty() { dir.clone() } else { told } }
-    let rest = body.part(encoded, at + 1, encoded.len())
-    let tree = rest.find("--claude-worktrees-") ?? rest.len()
-    let name = body.part(rest, if rest.starts_with("dev-") && tree > 4 { 4 } else { 0 }, tree)
-    "$dir/$name"
-}
-
-priv fn Shelf.unfold(mut s: Shelf, projects: str, encoded: str) -> str needs { std.sys.Fs } {
-    if s.folders.get_view(encoded) is .Some(known) { return known.to_owned() }
-    let found = s.walk(projects, "", encoded, 0, 0)
-    let real = origin(found)
-    let folder = if real.is_empty() { found } else { real }
-    s.folders.insert(encoded.clone(), folder.clone())
-    folder
-}
-
-priv fn Shelf.names(mut s: Shelf, dir: str) -> Vec<str> needs { std.sys.Fs } {
-    if s.lists.get_view(dir) is .Some(known) { return known.to_owned() }
-    let names = [e.name.clone() for e in entries(if dir.is_empty() { "/" } else { dir }) if !(e.kind is .File)]
-    s.lists.insert(dir.clone(), names.clone())
-    names
-}
-
-priv fn Shelf.walk(mut s: Shelf, projects: str, dir: str, encoded: str, at: u64, depth: u64) -> str needs { std.sys.Fs } {
-    if at >= encoded.len() { return dir.clone() }
-    if depth > 16 || encoded.byte(at) != '-' { return "" }
-    for name in s.names(dir) {
-        let want = folded(name)
-        let end = at + 1 + want.len()
-        if !std.text.matches_at(encoded, at + 1, want) { continue }
-        if end < encoded.len() && encoded.byte(end) != '-' { continue }
-        let next = "$dir/$name"
-        let found = if left_alone(next) { guessed_folder(projects, next, encoded, end) } else { s.walk(projects, next, encoded, end, depth + 1) }
-        if !found.is_empty() { return found }
-    }
-    ""
-}
-
-priv fn field(text: str, key: str) -> str {
-    for line in text.lines() {
-        if line.starts_with(key) { return body.part(line, key.len(), line.len()).trim() }
-    }
-    ""
-}
-
-priv fn Shelf.groups(mut s: Shelf, home: Home, path: str, text: str, when: u64) needs { std.sys.Fs } {
-    let mark = "# Task Group: "
-    let at = if text.starts_with(mark) { 0 } else { (text.find("\n$mark") ?? text.len()) + 1 }
-    while at < text.len() {
-        let next = (text.find_from("\n$mark", at) ?? text.len())
-        let block = body.part(text, at, next)
-        at = next + 1
-        let title = field(block, mark)
-        if title.is_empty() { continue }
-        let applies = field(block, "applies_to:")
-        let from = applies.find("cwd=") ?? applies.len()
-        let folder: str = ""
-        if from < applies.len() {
-            let stop = applies.find_from(";", from) ?? applies.len()
-            folder = body.part(applies, from + 4, stop).trim()
-        }
-        let project = project_of(home, folder)
-        let real = origin(folder)
-        s.add(body.Doc {
-            id: "codex/${body.slug(title)}", kind: .Memory, from: "Codex", sort: "project", title, about: field(block, "scope:"), text: block,
-            project, folder: if real.is_empty() { folder } else { real }, path: path.clone(), changed: dated(block, when),
-        })
-    }
-}
-
-priv fn dated(block: str, fallback: u64) -> u64 {
-    let key = "updated_at="
-    let at = block.find(key) ?? block.len()
-    if at + key.len() + 20 > block.len() { return fallback }
-    let from = at + key.len()
-    let end = block.find_from(",", from) ?? block.len()
-    try { std.time.parse_rfc3339(body.part(block, from, std.num.min(end, block.len())))?.ns.to_u64() / 1_000_000_000 } catch { std.Malformed { .. } => fallback }
 }
 
 pub fn project_of(home: Home, folder: str) -> str needs { std.sys.Fs } {
@@ -344,24 +123,12 @@ pub fn project_of(home: Home, folder: str) -> str needs { std.sys.Fs } {
     leaf(folder)
 }
 
-priv fn Shelf.sections(mut s: Shelf, path: str, text: str, when: u64) {
-    let at = (text.find("\n## ") ?? text.len()) + 1
-    while at < text.len() {
-        let next = text.find_from("\n## ", at) ?? text.len()
-        let block = body.part(text, at, next)
-        at = next + 1
-        let title = field(block, "## ")
-        if title.starts_with("What's in Memory") || title.is_empty() { continue }
-        s.add(body.Doc { id: "codex/summary/${body.slug(title)}", kind: .Memory, from: "Codex", sort: "user", title: "Codex: $title", about: "", text: block, path: path.clone(), changed: when })
-    }
-}
-
 priv fn Shelf.skill(mut s: Shelf, path: str, text: str, when: u64, hint: str) {
     let front = body.Front.read(text)
     let name = if !front.name.is_empty() { front.name.clone() } else if hint.is_empty() { leaf(above(path)) } else { hint.clone() }
     let id = "skill/$name"
     for d in s.docs { if d.id == id { return } }
-    s.add(body.Doc { id, kind: .Skill, from: "Skills", title: name, about: front.about, text: front.body, path: path.clone(), changed: when })
+    s.docs.push(body.Doc { id, kind: .Skill, from: "Skills", title: name, about: front.about, text: front.body, path: path.clone(), changed: when })
 }
 
 priv fn racks(home: Home) -> Vec<Rack> needs { std.sys.Fs } {
@@ -417,7 +184,7 @@ priv fn Shelf.rule(mut s: Shelf, home: Home, path: str, text: str, when: u64, fr
     let title = if !front.name.is_empty() { front.name.clone() } else { body.heading(front.body) }
     let id = rule_id(if kept || !hint.is_empty() { hint } else { leaf(above(path)) }, name)
     if s.docs.any({ d => d.id == id }) { id = "$id-${spread(path)}" }
-    s.add(body.Doc {
+    s.docs.push(body.Doc {
         id, kind: .Rule, from: from.clone(), title: if title.is_empty() { title_of(name.replace(".md", "")) } else { title },
         about: if front.about.is_empty() { body.opening(front.body) } else { front.about.clone() }, text: front.body, path: path.clone(), changed: when,
     })

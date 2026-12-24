@@ -1,36 +1,24 @@
 namespace body
 
 @derive(Copy, Eq)
-pub enum Kind { Memory, Skill, Rule }
+pub enum Kind { Skill, Rule }
 
-pub fn Kind.name(k: Kind) -> str { match k { .Memory => "memory", .Skill => "skill", .Rule => "rule" } }
-
-pub fn Kind.parse(s: str) -> Option<Kind> {
-    match s { "memory" => .Some(.Memory), "skill" => .Some(.Skill), "rule" => .Some(.Rule), _ => .None }
-}
+pub fn Kind.name(k: Kind) -> str { match k { .Skill => "skill", .Rule => "rule" } }
 
 pub struct Doc {
     pub id: str
     pub kind: Kind
     pub from: str
-    pub sort: str = ""
     pub title: str
     pub about: str = ""
     pub text: str
-    pub project: str = ""
-    pub folder: str = ""
     pub path: str
     pub changed: u64 = 0
-    pub own: bool = false
-    pub far: str = ""
-    pub low: str = ""
 }
 
 pub struct Front {
     pub name: str = ""
     pub about: str = ""
-    pub sort: str = ""
-    pub project: str = ""
     pub body: str
 }
 
@@ -75,8 +63,6 @@ pub fn Front.read(text: str) -> Front {
             "description" => {
                 if value.starts_with(">") || value.starts_with("|") { block = key } else { out.about = value }
             }
-            "type" => out.sort = value,
-            "project" => out.project = value,
             _ => {}
         }
     }
@@ -138,20 +124,6 @@ pub fn slug(s: str) -> str {
         }
     }
     if out.is_empty() { "note" } else { out }
-}
-
-pub fn Doc.ready(move d: Doc) -> Doc {
-    let low = std.text.ascii_lower_str(d.title)
-    low.push("\n")
-    low.push(std.text.ascii_lower_str(d.id))
-    low.push("\n")
-    low.push(std.text.ascii_lower_str(d.about))
-    low.push("\n")
-    low.push(std.text.ascii_lower_str(d.project))
-    low.push("\n\n")
-    low.push(std.text.ascii_lower_str(d.text))
-    d.low = low
-    d
 }
 
 pub fn within(folder: str, path: str) -> bool {

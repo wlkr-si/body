@@ -13,7 +13,7 @@ mod view;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-use rune::{App, AppHandle, AppSpec, Key, KeyEvent, MenuItem, Titlebar, Tx};
+use rune::{App, AppHandle, AppSpec, Key, KeyEvent, Titlebar, Tx};
 use serde_json::json;
 
 use state::{Body, Signal, TABS, Tab};
@@ -30,21 +30,14 @@ static FONTS: &[&[u8]] = &[
 
 fn keys(s: &mut Body, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
-        Key::Command(n @ '1'..='6') => {
+        Key::Command(n @ '1'..='5') => {
             tx.instant();
-            s.go(TABS[n as usize - '1' as usize].0, tx);
+            s.go(TABS[n as usize - '1' as usize].0);
         }
-        Key::Command('f') => {
-            tx.instant();
-            s.go(Tab::Memory, tx);
-        }
-        Key::Command('n') => s.compose(tx),
+        Key::Command('n') if s.tab == Tab::Context && s.rules.sheet.is_none() => rules::compose(s, tx),
         Key::Command('s') if s.tab == Tab::Context && s.rules.sheet.is_some() => rules::save(s, tx),
         Key::Command('s') if s.tab == Tab::Yoke => team::save(s),
         Key::Command('w') => tx.close_window(),
-        Key::Down if s.tab == Tab::Memory && s.draft.is_none() => s.step(1, tx),
-        Key::Up if s.tab == Tab::Memory && s.draft.is_none() => s.step(-1, tx),
-        Key::Escape if s.draft.is_some() => s.draft = None,
         Key::Escape if s.notice.is_some() => s.notice = None,
         _ => return false,
     }
@@ -114,16 +107,11 @@ fn main() {
         on_key: Some(keys),
         scenes: &[
             ("now", |s| s.tab = Tab::Now),
-            ("memory", |s| s.tab = Tab::Memory),
             ("fleet", |s| s.tab = Tab::Fleet),
             ("tools", |s| s.tab = Tab::Tools),
             ("context", |s| s.tab = Tab::Context),
             ("yoke", |s| s.tab = Tab::Yoke),
             ("away", |s| s.away = true),
-            ("compose", |s| {
-                s.tab = Tab::Memory;
-                s.draft = Some(state::Draft::default());
-            }),
             ("me", |s| {
                 s.tab = Tab::Context;
                 rules::begin(s, rules::ME);
@@ -154,8 +142,7 @@ fn main() {
             if let Some(app) = &s.handle {
                 app.set_dock_icon(false);
             }
-        })
-        .menu_item(MenuItem::new("New Memory", |s: &mut Body, tx: &mut Tx| s.compose(tx)).id("new").menu("File"));
+        });
     let app = if quiet { app.accessory().windowless() } else { app };
     let handle = app.handle();
     let slot: tray::Slot = Arc::new(Mutex::new(None));

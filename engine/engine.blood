@@ -35,20 +35,17 @@ priv const MOST_SLIPS: u64 = 20
 @derive(std.Json)
 pub struct Request {
     pub ask: str
-    pub query: str = ""
     pub kind: str = ""
     pub id: str = ""
     pub folder: str = ""
     pub text: str = ""
     pub title: str = ""
     pub about: str = ""
-    pub sort: str = ""
     pub key: str = ""
     pub value: str = ""
     pub needs: Vec<str> = []
     pub heavy: bool = false
     pub fresh: bool = false
-    pub most: u64 = 0
     pub minutes: u64 = 60
     pub points: u64 = 60
     pub dry: bool = false
@@ -90,25 +87,15 @@ pub struct Context {
 }
 
 @derive(std.Json)
-pub struct Found {
-    pub hits: Vec<body.Hit>
-    pub total: u64
-    pub micros: u64
-}
-
-@derive(std.Json)
 pub struct Page {
     pub id: str
     pub kind: str
     pub from: str
-    pub sort: str
     pub title: str
     pub about: str
     pub text: str
-    pub project: str
     pub path: str
     pub changed: u64
-    pub own: bool
 }
 
 @derive(std.Json)
@@ -146,12 +133,12 @@ pub fn Engine.open(resident: bool) -> Engine needs { Outside } {
         home, tools, shelf: Shelf {}, net: Net {}, watch: Watch {}, samples: std.VecDeque.new(), resident, fixed,
         host: body.part(host, 0, cut), path: std.sys.Env.var("PATH") ?? "/usr/bin:/bin", saved: std.bytes.Bytes.new(), started: std.sys.Clock.wall().ns.to_u64() / 1_000_000_000,
     }
-    e.recall_samples()
+    e.load_samples()
     e.look()
     e
 }
 
-priv fn Engine.recall_samples(mut e: Engine) needs { std.sys.Fs } {
+priv fn Engine.load_samples(mut e: Engine) needs { std.sys.Fs } {
     let old = std.sys.Fs.read("${e.home.root}/run/pulse") ?? []
     let whole = old.len() / body.SAMPLE
     for i in whole.saturating_sub(MOST_SAMPLES)..whole { e.samples.push_back(body.Sample.read(old, i * body.SAMPLE)) }
@@ -302,38 +289,17 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
             e.settle()
             std.json.encode(body.place(e.machines(), [n.trim() for n in r.needs if !n.trim().is_empty()], r.heavy))
         }
-        "recall" => {
-            let kind = body.Kind.parse(r.kind)
-            if !r.kind.is_empty() && kind is .None { fail Refused { why: "kind is memory, skill or rule, not '${r.kind}'.", code: "usage" } }
-            e.shelf.refresh(e.home, r.fresh)
-            let began = std.sys.Clock.now()
-            let spot = if r.folder.is_empty() { "" } else { e.home.full(r.folder) }
-            let real = origin(spot)
-            let (hits, total) = e.recalled(body.Ask { query: r.query.clone(), kind, folder: if real.is_empty() { spot } else { real }, most: if r.most == 0 { 8 } else { std.num.min(r.most, 1000) } })
-            std.json.encode(Found { total, hits, micros: (std.sys.Clock.now() - began) / 1000 })
-        }
         "read" => {
             if e.part_page(r.id) is .Some(page) { return std.json.encode(page) }
             e.shelf.refresh(e.home, false)
             for d in e.shelf.docs {
                 if d.id != r.id { continue }
                 return std.json.encode(Page {
-                    id: d.id.clone(), kind: d.kind.name(), from: d.from.clone(), sort: d.sort.clone(), title: d.title.clone(), about: body.veil(d.about),
-                    text: body.veil(d.text), project: d.project.clone(), path: d.path.clone(), changed: d.changed, own: d.own,
+                    id: d.id.clone(), kind: d.kind.name(), from: d.from.clone(), title: d.title.clone(), about: body.veil(d.about),
+                    text: body.veil(d.text), path: d.path.clone(), changed: d.changed,
                 })
             }
-            fail Refused { why: "Nothing is stored as '${r.id}'. Use recall to find an id.", code: "not-found" }
-        }
-        "remember" => {
-            let folder = if r.folder.is_empty() { "" } else { e.home.full(r.folder) }
-            let kept = remember(e.home, Note { text: r.text.clone(), title: r.title.clone(), about: r.about.clone(), sort: r.sort.clone(), folder }, r.dry)?
-            e.shelf.refresh(e.home, true)
-            std.json.encode(kept)
-        }
-        "forget" => {
-            let kept = forget(e.home, r.id, r.dry)?
-            e.shelf.refresh(e.home, true)
-            std.json.encode(kept)
+            fail Refused { why: "There is no rule or skill called '${r.id}'. Use rules to find an id.", code: "not-found" }
         }
         "me" => std.json.encode(read_me(e.home)?),
         "set-me" => std.json.encode(set_me(e.home, r.text, r.dry)?),

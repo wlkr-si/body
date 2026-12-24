@@ -39,12 +39,12 @@ jobs:
       - run: |
           export HOME="$PWD/examples/home"
           build/body now
-          build/body recall seam | grep contour-seams
+          build/body context --live | grep 'of disk free'
           build/body place windows android | grep -v 'No machine' | grep thinkpad
           build/body context | grep 'Robin Vale'
           build/body me | grep 'Robin Vale'
           build/body describe --json | grep '"exit":4'
-          build/body remember 'Tea is at four' --title Tea --dry-run --json | grep '"dry":true'
+          build/body read rule/writing | grep -i writing
           build/body read nope --json && exit 1 || test $? -eq 4
           build/body settings get machines.attic.cores --json | grep '"value":16'
           build/body settings set machines.attic.cores 24 --dry-run --json | grep '"changed":true'

@@ -60,7 +60,7 @@ fn turn(app: &AppHandle<Body>, id: &str) {
     let page = id.split(':').next().unwrap_or_default();
     if let Some((tab, _)) = TABS.iter().find(|(_, name)| name.eq_ignore_ascii_case(page)) {
         let tab = *tab;
-        app.update(move |s, tx| s.go(tab, tx));
+        app.update(move |s, _| s.go(tab));
     }
     present(app);
 }

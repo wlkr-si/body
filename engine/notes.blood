@@ -34,53 +34,8 @@ pub struct Binned {
 @derive(std.Json)
 pub struct Trash { pub items: Vec<Binned> }
 
-pub struct Note {
-    pub text: str
-    pub title: str = ""
-    pub about: str = ""
-    pub sort: str = ""
-    pub folder: str = ""
-}
-
 priv const MOST: u64 = 65536
-pub const SECRET: str = "This looks like it contains a password or key. Body does not store secrets. Keep it in a password manager and remember where it is."
-
-priv fn flat(s: str) -> str { s.replace("\n", " ").replace("\r", " ").trim() }
-
-pub fn remember(home: Home, note: Note, dry: bool) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
-    let text = note.text.trim()
-    if text.is_empty() { fail Refused { why: "There is nothing to remember. Pass text.", code: "usage" } }
-    if text.len() > MOST { fail Refused { why: "A memory holds up to 64 KB. Keep one fact in each." } }
-    if body.veil(text) != text || body.veil(note.title) != note.title || body.veil(note.about) != note.about { fail Refused { why: SECRET } }
-    let title = if note.title.trim().is_empty() { body.shorten(flat(body.first_line(text)), 72) } else { body.shorten(flat(note.title), 120) }
-    if title.is_empty() { fail Refused { why: "Give this memory a title.", code: "usage" } }
-    let about = if note.about.trim().is_empty() { body.shorten(flat(body.first_line(text)), 200) } else { body.shorten(flat(note.about), 300) }
-    let sort = if note.sort.is_empty() { "fact" } else { flat(note.sort) }
-    let name = body.slug(title)
-    let path = "${home.root}/memory/$name.md"
-    let out = "---\nname: ${std.json.encode(title)}\ndescription: ${std.json.encode(about)}\ntype: $sort\n"
-    if !note.folder.is_empty() { out.push("project: ${std.json.encode(home.short(note.folder))}\n") }
-    out.push("---\n\n$text\n")
-    let was = whole_file(home, path)?
-    let replaced = was.there
-    if replaced && was.text == out { return Kept { id: "body/$name", path, changed: false, dry } }
-    if dry { return Kept { id: "body/$name", path, replaced, dry } }
-    let old = save_whole(home, path, was, out, Outer { was: "body/$name", title, path: path.clone() }, "$name-", "md")?
-    Kept { id: "body/$name", path, replaced, old }
-}
-
-pub fn forget(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
-    if !id.starts_with("body/") { fail Refused { why: "Body only forgets what it was told to remember. '$id' belongs to another app; edit its file instead." } }
-    let name = body.part(id, 5, id.len())
-    if name != body.slug(name) { fail Refused { why: "'$id' is not a memory id.", code: "usage" } }
-    let path = "${home.root}/memory/$name.md"
-    if stamp(path) == 0 { fail Refused { why: "There is no memory called '$id'.", code: "not-found" } }
-    if dry { return Kept { id: id.clone(), path, dry } }
-    let old = set_aside(home, Outer { was: id.clone(), title: name.clone(), path: path.clone() }, "$name-", "md")?
-    Ledger.release(home, id)
-    note_drop(home, path)
-    Kept { id: id.clone(), path, old }
-}
+pub const SECRET: str = "This looks like it contains a password or key. Body does not store secrets. Keep it in a password manager and say where it is instead."
 
 pub fn me(home: Home) -> Me needs { std.sys.Fs } {
     let path = "${home.root}/me.md"
@@ -163,31 +118,24 @@ priv fn binned(home: Home, id: str) -> Option<(Binned, str, str)> needs { std.sy
     if script_binned(home, id) is .Some(found) { return .Some(found) }
     if skill_binned(home, id) is .Some(found) { return .Some(found) }
     let dot = id.find(".") ?? 0
-    let cut = if dot > 0 { dot } else { id.rfind("-") ?? 0 }
-    if cut == 0 { return .None }
-    let name = body.part(id, 0, cut)
+    if dot == 0 { return .None }
+    let name = body.part(id, 0, dot)
     if name != body.slug(name) { return .None }
-    let at = std.num.parse_u64(id[cut + 1..]) ?? 0
+    let at = std.num.parse_u64(id[dot + 1..]) ?? 0
     if at == 0 { return .None }
-    if dot > 0 && name == OUTSIDE {
+    if name == OUTSIDE {
         let .Some(o) = outer(home, id) else { return .None }
         let path = "${home.root}/trash/$id.${ending(o.path)}"
         if stamp(path) == 0 { return .None }
         return .Some((Binned { id: id.clone(), was: o.was, title: o.title, at: at / 1000, path }, o.path, ending(o.path)))
     }
-    if dot > 0 {
-        for w in wholes() {
-            if w.stem != name { continue }
-            let path = "${home.root}/trash/$id.${w.kind}"
-            if stamp(path) == 0 { return .None }
-            return .Some((Binned { id: id.clone(), was: w.was.clone(), title: w.title.clone(), at: at / 1000, path }, if w.stem == "team" { yoke_file(home, w.file) } else { "${home.root}/${w.file}" }, w.kind.clone()))
-        }
-        return binned_file(home, name, id, at)
+    for w in wholes() {
+        if w.stem != name { continue }
+        let path = "${home.root}/trash/$id.${w.kind}"
+        if stamp(path) == 0 { return .None }
+        return .Some((Binned { id: id.clone(), was: w.was.clone(), title: w.title.clone(), at: at / 1000, path }, if w.stem == "team" { yoke_file(home, w.file) } else { "${home.root}/${w.file}" }, w.kind.clone()))
     }
-    let path = "${home.root}/trash/$id.md"
-    if stamp(path) == 0 { return .None }
-    let title = body.Front.read(text_of(path)).name
-    .Some((Binned { id: id.clone(), was: "body/$name", title: if title.is_empty() { name.clone() } else { title }, at: at / 1000, path }, "${home.root}/memory/$name.md", "md"))
+    binned_file(home, name, id, at)
 }
 
 pub fn trash(home: Home) -> Trash needs { std.sys.Fs } {
@@ -240,7 +188,7 @@ pub fn restore(home: Home, id: str, dry: bool) -> Kept needs { std.sys.Fs, std.s
     if !agent.is_empty() && stamp(above(at)) == 0 { fail Refused { why: "${home.short(above(at))} is not there, and Body does not create it.", code: "not-found" } }
     let done = try {
         ready(home)?
-        let stem = body.part(id, 0, (id.rfind(if id.contains(".") { "." } else { "-" }) ?? 0) + 1)
+        let stem = body.part(id, 0, (id.rfind(".") ?? 0) + 1)
         let old = if here { bin(home, at, was, Outer { was: o.was.clone(), title: o.title.clone(), path: path.clone(), link }, stem, kind)? } else { "" }
         if !was.there { std.sys.Fs.make_dir_all(above(at))? }
         let written = same(was, back) || write_over(home, at, was, b.path, back.raw)?

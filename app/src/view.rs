@@ -9,7 +9,7 @@ fn bar(s: &Body, k: Look, cx: &Cx<Body>) -> El {
         let tab = *tab;
         r.child(look::choice(k, &format!("tab-{}", name.to_lowercase()), name, s.tab == tab, move |s, tx| {
             tx.instant();
-            s.go(tab, tx);
+            s.go(tab);
         }))
     });
     let mut right = row().gap(8.0).center_y();
@@ -113,9 +113,6 @@ fn content(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
     let page = col().key("body").w_full().h_full().child(bar(s, k, cx));
     if gone(s) {
         return page.child(away(s, k));
-    }
-    if s.tab == Tab::Memory {
-        return page.child(col().w_full().grow(1.0).min_h(0.0).px(28.0).pb(20.0).child(pages::memory::view(s, k, cx)));
     }
     let body = match s.tab {
         Tab::Now => pages::now::view(s, k, cx),
