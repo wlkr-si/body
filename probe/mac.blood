@@ -17,11 +17,14 @@ pub shareable extern service Mach {
     priv fn sysctl(name: std.ffi.CStr, mut out: Small, mut len: u64, newp: u64, newlen: u64) -> i32 = "sysctlbyname";
     priv fn timebase(mut info: Timebase) -> i32 = "mach_timebase_info";
     priv fn host_self() -> u32 = "mach_host_self";
+    priv fn task_self() -> u32 = "mach_task_self";
+    priv fn port_deallocate(task: u32, name: u32) -> i32 = "mach_port_deallocate";
     priv fn host_ticks(host: u32, flavor: i32, @ptr mut out: [u8], mut count: u32) -> i32 = "host_statistics";
     priv fn host_memory(host: u32, flavor: i32, @ptr mut out: [u8], mut count: u32) -> i32 = "host_statistics64";
     priv fn statfs(path: std.ffi.CStr, @ptr mut out: [u8]) -> i32 = "statfs";
     priv fn notify_check(name: std.ffi.CStr, mut token: i32) -> u32 = "notify_register_check";
     priv fn notify_state(token: i32, mut state: u64) -> u32 = "notify_get_state";
+    priv fn notify_cancel(token: i32) -> u32 = "notify_cancel";
     priv fn power_left(mut percent: i32, mut charging: bool, mut full: bool) -> i32 = "IOPSGetPercentRemaining";
     priv fn power_time() -> f64 = "IOPSGetTimeRemainingEstimate";
     priv fn list_some(kind: i32, of: u32, @ptr mut pids: [i32], bytes: i32) -> i32 = "proc_listpids";
@@ -48,7 +51,10 @@ priv fn mac_ticks() -> Ticks needs { Mach } {
     let b = std.bytes.Bytes.zeroed(16)
     let count: u32 = 4
     let room = b.slice_mut(0, 16)
-    if Mach.host_ticks(Mach.host_self(), 3, mut room, mut count) != 0 { return Ticks {} }
+    let host = Mach.host_self()
+    let ok = Mach.host_ticks(host, 3, mut room, mut count) == 0
+    let _ = Mach.port_deallocate(Mach.task_self(), host)
+    if !ok { return Ticks {} }
     let user = le32(b, 0).to_u64()
     let system = le32(b, 4).to_u64()
     let idle = le32(b, 8).to_u64()
@@ -61,7 +67,10 @@ priv fn memory_used(page: u64) -> u64 needs { Mach } {
     let b = std.bytes.Bytes.zeroed(160)
     let count: u32 = 38
     let room = b.slice_mut(0, 160)
-    if Mach.host_memory(Mach.host_self(), 4, mut room, mut count) != 0 { return 0 }
+    let host = Mach.host_self()
+    let ok = Mach.host_memory(host, 4, mut room, mut count) == 0
+    let _ = Mach.port_deallocate(Mach.task_self(), host)
+    if !ok { return 0 }
     let wired = le32(b, 12).to_u64()
     let purgeable = le32(b, 88).to_u64()
     let squeezed = le32(b, 128).to_u64()
@@ -74,7 +83,9 @@ priv fn mac_heat() -> str needs { Mach } {
     let token: i32 = 0
     let state: u64 = 0
     if Mach.notify_check(c"com.apple.system.thermalpressurelevel", mut token) != 0 { return "unknown" }
-    if Mach.notify_state(token, mut state) != 0 { return "unknown" }
+    let ok = Mach.notify_state(token, mut state) == 0
+    let _ = Mach.notify_cancel(token)
+    if !ok { return "unknown" }
     if state == 0 { "normal" } else if state == 1 { "warm" } else { "heavy" }
 }
 
