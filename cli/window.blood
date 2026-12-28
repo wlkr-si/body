@@ -83,7 +83,15 @@ pub fn bundle_of() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
 
 priv fn app_program(app: str) -> str { if std.os.target() is .Linux { linux_app_program(app) } else { mac_app_program(app) } }
 
-pub fn guide_of(app: str) -> str { if std.os.target() is .Linux { "$app/SKILL.md" } else { "$app/Contents/Resources/SKILL.md" } }
+pub fn guide() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let me = std.sys.Fs.resolve(std.sys.Process.self_path() ?? "") ?? ""
+    let user = std.sys.Env.var("HOME") ?? ""
+    for spot in (if std.os.target() is .Linux { linux_apps(me, user) } else { mac_apps(me, user) }) {
+        let text = body.engine.text_of(if std.os.target() is .Linux { "$spot/SKILL.md" } else { "$spot/Contents/Resources/SKILL.md" })
+        if !text.is_empty() { return text }
+    }
+    ""
+}
 
 priv fn open_quietly(app: str, root: str, desk: str) needs { std.sys.Process } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_open_quietly(app, root, desk)? } else { mac_open_quietly(app, root)? } }
 

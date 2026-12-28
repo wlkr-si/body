@@ -1,0 +1,8 @@
+*
+!cli
+!core
+!engine
+!probe
+!vendor
+!package.lock
+!workspace.blood
