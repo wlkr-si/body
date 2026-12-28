@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+host=${1:?usage: tools/deploy HOST [BUILD_HOST]}
+builder=${2:-}
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+if [ -n "$builder" ]; then
+  far=$(ssh "$builder" mktemp -d)
+  trap 'rm -rf "$out"; ssh "$builder" "rm -rf $far"' EXIT
+  rsync -a --exclude .git --exclude .blood --exclude build --exclude target ./ "$builder:$far/src/"
+  ssh "$builder" "cd $far/src && docker build -q --output type=local,dest=../out ."
+  scp -q "$builder:$far/out/body" "$out/body"
+else
+  docker build -q --platform linux/amd64 --output "type=local,dest=$out" .
+fi
+cp LICENSE THIRD_PARTY_NOTICES.md skills/body/SKILL.md "$out/"
+far=$(ssh "$host" mktemp -d)
+scp -q "$out"/* "$host:$far/"
+ssh "$host" "bash -lc 'set -e
+chmod 755 $far/body
+$far/body --version
+target=\$HOME/.local/share/body
+mkdir -p \$target/bin \$HOME/.local/bin
+mv $far/body \$target/bin/body.new
+mv -f \$target/bin/body.new \$target/bin/body
+mv $far/* \$target/
+rmdir $far
+ln -sfn \$target/bin/body \$HOME/.local/bin/body
+\$target/bin/body restart'"

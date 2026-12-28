@@ -86,7 +86,7 @@ pub fn view(s: &Body, k: Look, _: &mut Cx<Body>) -> El {
         let leads: Vec<&str> = yoke.orchestrators.iter().map(|o| o.label.as_str()).collect();
         format!("{} workers at once, led by {}.", yoke.parallel, leads.join(", "))
     } else {
-        "Not installed on this machine.".to_owned()
+        "No team yet.".to_owned()
     };
     let half = [GridTrack::new(0.0, 1.0); 2];
     let quarter = [GridTrack::new(0.0, 1.0); 4];

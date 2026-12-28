@@ -32,7 +32,7 @@ Use thinkpad: not known to be online; has windows; 16 cores; 24 GB.
 
 ## Install
 
-Body runs on an Apple silicon Mac with macOS 15 or later, and on [Omarchy](https://omarchy.org) on a 64-bit Intel or AMD machine. It is made and tested on macOS 27 and Omarchy 4.6. No other Linux is supported. Body is built from source: there is no download. You need [Blood 0.0.21](https://github.com/anomalyco/blood/releases/tag/v0.0.21), Clang 16 or later and [rustup](https://rustup.rs). The first build takes about ten minutes.
+Body runs on an Apple silicon Mac with macOS 15 or later, and on [Omarchy](https://omarchy.org) on a 64-bit Intel or AMD machine. It is made and tested on macOS 27 and Omarchy 4.6. A server without a desktop can run it too, [without the window](#on-a-server). Body is built from source: there is no download. You need [Blood 0.0.21](https://github.com/anomalyco/blood/releases/tag/v0.0.21), Clang 16 or later and [rustup](https://rustup.rs). The first build takes about ten minutes.
 
 ```sh
 git clone https://github.com/wlkr-si/body && cd body
@@ -62,6 +62,17 @@ body connect codex
 ```
 
 For anything else that speaks MCP, including T3 Code, the server is `body mcp`.
+
+### On a server
+
+A 64-bit Intel or AMD server can keep the same rules, skills and settings as your other machines. It gets everything but the window and the figure. It has been tried on Ubuntu 24.04, with processors back to 2009.
+
+```sh
+tools/deploy HOST
+tools/deploy HOST BUILD_HOST
+```
+
+That builds the command in Docker, here or on `BUILD_HOST`, copies it to `HOST` over SSH and starts it. For it to run while nobody is logged in, turn on lingering there once with `sudo loginctl enable-linger`. Scripts that start programs need `bubblewrap`.
 
 ## One set of rules for every agent
 
@@ -134,7 +145,7 @@ If Claude Code or Codex can ask Body at home, a refresh connects it on the other
 
 ## Your Yoke team
 
-Yoke runs a job through a team of models. Body keeps the team on its own page: who leads, who works and how many at once, chosen from the models T3 Code knows about. `body yoke` prints it for agents, and `body window show yoke` opens the page.
+Yoke runs a job through a team of models. Body keeps the team in `~/.body/yoke` and shows it on its own page: who leads, who works and how many at once, chosen from the models T3 Code knows about. `body yoke` prints it for agents, with the steps to follow in `body yoke --json`, and `body window show yoke` opens the page.
 
 ## Scripts
 
@@ -203,7 +214,7 @@ Body reads your files where they are and notices when they change. It copies one
 | Other machines | `tailscale status`, if you use Tailscale |
 | Executor | Its local address and `executor apps list` |
 | What your machines share | The Git repository you name in `shared`, if you set one |
-| Yoke models | What T3 Code keeps about its models, and Yoke's own files |
+| Yoke models | What T3 Code keeps about its models |
 | Codex hook approval | `~/.codex/config.toml` |
 
 Its own folder is `~/.body`, plain files you can edit by hand or by command. Body follows either:
@@ -215,6 +226,7 @@ Its own folder is `~/.body`, plain files you can edit by hand or by command. Bod
 | `body.json` | Settings: what loads, which agents are on, more folders to read, and files to point agents at |
 | `rules/` | Your rules, one Markdown file each |
 | `scripts/` | Each script and what it may use |
+| `yoke/` | Your Yoke team |
 | `shared/` | This machine's copy of what your machines share. Change the real thing instead: Body writes over this one |
 | `trash/` | Earlier versions |
 

@@ -35,7 +35,7 @@ priv fn links_text(l: Links) -> str {
         out.push("${a.name}: ${if names.is_empty() { "no MCP servers" } else { std.text.join(names, ", ") }} (${a.config})\n")
     }
     out.push("Executor: ${if l.executor.running { "running at ${l.executor.endpoint}${if l.executor.apps.is_empty() { "" } else { " with ${std.text.join(l.executor.apps, ", ")}" }}" } else if l.executor.installed { "installed, not running" } else { "not installed on this machine" }}\n")
-    if !l.yoke.installed { out.push("Yoke: not installed on this machine\n") } else {
+    if !l.yoke.installed { out.push("Yoke: no team yet\n") } else {
         out.push("Yoke: ${l.yoke.parallel} workers at once\n")
         for c in l.yoke.orchestrators { out.push("- leads: ${c.label}\n") }
         for c in l.yoke.workers { out.push("- ${c.tier}: ${c.label}\n") }

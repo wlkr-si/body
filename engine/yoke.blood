@@ -32,9 +32,9 @@ priv const TEAM_PAGE: str = "body window show yoke"
 priv const STEPS: [str; 10] = [
     "Main chat: choose one eligible model from 'orchestrators' for the whole job unless the person names one. Prefer a matching 'useFor' note, then fit for the job's dependencies and risk. Break ties by list order. 'orchestrator' repeats the first entry for older clients.",
     "Effort: keep the chosen target's options. If 'efforts' is nonempty, set target.options[effortOption] to the lowest allowed level that fits the job, higher for hard or risky work or a retry.",
-    "Main chat: start only the chosen orchestrator with delegate_task (async). Give it the job, working folder and this whole yoke output. Tell it to delegate the pieces. If unavailable, ask the person before switching. Don't poll, keep talking with the person.",
+    "Main chat: start only the chosen orchestrator with delegate_task (async). Give it the job, working folder and this whole output. Tell it to delegate the pieces. If unavailable, ask the person before switching. Don't poll, keep talking with the person.",
     "Orchestrator: write the contract (the pieces, which files each owns, how they fit together) and one brief per piece.",
-    "Orchestrator: run yoke again before each batch of workers, reviews or retries. Use the latest 'workers' and 'parallel' for new assignments. Count running workers toward the limit and let them finish.",
+    "Orchestrator: run body yoke --json again before each batch of workers, reviews or retries. Use the latest 'workers' and 'parallel' for new assignments. Count running workers toward the limit and let them finish.",
     "Orchestrator: respect the person's explicit model choices, account rules and required tools. Each worker has a 'tier': low (cheapest), middle or top. Pick the lowest tier that can do the piece well, then spread work across the providers in that tier. 'useFor' notes are leanings, not lanes: any worker may take any piece its tier can handle, and a slight edge only breaks ties. Limits in a note still apply. Blank means no preference.",
     "Orchestrator: start one worker per piece with delegate_task using its target and allowed effort. Wait for results from your workers.",
     "Orchestrator: put the pieces together, check that it builds and run it for real.",
@@ -42,14 +42,9 @@ priv const STEPS: [str; 10] = [
     "Orchestrator: send one final report to the main chat: what is now true, the proof, and anything that failed or was skipped. This is the only wake-up, unless a hard limit in the person's rules blocks the work.",
 ]
 
-pub fn yoke_folder(home: Home) -> str needs { std.sys.Fs } {
-    let own = "${home.root}/yoke"
+pub fn yoke_folder(home: Home) -> str {
     let set = home.config.yoke.trim()
-    if !set.is_empty() { return home.full(set) }
-    let program = find(home.path, "yoke")
-    if program.is_empty() { return own }
-    let dir = above(std.sys.Fs.resolve(program) ?? program.clone())
-    if body.within(home.user, dir) && !left_alone(dir) && (stamp("$dir/team.json") != 0 || stamp("$dir/models.json") != 0) { dir } else { own }
+    if set.is_empty() { "${home.root}/yoke" } else { home.full(set) }
 }
 
 pub fn yoke_file(home: Home, name: str) -> str needs { std.sys.Fs } {
@@ -359,7 +354,7 @@ priv fn Catalog.crew(c: Catalog, team: std.json.Value, layer: str) -> Vec<Crew> 
 }
 
 pub fn Catalog.brief(c: Catalog, home: Home) -> Yoke needs { std.sys.Fs } {
-    if find(home.path, "yoke").is_empty() { return Yoke { installed: false, page: "", parallel: 0, orchestrators: [], workers: [] } }
+    if stamp(yoke_file(home, "team.json")) == 0 { return Yoke { installed: false, page: "", parallel: 0, orchestrators: [], workers: [] } }
     let team = normal(clean(json(yoke_file(home, "team.json"))))
     Yoke { installed: true, page: "", parallel: std.num.parse_u64(raw_in(team, "parallel", "")) ?? 0, orchestrators: c.crew(team, "orchestrators"), workers: c.crew(team, "workers") }
 }

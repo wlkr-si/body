@@ -1,7 +1,7 @@
 namespace body.cli
 
 @derive(cli.Command)
-@cli.Command(name: "body", version: "0.1.0", about: "One understanding of you and your machines, for every agent")
+@cli.Command(name: "body", version: "0.2.0", about: "One understanding of you and your machines, for every agent")
 pub enum Command {
     @cli.Command(help: "Everything an agent should know before it starts")
     Context {
@@ -707,7 +707,7 @@ priv fn status(json: bool) -> u8 needs { World } fails { std.sys.IoError } {
 }
 
 priv fn skill() -> u8 needs { World } fails { std.sys.IoError } {
-    let text = body.engine.text_of(guide_of(bundle_of()))
+    let text = guide()
     if text.is_empty() { return sorry("The guide comes with the app, which is not installed. Use body describe.", "not-found", false) }
     std.sys.Stdio.write_out(text)?
     0

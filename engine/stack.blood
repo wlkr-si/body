@@ -27,7 +27,7 @@ priv fn specs() -> Vec<Spec> {
         Spec { name: "docker", group: "build" }, Spec { name: "adb", group: "build" }, Spec { name: "emulator", group: "build", args: "-version" }, Spec { name: "ffmpeg", group: "build", args: "-version" },
         Spec { name: "git", group: "services" }, Spec { name: "gh", group: "services" }, Spec { name: "op", group: "services" }, Spec { name: "tailscale", group: "services", args: "version" },
         Spec { name: "wrangler", group: "services" }, Spec { name: "vercel", group: "services" }, Spec { name: "sst", group: "services", args: "version" }, Spec { name: "ollama", group: "services" },
-        Spec { name: "executor", group: "services" }, Spec { name: "yoke", group: "services", args: "" },
+        Spec { name: "executor", group: "services" },
     ]
 }
 
