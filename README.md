@@ -72,7 +72,7 @@ tools/deploy HOST
 tools/deploy HOST BUILD_HOST
 ```
 
-That builds the command in Docker, here or on `BUILD_HOST`, copies it to `HOST` over SSH and starts it. For it to run while nobody is logged in, turn on lingering there once with `sudo loginctl enable-linger`. Scripts that start programs need `bubblewrap`.
+That builds the command in Docker, here or on `BUILD_HOST`, copies it to `HOST` over SSH and starts it. For it to run while nobody is logged in, turn on lingering there once with `sudo loginctl enable-linger`. Scripts that start programs need `bubblewrap`, which Ubuntu 24.04 blocks until you allow it in AppArmor.
 
 ## One set of rules for every agent
 
