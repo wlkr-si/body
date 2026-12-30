@@ -22,7 +22,11 @@ pub fn State.act(mut s: State, key: str, value: Value) {
         .Step { by } => s.stepped(key, by),
         .Limit { top } => s.limited(key, top),
         .Set { to } => s.set_to(key, to),
-        .Drag { phase, x, cancelled } => if s.member_part(key) is .Some((id, part)) { if part == "-effort" { s.drag_effort(id, phase, x, cancelled) } },
+        .Drag { phase, x, cancelled } => {
+            if phase == .Up {
+                if s.team.hold is .Some(hold) { s.drag_effort(hold.id, phase, x, cancelled) }
+            } else if s.member_part(key) is .Some((id, part)) { if part == "-effort" { s.drag_effort(id, phase, x, cancelled) } }
+        }
         .Point { x } => s.hovered(key, x),
     }
 }
@@ -135,7 +139,7 @@ pub fn State.press_sheet(mut s: State, key: str, keys: bool) {
         "discard" => s.discard_words(keys),
         "mine" => s.keep_words(keys),
         "theirs" => s.take_words(),
-        "trash" => s.drop_rule(keys),
+        "trash" => if s.rules.sheet.item.editable && s.rules.sheet.titled() && !s.rules.sheet.fresh() && s.rules.sheet.asking == .Nothing { s.drop_rule(keys) },
         "copy" => {
             if s.rules.sheet.item.editable { return }
             let text = s.rules.sheet.text.clone()
@@ -144,6 +148,7 @@ pub fn State.press_sheet(mut s: State, key: str, keys: bool) {
         "open" => {
             if s.rules.sheet.item.path.is_empty() || s.rules.sheet.item.kind == "part" { return }
             s.tags += 1
+            s.waits.retain { w => !(w.want is .OpenFile) }
             s.waits.push(Waiting { tag: s.tags, want: .OpenFile })
             let path = s.setup.whole_path(s.rules.sheet.item.path)
             s.wish(.OpenFile { tag: s.tags, path })
@@ -182,7 +187,7 @@ pub fn State.press_yoke(mut s: State, key: str, keys: bool) {
         "parallel-fewer" => s.count_workers(-1),
         "parallel-more" => s.count_workers(1),
         "discard" | "use-theirs" => s.reread(false),
-        "keep-mine" => s.reread(true),
+        "keep-mine" => if s.team.phase is .Conflict { s.reread(true) },
         "save" => s.save_team(),
         _ => s.press_member(key, keys),
     }

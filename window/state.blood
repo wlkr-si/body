@@ -209,6 +209,7 @@ pub fn State.round(mut s: State) {
 
 pub fn State.wake(mut s: State) {
     if s.pulse.turn == 0 { return }
+    s.pulse.heard = false
     if s.pulse.left > 0 {
         s.pulse.again = true
         return
@@ -225,12 +226,13 @@ pub fn State.pulsed(mut s: State) {
     s.pulse.left = s.pulse.left.saturating_sub(1)
     if s.pulse.left > 0 { return }
     if s.pulse.read {
+        s.waits.retain { w => !(w.want is .FirstReading) }
         let was_away = s.away
         let reading = std.mem.take(mut s.pulse.reading)
         s.away = reading is .None
         s.now = move reading
         if std.mem.take(mut s.pulse.trend) is .Some(trend) { s.trend = trend.clone() }
-        s.pulse.heard = true
+        s.pulse.heard = !s.pulse.again
         if was_away && !s.away && s.tab == .Yoke { s.open_team() }
     }
     if s.pulse.again { return s.round() }
@@ -353,7 +355,6 @@ pub fn State.landed(mut s: State, move want: Want, news: News) {
                 .Err(_) => .None,
             }
             s.away = s.now is .None
-            s.pulse.heard = true
         }
         .PulseGlance => {
             s.glance = match try answered<Glance>(news) {
