@@ -1,0 +1,107 @@
+namespace body.window
+
+pub struct AskingRow {
+    pub line: str
+    pub accept: Button
+}
+
+pub struct SharingBlock {
+    pub mood: Mood
+    pub line: str
+    pub said: Vec<str>
+    pub refresh: Button
+    pub asking: Vec<AskingRow>
+}
+
+pub struct Answer {
+    pub title: str
+    pub why: str
+}
+
+pub struct Reach {
+    pub key: str
+    pub text: str
+    pub label: str
+}
+
+pub struct MachineRow {
+    pub key: str
+    pub name: str
+    pub facts: str
+    pub status: str
+    pub up: bool
+    pub role: str
+    pub can: str
+    pub reach: Option<Reach>
+}
+
+pub struct FleetPage {
+    pub sharing: Option<SharingBlock>
+    pub needs_key: str
+    pub needs_label: str
+    pub needs_hint: str
+    pub needs: str
+    pub answer: Option<Answer>
+    pub machines: Vec<MachineRow>
+}
+
+priv fn sharing_block(shared: Sharing, busy: bool, at: u64) -> SharingBlock {
+    let mood = match shared.state {
+        "current" => Mood.Calm,
+        "stuck" => Mood.Overloaded,
+        _ => Mood.Busy,
+    }
+    let said: Vec<str> = []
+    if !shared.why.is_empty() { said.push(shared.why.clone()) }
+    if shared.moved > 0 {
+        if !shared.came.is_empty() { said.push("Came here ${ago(shared.moved, at)}: ${some_of(shared.came)}") }
+        if !shared.went.is_empty() { said.push("Sent ${ago(shared.moved, at)}: ${some_of(shared.went)}") }
+        if !shared.old.is_empty() { said.push("Earlier versions in the trash: ${shared.old.len()}") }
+    }
+    if !shared.lacks.is_empty() { said.push("Connected at home and not here: ${some_of(shared.lacks)}") }
+    for stay in shared.stays { said.push("Stays on this machine: ${stay.what}. ${stay.why}") }
+    let asking: Vec<AskingRow> = []
+    for m in shared.machines {
+        if !m.asking { continue }
+        asking.push(AskingRow { line: "${m.name} would like to share rules, skills and scripts", accept: Button { key: "accept-${m.name}", label: "Accept" } })
+    }
+    SharingBlock { mood, line: if busy { "Refreshing…" } else { shared.line.clone() }, said, refresh: Button { key: "refresh", label: "Refresh", strong: true }, asking }
+}
+
+priv fn machine_row(i: u64, m: Machine) -> MachineRow {
+    let facts: Vec<str> = []
+    if !m.system.is_empty() { facts.push(system_name(m.system)) }
+    if m.cores > 0 { facts.push("${m.cores} cores") }
+    if m.memory_gb > 0 { facts.push("${m.memory_gb} GB") }
+    let status = match m.online {
+        .Some(on) => if on {
+            if m.here { "this machine" } else { "online" }
+        } else if m.seen.is_empty() { "offline" } else { "seen ${m.seen}" },
+        .None => "not known",
+    }
+    let reach: Option<Reach> = if m.reach.is_empty() { .None } else { .Some(Reach { key: "reach-$i", text: m.reach.clone(), label: "Copy ${m.reach}" }) }
+    MachineRow {
+        key: "machine-$i", name: m.name.clone(), facts: std.text.join(facts, ", "), status, up: m.online is .Some(true), role: m.role.clone(),
+        can: if m.can.is_empty() { "" } else { "Can: ${std.text.join(m.can, ", ")}" }, reach,
+    }
+}
+
+pub fn State.fleet_page(s: State, at: u64) -> FleetPage {
+    let sharing: Option<SharingBlock> = .None
+    if !s.sharing.state.is_empty() && s.sharing.state != "off" { sharing = .Some(sharing_block(s.sharing, s.refreshing || s.sharing.running, at)) }
+    let answer: Option<Answer> = .None
+    if !trimmed(s.needs).is_empty() {
+        if s.placed is .Some(p) {
+            let title = if p.pick is .Some(name) { name.clone() } else { "Nowhere right now" }
+            let why = p.line.clone()
+            if p.pick is .Some(_) { if !p.choices.is_empty() { why = "It is ${p.choices[0].why.replace("; ", ", ")}." } }
+            answer = .Some(Answer { title, why })
+        }
+    }
+    let machines: Vec<MachineRow> = []
+    for i in 0..s.fleet.machines.len() { machines.push(machine_row(i, s.fleet.machines[i])) }
+    FleetPage {
+        sharing, needs_key: "needs", needs_label: "What does the job need?", needs_hint: "What does the job need? Try android, windows or xcode",
+        needs: s.needs.clone(), answer, machines,
+    }
+}

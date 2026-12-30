@@ -1,0 +1,837 @@
+namespace body.window
+
+pub const MOST_WORKERS: u64 = 8
+pub const USUAL_WORKERS: u64 = 4
+
+@derive(Copy, Eq)
+pub enum Tier { Top, Middle, Low }
+
+pub fn every_tier() -> Vec<Tier> { [.Top, .Middle, .Low] }
+
+pub fn Tier.id(t: Tier) -> str {
+    match t {
+        .Top => "top",
+        .Middle => "middle",
+        .Low => "low",
+    }
+}
+
+pub fn Tier.label(t: Tier) -> str {
+    match t {
+        .Top => "Top",
+        .Middle => "Middle",
+        .Low => "Low-cost",
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Layer { Orchestrators, Workers }
+
+pub struct Effort {
+    pub option: str
+    pub min: str
+    pub max: str
+}
+
+pub struct Pick {
+    pub provider: str
+    pub model: str
+    pub options: Vec<Field> = []
+    pub note: Option<str> = .None
+    pub tier: Option<Tier> = .None
+    pub effort: Option<Effort> = .None
+    pub rest: Vec<Field> = []
+}
+
+pub struct Entry {
+    pub id: u64
+    pub pick: Pick
+    pub note: str
+}
+
+pub struct TeamFile {
+    pub orchestrators: Vec<Pick> = []
+    pub workers: Vec<Pick> = []
+    pub parallel: u64 = USUAL_WORKERS
+    pub updated: Option<str> = .None
+}
+
+pub struct Yoked {
+    pub team: Option<TeamFile> = .None
+    pub catalog: Catalog = Catalog {}
+}
+
+@derive(Copy, Eq)
+pub enum Spot {
+    Start
+    Add { layer: Layer, tier: Option<Tier> }
+    Swap { id: u64 }
+}
+
+@derive(Copy, Eq)
+pub enum End { Min, Max }
+
+@derive(Copy, Eq)
+pub struct Span {
+    pub min: u64
+    pub max: u64
+}
+
+@derive(Copy)
+pub struct Hold {
+    pub id: u64
+    pub before: Span
+    pub now: Span
+    pub end: Option<End>
+}
+
+@derive(Copy)
+pub struct Aim {
+    pub id: u64
+    pub next: Span
+}
+
+pub struct ModelRef {
+    pub provider: str
+    pub model: str
+}
+
+pub struct Search {
+    pub open: bool = false
+    pub spot: Spot = .Start
+    pub query: str = ""
+    pub at: Option<ModelRef> = .None
+}
+
+pub enum Phase {
+    Clean
+    Saving
+    Saved { turn: u64 }
+    Gone
+    Refused { why: str }
+    Conflict
+}
+
+pub struct TeamDesk {
+    pub loaded: bool = false
+    pub orchestrators: Vec<Entry> = []
+    pub workers: Vec<Entry> = []
+    pub parallel: u64 = USUAL_WORKERS
+    pub catalog: Catalog = Catalog {}
+    pub menu: Option<u64> = .None
+    pub search: Search = Search {}
+    pub aim: Option<Aim> = .None
+    pub trouble: str = ""
+    pub hold: Option<Hold> = .None
+    pub print: str = ""
+    pub updated: Option<str> = .None
+    pub phase: Phase = .Clean
+    pub reading: bool = false
+    pub made: u64 = 0
+    pub saves: u64 = 0
+}
+
+priv fn shaped() -> Failed { .Said("The team could not be read.") }
+
+priv fn needed(v: std.json.Value, key: str) -> str fails { Failed } {
+    let .Some(found) = string_at(v, key) else { fail shaped() }
+    found
+}
+
+priv fn may_be(v: std.json.Value, key: str) -> Option<str> fails { Failed } {
+    let .Some(found) = v.get_view(key) else { return .None }
+    if found.is_null() { return .None }
+    let .Some(word) = found.as_str() else { fail shaped() }
+    .Some(word)
+}
+
+priv fn read_tier(word: Option<str>) -> Option<Tier> fails { Failed } {
+    let .Some(name) = word else { return .None }
+    for tier in every_tier() { if tier.id() == name { return .Some(tier) } }
+    fail shaped()
+}
+
+priv fn read_pick(v: std.json.Value) -> Pick fails { Failed } {
+    if !v.is_object() { fail shaped() }
+    let pick = Pick { provider: needed(v, "provider")?, model: needed(v, "model")? }
+    if v.get_view("options") is .Some(options) {
+        if !options.is_object() { fail shaped() }
+        pick.options = members_of(options.to_owned())
+    }
+    pick.note = may_be(v, "useFor")?
+    pick.tier = read_tier(may_be(v, "tier")?)?
+    if v.get_view("effort") is .Some(effort) {
+        if !effort.is_null() {
+            let own = effort.to_owned()
+            pick.effort = .Some(Effort { option: needed(own, "option")?, min: needed(own, "min")?, max: needed(own, "max")? })
+        }
+    }
+    let known: [str; 6] = ["provider", "model", "options", "useFor", "tier", "effort"]
+    for member in members_of(v) { if !listed_word(known, member.key) { pick.rest.push(Field { key: member.key.clone(), value: member.value.clone() }) } }
+    pick
+}
+
+priv fn read_picks(v: std.json.Value, key: str) -> Vec<Pick> fails { Failed } {
+    let picks: Vec<Pick> = []
+    let .Some(found) = v.get_view(key) else { return picks }
+    if !found.is_array() { fail shaped() }
+    for one in elements_of(found.to_owned()) { picks.push(read_pick(one)?) }
+    picks
+}
+
+priv fn read_team(v: std.json.Value) -> TeamFile fails { Failed } {
+    if !v.is_object() { fail shaped() }
+    let team = TeamFile { orchestrators: read_picks(v, "orchestrators")?, workers: read_picks(v, "workers")?, updated: may_be(v, "updated")? }
+    if v.get_view("parallel") is .Some(count) {
+        let .Some(n) = count.as_u64() else { fail shaped() }
+        team.parallel = n
+    }
+    team
+}
+
+pub fn read_yoked(v: std.json.Value) -> Yoked fails { Failed } {
+    let yoked = Yoked {}
+    if v.get_view("team") is .Some(team) { if !team.is_null() { yoked.team = .Some(read_team(team.to_owned())?) } }
+    if v.get_view("models") is .Some(models) {
+        match try std.json.decode<Catalog>(models.to_owned().encode()) {
+            .Ok(found) => yoked.catalog = found.clone(),
+            .Err(bad) => fail Failed.Said { why: std.json.Bad.format(bad) },
+        }
+    }
+    yoked
+}
+
+pub fn Entry.tier(e: Entry) -> Tier { e.pick.tier ?? .Middle }
+
+pub fn Entry.is(e: Entry, provider: str, model: str) -> bool { e.pick.provider == provider && e.pick.model == model }
+
+pub fn Entry.copy_of(e: Entry) -> Entry { Entry { id: e.id, pick: e.pick.copy_pick(), note: e.note.clone() } }
+
+pub fn Pick.copy_pick(p: Pick) -> Pick {
+    let options: Vec<Field> = [Field { key: f.key.clone(), value: f.value.clone() } for f in p.options]
+    let rest: Vec<Field> = [Field { key: f.key.clone(), value: f.value.clone() } for f in p.rest]
+    let effort: Option<Effort> = if p.effort is .Some(e) { .Some(Effort { option: e.option.clone(), min: e.min.clone(), max: e.max.clone() }) } else { .None }
+    let note: Option<str> = if p.note is .Some(n) { .Some(n.clone()) } else { .None }
+    Pick { provider: p.provider.clone(), model: p.model.clone(), options, note, tier: p.tier, effort, rest }
+}
+
+pub fn Pick.option(p: Pick, id: str) -> Option<std.json.Value> {
+    for f in p.options { if f.key == id { return .Some(f.value.clone()) } }
+    .None
+}
+
+pub fn Pick.set_option(mut p: Pick, id: str, value: std.json.Value) {
+    for f in mut p.options {
+        if f.key == id {
+            f.value = value.clone()
+            return
+        }
+    }
+    p.options.push(Field { key: id.clone(), value: value.clone() })
+}
+
+priv fn pick_value(p: Pick, note: Option<str>, tier: Option<Tier>) -> std.json.Value {
+    let options: Vec<Field> = [Field { key: f.key.clone(), value: sorted_value(f.value) } for f in p.options]
+    let fields: Vec<Field> = [field("provider", text_value(p.provider)), field("model", text_value(p.model)), field("options", object_value(move options))]
+    if note is .Some(words) { fields.push(field("useFor", text_value(words))) }
+    if tier is .Some(t) { fields.push(field("tier", text_value(t.id()))) }
+    if p.effort is .Some(e) {
+        fields.push(field("effort", object_value([field("option", text_value(e.option)), field("min", text_value(e.min)), field("max", text_value(e.max))])))
+    }
+    for f in p.rest { fields.push(Field { key: f.key.clone(), value: sorted_value(f.value) }) }
+    object_value(move fields)
+}
+
+priv fn sent_entry(e: Entry, tier: Option<Tier>) -> std.json.Value {
+    let note = trimmed(e.note)
+    let words: Option<str> = if note.is_empty() { .None } else { .Some(note.clone()) }
+    pick_value(e.pick, words, tier)
+}
+
+pub fn TeamDesk.sent(desk: TeamDesk) -> std.json.Value {
+    let leads: Vec<std.json.Value> = []
+    for e in desk.orchestrators { leads.push(sent_entry(e, e.pick.tier)) }
+    let workers: Vec<std.json.Value> = []
+    for tier in every_tier() { for e in desk.workers { if e.tier() == tier { workers.push(sent_entry(e, .Some(tier))) } } }
+    object_value([field("orchestrators", list_value(move leads)), field("workers", list_value(move workers)), field("parallel", number_value(desk.parallel))])
+}
+
+pub fn TeamDesk.dirty(desk: TeamDesk) -> bool { desk.loaded && desk.sent().encode() != desk.print }
+
+pub fn TeamDesk.layer(desk: TeamDesk, layer: Layer) -> Vec<Entry> {
+    let all = if layer == .Orchestrators { desk.orchestrators } else { desk.workers }
+    [e.copy_of() for e in all]
+}
+
+pub fn TeamDesk.home(desk: TeamDesk, id: u64) -> Option<(Layer, u64)> {
+    for i in 0..desk.orchestrators.len() { if desk.orchestrators[i].id == id { return .Some((Layer.Orchestrators, i)) } }
+    for i in 0..desk.workers.len() { if desk.workers[i].id == id { return .Some((Layer.Workers, i)) } }
+    .None
+}
+
+pub fn TeamDesk.entry(desk: TeamDesk, id: u64) -> Option<Entry> {
+    let .Some((layer, at)) = desk.home(id) else { return .None }
+    .Some(if layer == .Orchestrators { desk.orchestrators[at].copy_of() } else { desk.workers[at].copy_of() })
+}
+
+pub fn TeamDesk.keep(mut desk: TeamDesk, move entry: Entry) {
+    let .Some((layer, at)) = desk.home(entry.id) else { return }
+    if layer == .Orchestrators { desk.orchestrators[at] = entry } else { desk.workers[at] = entry }
+}
+
+pub fn TeamDesk.key(desk: TeamDesk, id: u64) -> str {
+    let .Some((layer, _)) = desk.home(id) else { return "" }
+    let .Some(entry) = desk.entry(id) else { return "" }
+    let all = desk.layer(layer)
+    let same_model: u64 = 0
+    let same_both: u64 = 0
+    let nth: u64 = 0
+    for e in all {
+        if e.pick.model == entry.pick.model { same_model += 1 }
+        if e.is(entry.pick.provider, entry.pick.model) {
+            if e.id == id { nth = same_both }
+            same_both += 1
+        }
+    }
+    let name = entry.pick.model.clone()
+    if same_model > 1 { name = "${entry.pick.provider}-$name" }
+    if same_both > 1 { name = "$name-${nth + 1}" }
+    "${if layer == .Workers { "worker" } else { "orchestrator" }}-${dashed(name)}"
+}
+
+pub fn TeamDesk.levels(desk: TeamDesk, pick: Pick) -> Vec<str> {
+    if desk.catalog.find(pick.provider, pick.model) is .Some(model) { return model.levels() }
+    []
+}
+
+pub fn TeamDesk.touched(mut desk: TeamDesk) {
+    match desk.phase {
+        .Saving | .Conflict => {}
+        _ => desk.phase = .Clean,
+    }
+}
+
+pub fn TeamDesk.enter(mut desk: TeamDesk, move pick: Pick) -> Entry {
+    desk.made += 1
+    let note = if pick.note is .Some(words) { words.clone() } else { "" }
+    Entry { id: desk.made, note, pick }
+}
+
+pub fn State.adopt(mut s: State, move yoked: Yoked) {
+    let team = std.mem.take(mut yoked.team) ?? TeamFile {}
+    let orchestrators: Vec<Entry> = []
+    for pick in team.orchestrators { orchestrators.push(s.team.enter(pick.copy_pick())) }
+    let workers: Vec<Entry> = []
+    for pick in team.workers { workers.push(s.team.enter(pick.copy_pick())) }
+    s.team.orchestrators = orchestrators
+    s.team.workers = workers
+    s.team.parallel = team.parallel
+    s.team.loaded = true
+    s.team.catalog = yoked.catalog.clone()
+    s.team.print = s.team.sent().encode()
+    s.team.updated = if team.updated is .Some(u) { .Some(u.clone()) } else { .None }
+    s.team.phase = .Clean
+    s.team.trouble = ""
+    s.team.menu = .None
+    s.team.search = Search {}
+    s.team.aim = .None
+    s.team.hold = .None
+}
+
+pub fn State.open_team(mut s: State) {
+    if s.team.reading || s.team.phase is .Saving { return }
+    s.team.reading = true
+    s.ask(simple_line("yoke"), .Team { turn: s.team.saves })
+}
+
+priv fn yoked_news(news: News) -> Yoked fails { Failed } {
+    let .Reply { text, .. } = news else { fail Failed.Away }
+    read_yoked(read_reply(text)?)?
+}
+
+pub fn State.read_team_news(mut s: State, news: News) -> Yoked fails { Failed } {
+    match try yoked_news(news) {
+        .Ok(found) => {
+            s.away = false
+            found.copy_yoked()
+        }
+        .Err(e) => {
+            if e is .Away { s.away = true }
+            fail e.clone()
+        }
+    }
+}
+
+pub fn Yoked.copy_yoked(y: Yoked) -> Yoked {
+    let team: Option<TeamFile> = if y.team is .Some(t) {
+        .Some(TeamFile {
+            orchestrators: [p.copy_pick() for p in t.orchestrators],
+            workers: [p.copy_pick() for p in t.workers],
+            parallel: t.parallel,
+            updated: if t.updated is .Some(u) { .Some(u.clone()) } else { .None },
+        })
+    } else { .None }
+    Yoked { team, catalog: y.catalog.clone() }
+}
+
+pub fn Yoked.updated(y: Yoked) -> Option<str> {
+    let .Some(team) = y.team else { return .None }
+    if team.updated is .Some(u) { .Some(u.clone()) } else { .None }
+}
+
+pub fn State.team_landed(mut s: State, turn: u64, news: News) {
+    let answer = try s.read_team_news(news)
+    s.team.reading = false
+    if s.team.saves != turn { return }
+    match answer {
+        .Ok(found) => {
+            if !s.team.loaded { return s.adopt(found.copy_yoked()) }
+            let moved = found.updated() != s.team.updated
+            if moved && !s.team.dirty() { return s.adopt(found.copy_yoked()) }
+            s.team.catalog = found.catalog.clone()
+            if moved { s.team.phase = .Conflict } else if s.team.phase is .Gone { s.team.phase = .Clean }
+        }
+        .Err(e) => if e is .Said { why } { if !s.team.loaded { s.team.trouble = why.clone() } },
+    }
+}
+
+pub fn State.reread(mut s: State, mine: bool) {
+    if s.team.phase is .Saving { return }
+    s.team.saves += 1
+    s.ask(simple_line("yoke"), .Reread { turn: s.team.saves, mine })
+}
+
+pub fn State.reread_landed(mut s: State, turn: u64, mine: bool, news: News) {
+    let answer = try s.read_team_news(news)
+    if s.team.saves != turn { return }
+    match answer {
+        .Ok(found) => {
+            if mine { s.send_team(found.updated()) } else { s.adopt(found.copy_yoked()) }
+        }
+        .Err(e) => match e {
+            .Said { why } => s.team.phase = .Refused(why.clone()),
+            .Away => s.team.phase = .Gone,
+        },
+    }
+}
+
+pub fn State.save_team(mut s: State) {
+    let updated: Option<str> = if s.team.updated is .Some(u) { .Some(u.clone()) } else { .None }
+    s.send_team(updated)
+}
+
+pub fn State.send_team(mut s: State, updated: Option<str>) {
+    if s.team.phase is .Saving || !s.team.dirty() { return }
+    let print = s.team.sent()
+    let team = members_of(print)
+    if updated is .Some(u) { team.push(field("updated", text_value(u))) }
+    s.team.phase = .Saving
+    s.team.saves += 1
+    s.ask(team_line(object_value(move team).encode()), .SetTeam { turn: s.team.saves, print: print.encode() })
+}
+
+priv fn handed_in(news: News) -> std.json.Value fails { Failed } {
+    let .Reply { text, .. } = news else { fail Failed.Away }
+    let .Ok(reply) = try std.json.Value.parse(text) else { fail Failed.Away }
+    reply
+}
+
+pub fn State.saved_landed(mut s: State, turn: u64, print: str, news: News) {
+    let .Ok(reply) = try handed_in(news) else {
+        s.away = true
+        s.team.phase = .Gone
+        return
+    }
+    s.away = false
+    if string_at(reply, "error") is .Some(why) {
+        s.team.phase = if (string_at(reply, "code") ?? "") == "conflict" { .Conflict } else { .Refused(why.clone()) }
+        return
+    }
+    s.team.print = print.clone()
+    s.team.updated = string_at(reply, "updated")
+    s.team.phase = .Saved(turn)
+    s.nap(SAVED_REST_MS, .Rest { turn })
+}
+
+pub fn State.rested(mut s: State, turn: u64) {
+    if s.team.phase is .Saved(at) { if at == turn { s.team.phase = .Clean } }
+}
+
+pub fn State.set_note(mut s: State, id: u64, text: str) {
+    let .Some(entry) = s.team.entry(id) else { return }
+    entry.note = one_line(text)
+    s.team.keep(move entry)
+    s.team.touched()
+}
+
+pub fn State.count_workers(mut s: State, by: i64) {
+    if !s.team.loaded { return }
+    let now = s.team.parallel
+    let next = if by < 0 { now.saturating_sub((0 - by).to_u64()) } else { now.saturating_add(by.to_u64()) }
+    s.team.parallel = std.num.clamp(next, 1, MOST_WORKERS)
+    s.team.touched()
+}
+
+pub fn State.shift(mut s: State, id: u64, by: i64) {
+    let .Some((layer, from)) = s.team.home(id) else { return }
+    let all = s.team.layer(layer)
+    let tier = all[from].tier()
+    let at = from.to_i64() + by
+    while at >= 0 && at.to_u64() < all.len() {
+        if layer == .Orchestrators || all[at.to_u64()].tier() == tier { break }
+        at += by
+    }
+    if at < 0 || at.to_u64() >= all.len() { return }
+    let to = at.to_u64()
+    let first = all[to].copy_of()
+    let second = all[from].copy_of()
+    if layer == .Orchestrators {
+        s.team.orchestrators[from] = first
+        s.team.orchestrators[to] = second
+    } else {
+        s.team.workers[from] = first
+        s.team.workers[to] = second
+    }
+    s.team.touched()
+}
+
+pub fn State.close_overlay(mut s: State) {
+    s.team.menu = .None
+    s.team.search = Search {}
+}
+
+pub fn State.retier(mut s: State, id: u64, tier: Tier, keys: bool) {
+    let .Some(entry) = s.team.entry(id) else { return }
+    entry.pick.tier = .Some(tier)
+    s.team.keep(move entry)
+    s.team.touched()
+    s.close_overlay()
+    let key = s.team.key(id)
+    s.focus("$key-more", keys)
+    s.wish(.Reveal { key })
+}
+
+pub fn State.remove_member(mut s: State, id: u64, keys: bool) {
+    let .Some((layer, at)) = s.team.home(id) else { return }
+    let all = s.team.layer(layer)
+    if all.len() < 2 { return }
+    s.close_overlay()
+    if (try all.remove(at)) is .Err(_) { return }
+    let next = all[std.num.min(at, all.len() - 1)].id
+    if layer == .Orchestrators { s.team.orchestrators = all } else { s.team.workers = all }
+    s.team.touched()
+    let key = s.team.key(next)
+    s.focus("$key-more", keys)
+}
+
+pub fn TeamDesk.first_in_menu(desk: TeamDesk, id: u64) -> str {
+    let .Some(entry) = desk.entry(id) else { return "" }
+    let .Some((layer, _)) = desk.home(id) else { return "" }
+    let key = desk.key(id)
+    if layer == .Workers { return "$key-tier-${entry.tier().id()}" }
+    if desk.catalog.find(entry.pick.provider, entry.pick.model) is .Some(model) {
+        if model.speed_knob() is .Some(speed) {
+            let now = entry.pick.option(speed.id) ?? usual_value(speed) ?? speed.values[0].clone()
+            return "$key-speed-${value_word(now)}"
+        }
+    }
+    "$key-up"
+}
+
+pub fn State.member_menu(mut s: State, id: u64, keys: bool) {
+    if s.team.menu is .Some(open) {
+        if open == id {
+            s.team.menu = .None
+            return
+        }
+    }
+    s.close_overlay()
+    s.team.menu = .Some(id)
+    s.focus(s.team.first_in_menu(id), keys)
+}
+
+pub fn State.browse(mut s: State, spot: Spot) {
+    let at: Option<ModelRef> = .None
+    if spot is .Swap(id) {
+        if s.team.entry(id) is .Some(entry) { at = .Some(ModelRef { provider: entry.pick.provider.clone(), model: entry.pick.model.clone() }) }
+    }
+    s.team.menu = .None
+    s.team.search = Search { open: true, spot, at }
+    s.focus("model-search", false)
+}
+
+pub fn TeamDesk.choices(desk: TeamDesk) -> Vec<ChoiceGroup> {
+    if !desk.loaded || !desk.search.open { return [] }
+    let layer = Layer.Orchestrators
+    let own: u64 = 0
+    match desk.search.spot {
+        .Start => {}
+        .Add { layer: into, .. } => layer = into,
+        .Swap { id } => {
+            let .Some((home, _)) = desk.home(id) else { return [] }
+            layer = home
+            own = id
+        }
+    }
+    let taken = desk.layer(layer)
+    let groups: Vec<ChoiceGroup> = []
+    for provider in desk.catalog.providers {
+        for model in provider.models {
+            let current = false
+            let used = false
+            for e in taken {
+                if !e.is(provider.id, model.id) { continue }
+                used = true
+                if e.id == own { current = true }
+            }
+            if used && !current { continue }
+            let source = desk.catalog.source(provider.id, model.id)
+            let choice = ModelChoice { provider: provider.id.clone(), model: model.id.clone(), name: model_title(model.label) }
+            let placed = for group in mut groups {
+                if group.source == source {
+                    group.choices.push(ModelChoice { provider: choice.provider.clone(), model: choice.model.clone(), name: choice.name.clone() })
+                    break true
+                }
+            } else { false }
+            if !placed { groups.push(ChoiceGroup { source, choices: [choice] }) }
+        }
+    }
+    matching(move groups, desk.search.query)
+}
+
+pub fn choice_slug(provider: str, model: str) -> str { dashed("$provider-$model") }
+
+pub fn TeamDesk.flat_choices(desk: TeamDesk) -> Vec<ModelRef> {
+    let out: Vec<ModelRef> = []
+    for group in desk.choices() { for c in group.choices { out.push(ModelRef { provider: c.provider.clone(), model: c.model.clone() }) } }
+    out
+}
+
+pub fn TeamDesk.pointed(desk: TeamDesk, flat: Vec<ModelRef>) -> Option<u64> {
+    if flat.is_empty() { return .None }
+    if desk.search.at is .Some(at) {
+        for i in 0..flat.len() { if flat[i].provider == at.provider && flat[i].model == at.model { return .Some(i) } }
+    }
+    .Some(0)
+}
+
+pub fn State.seek(mut s: State, text: str) {
+    if !s.team.search.open { return }
+    s.team.search.query = one_line(text)
+    s.team.search.at = .None
+}
+
+pub fn State.point_at(mut s: State, slug: str) {
+    if !s.team.search.open { return }
+    for c in s.team.flat_choices() {
+        if choice_slug(c.provider, c.model) == slug {
+            s.team.search.at = .Some(ModelRef { provider: c.provider.clone(), model: c.model.clone() })
+            return
+        }
+    }
+}
+
+pub fn State.step_choice(mut s: State, by: i64) {
+    let flat = s.team.flat_choices()
+    let .Some(now) = s.team.pointed(flat) else { return }
+    let last = flat.len() - 1
+    let next = if by == -1 { if now == 0 { last } else { now - 1 } } else if by == 1 { (now + 1) % flat.len() } else if by < 0 {
+        now.saturating_sub((0 - by).to_u64())
+    } else {
+        std.num.min(now.saturating_add(by.to_u64()), last)
+    }
+    s.team.search.at = .Some(ModelRef { provider: flat[next].provider.clone(), model: flat[next].model.clone() })
+}
+
+pub fn State.edge_choice(mut s: State, last: bool) {
+    if !s.team.search.query.is_empty() { return }
+    let flat = s.team.flat_choices()
+    if flat.is_empty() { return }
+    let at = if last { flat.len() - 1 } else { 0 }
+    s.team.search.at = .Some(ModelRef { provider: flat[at].provider.clone(), model: flat[at].model.clone() })
+}
+
+pub fn TeamDesk.switched(desk: TeamDesk, before: Option<Pick>, provider: str, id: str) -> Pick {
+    let model = desk.catalog.find(provider, id)
+    let tier: Option<Tier> = if before is .Some(b) { b.tier } else { .None }
+    let next = Pick { provider: provider.clone(), model: id.clone(), tier }
+    let .Some(found) = model else { return next }
+    if found.speed_knob() is .Some(speed) {
+        let kept: Option<std.json.Value> = .None
+        if before is .Some(b) { if b.option(speed.id) is .Some(v) { if speed.values.contains(v) { kept = .Some(v.clone()) } } }
+        if kept is .None { for v in speed.values { if plain_speed(v) {
+            kept = .Some(v.clone())
+            break
+        } } }
+        if kept is .None { kept = usual_value(speed) }
+        if kept is .None { kept = .Some(speed.values[0].clone()) }
+        if kept is .Some(v) { next.set_option(speed.id, v) }
+    }
+    if found.effort_knob() is .Some(effort) {
+        let levels: Vec<str> = [value_word(v) for v in effort.values]
+        let usual = ""
+        if usual_value(effort) is .Some(v) { usual = value_word(v) } else if !levels.is_empty() { usual = levels[0].clone() }
+        let low = usual.clone()
+        let high = usual.clone()
+        if before is .Some(b) {
+            if b.effort is .Some(old) {
+                if levels.contains(old.min) { low = old.min.clone() }
+                if levels.contains(old.max) { high = old.max.clone() }
+            }
+        }
+        let under = match position_of(levels, low) {
+            .None => true,
+            .Some(from) => match position_of(levels, high) {
+                .None => false,
+                .Some(to) => from <= to,
+            },
+        }
+        if !under { high = low.clone() }
+        next.effort = .Some(Effort { option: effort.id.clone(), min: low, max: high })
+    }
+    next
+}
+
+pub fn State.choose_model(mut s: State, provider: str, model: str, keys: bool) {
+    if !s.team.search.open { return }
+    let spot = s.team.search.spot
+    s.team.search = Search {}
+    if !s.team.loaded { return }
+    let chosen: u64 = 0
+    match spot {
+        .Swap { id } => {
+            let .Some(entry) = s.team.entry(id) else { return }
+            if !entry.is(provider, model) {
+                entry.pick = s.team.switched(.Some(entry.pick.copy_pick()), provider, model)
+                s.team.keep(move entry)
+                s.team.touched()
+            }
+            chosen = id
+        }
+        .Add { layer, tier } => {
+            let pick = s.team.switched(.None, provider, model)
+            pick.tier = tier
+            let entry = s.team.enter(move pick)
+            chosen = entry.id
+            if layer == .Orchestrators { s.team.orchestrators.push(move entry) } else { s.team.workers.push(move entry) }
+            s.team.touched()
+        }
+        .Start => {
+            let pick = s.team.switched(.None, provider, model)
+            let worker_pick = pick.copy_pick()
+            worker_pick.tier = .Some(.Middle)
+            let lead = s.team.enter(move pick)
+            let worker = s.team.enter(move worker_pick)
+            chosen = lead.id
+            s.team.orchestrators.push(move lead)
+            s.team.workers.push(move worker)
+            s.team.touched()
+        }
+    }
+    let key = s.team.key(chosen)
+    s.focus(key, keys)
+    s.wish(.Reveal { key })
+}
+
+pub fn effort_span(pick: Pick, levels: Vec<str>) -> Option<Span> {
+    let .Some(effort) = pick.effort else { return .None }
+    let .Some(low) = position_of(levels, effort.min) else { return .None }
+    let .Some(high) = position_of(levels, effort.max) else { return .None }
+    .Some(Span { min: std.num.min(low, high), max: std.num.max(low, high) })
+}
+
+priv fn moved_span(span: Span, end: End, to: u64, last: u64) -> Span {
+    match end {
+        .Min => Span { min: std.num.min(to, span.max), max: span.max },
+        .Max => Span { min: span.min, max: std.num.clamp(to, span.min, std.num.max(last, span.min)) },
+    }
+}
+
+priv fn nearest_end(span: Span, at: f64) -> Option<End> {
+    if span.min == span.max && std.f64.round(at).to_u64() == span.min { return .None }
+    let low = span.min.to_f64()
+    let high = span.max.to_f64()
+    .Some(if at < low || (at <= high && at - low < high - at) { .Min } else { .Max })
+}
+
+priv fn across(x: f64, levels: u64) -> f64 { std.num.clamp(x * levels.to_f64() - 0.5, 0.0, levels.saturating_sub(1).to_f64()) }
+
+pub fn State.effort_of(s: State, id: u64) -> Option<(Vec<str>, Span)> {
+    let .Some(entry) = s.team.entry(id) else { return .None }
+    let levels = s.team.levels(entry.pick)
+    let .Some(span) = effort_span(entry.pick, levels) else { return .None }
+    .Some((levels, span))
+}
+
+pub fn State.set_span(mut s: State, id: u64, levels: Vec<str>, next: Span) {
+    let .Some(entry) = s.team.entry(id) else { return }
+    if next.min >= levels.len() || next.max >= levels.len() { return }
+    if entry.pick.effort is .Some(old) {
+        entry.pick.effort = .Some(Effort { option: old.option.clone(), min: levels[next.min].clone(), max: levels[next.max].clone() })
+    }
+    s.team.keep(move entry)
+    s.team.touched()
+}
+
+pub fn State.move_end(mut s: State, id: u64, end: End, to: Value) {
+    let .Some((levels, now)) = s.effort_of(id) else { return }
+    let from = if end == .Min { now.min } else { now.max }
+    let at: u64 = match to {
+        .Step { by } => if by < 0 { from.saturating_sub((0 - by).to_u64()) } else { from.saturating_add(by.to_u64()) },
+        .Limit { top } => if top { std.u64.MAX } else { 0 },
+        .Set { to: wanted } => std.f64.round(std.num.max(wanted, 0.0)).to_u64(),
+        _ => return,
+    }
+    let next = moved_span(now, end, at, levels.len().saturating_sub(1))
+    if next != now { s.set_span(id, levels, next) }
+}
+
+pub fn State.aim_at(mut s: State, id: u64, x: Option<f64>) {
+    s.team.aim = .None
+    let .Some(here) = x else { return }
+    if s.team.hold is .Some(_) { return }
+    let .Some((levels, now)) = s.effort_of(id) else { return }
+    let at = across(here, levels.len())
+    let .Some(end) = nearest_end(now, at) else { return }
+    let next = moved_span(now, end, std.f64.round(at).to_u64(), levels.len() - 1)
+    if next != now { s.team.aim = .Some(Aim { id, next }) }
+}
+
+priv fn handle_key(key: str, end: End) -> str { "$key-effort-${if end == .Min { "min" } else { "max" }}" }
+
+pub fn State.drag_effort(mut s: State, id: u64, phase: DragPhase, x: f64, cancelled: bool) {
+    let .Some(entry) = s.team.entry(id) else { return }
+    let levels = s.team.levels(entry.pick)
+    let last = levels.len().saturating_sub(1)
+    let at = across(x, levels.len())
+    let key = s.team.key(id)
+    let rounded = std.f64.round(at).to_u64()
+    match phase {
+        .Down => {
+            let .Some(now) = effort_span(entry.pick, levels) else { return }
+            let end = nearest_end(now, at)
+            let next = if end is .Some(e) { moved_span(now, e, rounded, last) } else { now }
+            s.team.aim = .None
+            s.team.hold = .Some(Hold { id, before: now, now: next, end })
+            s.focus(handle_key(key, end ?? .Max), false)
+            if next != now { s.set_span(id, levels, next) }
+        }
+        .Move => {
+            let .Some(hold) = s.team.hold else { return }
+            if hold.id != id { return }
+            let end: End = if hold.end is .Some(e) { e } else {
+                if std.f64.abs(at - hold.now.min.to_f64()) <= 0.5 { return }
+                let chosen: End = if at < hold.now.min.to_f64() { .Min } else { .Max }
+                s.focus(handle_key(key, chosen), false)
+                chosen
+            }
+            let next = moved_span(hold.now, end, rounded, last)
+            s.team.hold = .Some(Hold { id, before: hold.before, now: next, end: .Some(end) })
+            if next != hold.now { s.set_span(id, levels, next) }
+        }
+        .Up => {
+            let .Some(hold) = std.mem.take(mut s.team.hold) else { return }
+            if cancelled && hold.before != hold.now { s.set_span(id, levels, hold.before) }
+        }
+    }
+}

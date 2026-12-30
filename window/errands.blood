@@ -1,0 +1,118 @@
+namespace body.window
+
+pub const ASK_LIMIT_MS: u64 = 10_000
+pub const GLANCE_LIMIT_MS: u64 = 300
+
+pub enum Errand {
+    Ask { tag: u64, socket: str, line: str, limit_ms: u64 }
+    Run { tag: u64, program: str, args: Vec<str> }
+    Wake { tag: u64, after_ms: u64 }
+}
+
+pub enum News {
+    Reply { tag: u64, text: str }
+    Away { tag: u64 }
+    Ran { tag: u64, status: i64, errors: str }
+    Woke { tag: u64 }
+    Unopened { tag: u64 }
+}
+
+pub enum Wish {
+    Focus { key: str, ring: bool }
+    Reveal { key: str }
+    ScrollTop
+    ScrollBack
+    Copy { text: str }
+    OpenFile { tag: u64, path: str }
+    OpenAddress { address: str }
+    ChooseFolder { key: str }
+    Show
+    Close
+    Quit
+}
+
+pub enum Value {
+    Press { keys: bool }
+    Text { text: str }
+    Step { by: i64 }
+    Limit { top: bool }
+    Set { to: f64 }
+    Drag { phase: DragPhase, x: f64, cancelled: bool }
+    Point { x: Option<f64> }
+}
+
+@derive(Copy, Eq)
+pub enum DragPhase { Down, Move, Up }
+
+pub fn pressed() -> Value { .Press(false) }
+
+pub struct Setup {
+    pub socket: str
+    pub program: str
+    pub user: str = ""
+}
+
+pub fn Setup.whole_path(setup: Setup, path: str) -> str {
+    if !path.starts_with("~/") { return path.clone() }
+    "${setup.user}${path[1..]}"
+}
+
+pub fn Setup.find() -> Setup needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let user = std.sys.Env.var("HOME") ?? "/"
+    let home = std.sys.Env.var("BODY_HOME") ?? std.path.join(user, ".body")
+    let own = std.sys.Process.self_path() ?? ""
+    let executable = std.sys.Fs.resolve(own) ?? own
+    Setup { socket: std.path.join(home, "run/body.sock"), program: command_path(executable, user), user }
+}
+
+pub fn command_path(executable: str, user: str) -> str needs { std.sys.Fs } {
+    let inside = try { std.path.parent(std.path.parent(executable)?)? }
+    if inside is .Ok(contents) {
+        let beside = std.path.join(contents, "Helpers/body")
+        let found = try { std.sys.Fs.exists(beside)? } catch { std.sys.IoError { .. } => false }
+        if found { return beside }
+    }
+    std.path.join(user, ".local/bin/body")
+}
+
+pub enum Failed {
+    Away
+    Said { why: str }
+}
+
+pub fn read_reply(text: str) -> std.json.Value fails { Failed } {
+    let .Ok(value) = try std.json.Value.parse(text) else { fail Failed.Away }
+    if string_at(value, "error") is .Some(why) { fail Failed.Said { why } }
+    value
+}
+
+pub fn read_answer<T: std.Json>(text: str) -> T fails { Failed } {
+    let value = read_reply(text)?
+    match try std.json.decode<T>(value.encode()) {
+        .Ok(found) => found
+        .Err(bad) => fail Failed.Said { why: std.json.Bad.format(bad) },
+    }
+}
+
+pub fn simple_line(what: str) -> str { object_value([field("ask", text_value(what))]).encode() }
+
+pub fn trend_line(minutes: u64) -> str {
+    object_value([field("ask", text_value("trend")), field("minutes", number_value(minutes)), field("points", number_value(120))]).encode()
+}
+
+pub fn glance_line() -> str { simple_line("glance") }
+
+pub fn place_line(move needs_list: Vec<std.json.Value>) -> str {
+    object_value([field("ask", text_value("place")), field("needs", list_value(move needs_list)), field("heavy", flag_value(true))]).encode()
+}
+
+pub fn id_line(what: str, id: str) -> str { object_value([field("ask", text_value(what)), field("id", text_value(id))]).encode() }
+
+pub fn load_line(id: str, load: str, projects: Vec<str>) -> str {
+    let folders: Vec<std.json.Value> = [text_value(p) for p in projects]
+    object_value([field("ask", text_value("load")), field("id", text_value(id)), field("load", text_value(load)), field("projects", list_value(move folders))]).encode()
+}
+
+pub fn context_line(folder: str) -> str { object_value([field("ask", text_value("context")), field("folder", text_value(folder))]).encode() }
+
+pub fn team_line(text: str) -> str { object_value([field("ask", text_value("set-team")), field("text", text_value(text))]).encode() }

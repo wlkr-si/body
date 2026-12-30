@@ -1,0 +1,79 @@
+namespace body.window
+
+pub struct MenuRow {
+    pub id: str
+    pub text: str
+    pub enabled: bool = true
+    pub separator: bool = false
+}
+
+pub struct Menu {
+    pub lit: u64
+    pub tip: str
+    pub rows: Vec<MenuRow>
+}
+
+priv const AWAY_WORDS: str = "Body is not running"
+
+priv fn separator() -> MenuRow { MenuRow { id: "", text: "", enabled: false, separator: true } }
+
+priv fn lit_bars(state: str) -> u64 {
+    match state {
+        "strained" => 3,
+        "busy" => 2,
+        _ => 1,
+    }
+}
+
+pub fn menu_of(glance: Option<Glance>) -> Menu {
+    let rows: Vec<MenuRow> = []
+    let lit: u64 = 0
+    let tip: str = AWAY_WORDS.clone()
+    if glance is .Some(g) {
+        lit = lit_bars(g.state)
+        tip = g.line.clone()
+        for group in g.groups {
+            for r in group {
+                let id = if r.ask.is_empty() { "${r.page}:${r.key}" } else { "ask:${r.ask}" }
+                rows.push(MenuRow { id, text: r.text.clone(), enabled: !r.page.is_empty() || !r.ask.is_empty() })
+            }
+            rows.push(separator())
+        }
+    }
+    if rows.is_empty() {
+        rows.push(MenuRow { id: "now:away", text: AWAY_WORDS.clone() })
+        rows.push(separator())
+    }
+    rows.push(MenuRow { id: "open", text: "Open Body" })
+    rows.push(MenuRow { id: "quit", text: "Quit" })
+    Menu { lit, tip, rows }
+}
+
+pub fn menu_from_reply(reply: str) -> Menu {
+    match try read_answer<Glance>(reply) {
+        .Ok(g) => menu_of(.Some(g.clone())),
+        .Err(_) => menu_of(.None),
+    }
+}
+
+pub fn State.menu(s: State) -> Menu {
+    if s.glance is .Some(g) {
+        let groups: Vec<Vec<GlanceRow>> = [[GlanceRow { key: r.key.clone(), text: r.text.clone(), page: r.page.clone(), ask: r.ask.clone() } for r in group] for group in g.groups]
+        return menu_of(.Some(Glance { state: g.state.clone(), line: g.line.clone(), keep: g.keep, groups }))
+    }
+    menu_of(.None)
+}
+
+pub fn State.choose_menu(mut s: State, id: str) {
+    if id == "quit" { return s.run(["window", "quit"], .Leave) }
+    if id == "ask:refresh" { return s.refresh() }
+    let cut = try { id.find(":")? } catch { std.NotFound => id.len() }
+    let page = id[..cut]
+    for tab in every_tab() {
+        if std.text.eq_ignore_ascii_case(tab.name(), page) {
+            s.go(tab)
+            break
+        }
+    }
+    s.wish(.Show)
+}

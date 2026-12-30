@@ -1,0 +1,144 @@
+namespace body.window
+
+pub fn percent(x: f64) -> str { "${std.text.fmt_f64_fixed_ties_even(x * 100.0, 0)}%" }
+
+pub fn size(bytes: u64) -> str {
+    let gb = bytes.to_f64() / 1_073_741_824.0
+    if gb >= 10.0 { return "${std.text.fmt_f64_fixed_ties_even(gb, 0)} GB" }
+    if gb >= 1.0 { return "${std.text.fmt_f64_fixed_ties_even(gb, 1)} GB" }
+    "${std.text.fmt_f64_fixed_ties_even(bytes.to_f64() / 1_048_576.0, 0)} MB"
+}
+
+pub fn ago(then: u64, now: u64) -> str {
+    let gone = now.saturating_sub(then)
+    if gone < 3600 { return "${std.num.max(gone / 60, 1)} min ago" }
+    if gone < 86400 { return "${gone / 3600} h ago" }
+    if gone < 172_800 { return "yesterday" }
+    "${gone / 86400} days ago"
+}
+
+pub fn grouped(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+pub fn flattened(line: str) -> str { std.text.join(std.text.split_whitespace(line.replace("**", "").replace("`", "")), " ") }
+
+pub fn system_name(name: str) -> str {
+    match name {
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        "ios" => "iOS",
+        "android" => "Android",
+        _ => name.clone(),
+    }
+}
+
+priv const MOST_NAMED: u64 = 4
+
+pub fn some_of(names: Vec<str>) -> str {
+    let shown: Vec<str> = []
+    for i in 0..std.num.min(names.len(), MOST_NAMED) { shown.push(names[i].clone()) }
+    let listed = std.text.join(shown, ", ")
+    if names.len() > MOST_NAMED { "$listed and ${names.len() - MOST_NAMED} more" } else { listed }
+}
+
+pub fn capitalised(words: str) -> str {
+    for c in words.chars() {
+        let first = ""
+        first.push_char(std.text.upper_char(c))
+        let head = ""
+        head.push_char(c)
+        return "$first${words[head.len()..]}"
+    }
+    ""
+}
+
+pub fn blank(c: std.text.Char) -> bool { std.text.is_whitespace(c) }
+
+pub fn trimmed_end(text: str) -> str {
+    let kept: u64 = 0
+    let at: u64 = 0
+    for c in text.chars() {
+        let one = ""
+        one.push_char(c)
+        at += one.len()
+        if !blank(c) { kept = at }
+    }
+    let head: str = text[..kept].clone()
+    head
+}
+
+pub fn trimmed(text: str) -> str {
+    let whole = trimmed_end(text)
+    let start: u64 = 0
+    for c in whole.chars() {
+        if !blank(c) { break }
+        let one = ""
+        one.push_char(c)
+        start += one.len()
+    }
+    let kept: str = whole[start..].clone()
+    kept
+}
+
+pub fn one_line(text: str) -> str {
+    let out = ""
+    let broke = false
+    for c in text.chars() {
+        let breaks = c == '\n' || c == '\r'
+        if !breaks { out.push_char(c) } else if !broke { out.push(" ") }
+        broke = breaks
+    }
+    out
+}
+
+pub fn lead_line(why: str, advice: str) -> str {
+    if why.is_empty() { return advice.clone() }
+    "${capitalised(why)}. $advice"
+}
+
+pub fn drift(points: Vec<Option<f64>>) -> str {
+    let known: Vec<f64> = []
+    for p in points { if p is .Some(v) { known.push(v) } }
+    if known.len() < 2 { return "" }
+    let gone = std.f64.round(known[known.len() - 1] - known[0]).to_i64()
+    if gone == 0 { return ", steady" }
+    if gone < 0 { return ", down ${0 - gone} GB" }
+    ", up $gone GB"
+}
+
+pub fn levels_said(low: str, high: str) -> str { if low == high { low.clone() } else { "$low to $high" } }
+
+pub fn pace_name(word: str) -> str {
+    match word {
+        "default" | "false" => "Standard",
+        "priority" => "Priority",
+        "true" => "Fast",
+        "ultrafast" => "Ultrafast",
+        _ => word.clone(),
+    }
+}
+
+pub fn model_title(label: str) -> str {
+    let plain = if label.ends_with(" (Go)") { label[..label.len() - 5].clone() } else { label.clone() }
+    if !plain.starts_with("GPT-") { return plain }
+    let rest = plain[4..]
+    let cut: u64 = 0
+    while cut < rest.len() && ((rest.byte(cut) >= '0' && rest.byte(cut) <= '9') || rest.byte(cut) == '.') { cut += 1 }
+    if cut > 0 && cut < rest.len() && rest.byte(cut) == '-' { return "GPT-${rest[..cut]} ${rest[cut + 1..]}" }
+    plain
+}
+
+pub fn listed_word(words: [str], one: str) -> bool {
+    for w in words { if w == one { return true } }
+    false
+}
+
+pub fn dashed(words: str) -> str { words.replace("/", "-").replace(" ", "-") }

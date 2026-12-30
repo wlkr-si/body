@@ -1,0 +1,164 @@
+namespace body.window
+
+priv const EFFORT_IDS: [str; 6] = ["reasoningEffort", "effort", "reasoning_effort", "reasoning", "variant", "thought_level"]
+priv const SPEED_IDS: [str; 2] = ["serviceTier", "fastMode"]
+
+@derive(std.Json)
+pub struct Knob {
+    pub id: str
+    pub values: Vec<std.json.Value>
+    pub default: Option<std.json.Value> = .None
+}
+
+@derive(std.Json)
+pub struct Model {
+    pub id: str
+    pub label: str
+    pub options: Vec<Knob> = []
+}
+
+@derive(std.Json)
+pub struct Provider {
+    pub id: str
+    pub name: str
+    pub models: Vec<Model>
+}
+
+@derive(std.Json)
+pub struct Catalog {
+    pub providers: Vec<Provider> = []
+}
+
+pub struct ModelChoice {
+    pub provider: str
+    pub model: str
+    pub name: str
+}
+
+pub struct ChoiceGroup {
+    pub source: str
+    pub choices: Vec<ModelChoice>
+}
+
+pub fn Catalog.find(c: Catalog, provider: str, model: str) -> Option<Model> {
+    for p in c.providers {
+        if p.id != provider { continue }
+        for m in p.models { if m.id == model { return .Some(m.clone()) } }
+        return .None
+    }
+    .None
+}
+
+pub fn Catalog.source(c: Catalog, provider: str, model: str) -> str {
+    if provider == "opencode" {
+        if model.starts_with("opencode-go/") { return "OpenCode Go" }
+        if model.starts_with("opencode/") { return "OpenCode Free" }
+        return "Local"
+    }
+    for p in c.providers { if p.id == provider { return p.name.clone() } }
+    provider.clone()
+}
+
+pub fn Model.effort_knob(m: Model) -> Option<Knob> {
+    for o in m.options { if listed_word(EFFORT_IDS, o.id) { return .Some(o.clone()) } }
+    .None
+}
+
+pub fn Model.levels(m: Model) -> Vec<str> {
+    let .Some(o) = m.effort_knob() else { return [] }
+    [value_word(v) for v in o.values]
+}
+
+pub fn Model.speed_knob(m: Model) -> Option<Knob> {
+    for o in m.options { if listed_word(SPEED_IDS, o.id) && o.values.len() > 1 { return .Some(o.clone()) } }
+    .None
+}
+
+pub fn usual_value(knob: Knob) -> Option<std.json.Value> {
+    if knob.default is .Some(v) { if !v.is_null() { return .Some(v.clone()) } }
+    .None
+}
+
+pub fn plain_speed(v: std.json.Value) -> bool {
+    if v.as_str() is .Some(word) { return word == "default" }
+    if v.as_bool() is .Some(on) { return !on }
+    false
+}
+
+pub fn position_of(all: Vec<str>, one: str) -> Option<u64> {
+    for i in 0..all.len() { if all[i] == one { return .Some(i) } }
+    .None
+}
+
+pub fn met(word: str, text: str) -> u64 {
+    let best: u64 = 0
+    let from: u64 = 0
+    loop {
+        let .Ok(at) = try text.find_from(word, from) else { break }
+        let before = ""
+        for c in text[..at].chars() {
+            before = ""
+            before.push_char(c)
+        }
+        let joined = false
+        for c in before.chars() { joined = std.text.is_alphanumeric(c) }
+        if !joined { return 2 }
+        best = 1
+        from = at + word.len()
+    }
+    best
+}
+
+@derive(Copy)
+priv struct Scored {
+    score: u64
+    at: u64
+}
+
+priv struct Ranked {
+    score: u64
+    source: str
+    choices: Vec<ModelChoice>
+}
+
+priv fn copy_choice(c: ModelChoice) -> ModelChoice { ModelChoice { provider: c.provider.clone(), model: c.model.clone(), name: c.name.clone() } }
+
+priv fn descending(a: u64, b: u64) -> std.Ordering { if a > b { .Less } else if a < b { .Greater } else { .Equal } }
+
+pub fn matching(move groups: Vec<ChoiceGroup>, query: str) -> Vec<ChoiceGroup> {
+    let words: Vec<str> = []
+    for word in std.text.split_whitespace(std.text.lower(query)) { if !words.contains(word) { words.push(word.clone()) } }
+    if words.is_empty() { return groups }
+    let weight = words.len() + 1
+    let ranked: Vec<Ranked> = []
+    for group in groups {
+        let heading = std.text.lower(group.source)
+        let hits: Vec<Scored> = []
+        for i in 0..group.choices.len() {
+            let name = std.text.lower(group.choices[i].name)
+            let id = std.text.lower(group.choices[i].model)
+            let score: u64 = 0
+            let found = for word in words {
+                let named = met(word, name)
+                if named == 0 {
+                    let around = std.num.max(met(word, heading), met(word, id))
+                    if around == 0 { break false }
+                    if around == 2 { score += 1 }
+                } else {
+                    score += weight * weight
+                    if named == 2 { score += weight }
+                }
+            } else { true }
+            if found { hits.push(Scored { score, at: i }) }
+        }
+        if hits.is_empty() { continue }
+        hits.sort_by() { a, b => descending(a.score, b.score) }
+        let found: Vec<ModelChoice> = []
+        for hit in hits { found.push(copy_choice(group.choices[hit.at])) }
+        ranked.push(Ranked { score: hits[0].score, source: group.source.clone(), choices: found })
+    }
+    ranked.sort_by() { a, b => descending(a.score, b.score) }
+    let out: Vec<ChoiceGroup> = []
+    for r in move ranked { out.push(ChoiceGroup { source: r.source.clone(), choices: r.choices.clone() }) }
+    out
+}

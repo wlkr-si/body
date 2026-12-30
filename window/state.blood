@@ -1,0 +1,456 @@
+namespace body.window
+
+pub const PULSE_SHOWN_MS: u64 = 2_500
+pub const PULSE_HIDDEN_MS: u64 = 20_000
+pub const REFRESH_NAP_MS: u64 = 300
+pub const REFRESH_TRIES: u64 = 300
+pub const SAVED_REST_MS: u64 = 1_600
+priv const TREND_POINTS_MINUTES: u64 = 60
+
+@derive(Copy, Eq)
+pub enum Tab { Now, Fleet, Tools, Context, Yoke }
+
+pub fn Tab.name(t: Tab) -> str {
+    match t {
+        .Now => "Now",
+        .Fleet => "Fleet",
+        .Tools => "Tools",
+        .Context => "Context",
+        .Yoke => "Yoke",
+    }
+}
+
+pub fn Tab.key(t: Tab) -> str { "tab-${std.text.ascii_lower_str(t.name())}" }
+
+pub fn every_tab() -> Vec<Tab> { [.Now, .Fleet, .Tools, .Context, .Yoke] }
+
+pub struct TimeSpan {
+    pub key: str
+    pub name: str
+    pub minutes: u64
+}
+
+pub fn spans() -> Vec<TimeSpan> {
+    [
+        TimeSpan { key: "span-1h", name: "1 hour", minutes: 60 },
+        TimeSpan { key: "span-6h", name: "6 hours", minutes: 360 },
+        TimeSpan { key: "span-24h", name: "24 hours", minutes: 1440 },
+    ]
+}
+
+pub struct Notice {
+    pub line: str
+    pub undo: str = ""
+}
+
+pub struct Pulse {
+    pub turn: u64 = 0
+    pub left: u64 = 0
+    pub again: bool = false
+    pub reading: Option<Reading> = .None
+    pub trend: Option<Trend> = .None
+    pub read: bool = false
+    pub heard: bool = false
+}
+
+pub struct FetchJob {
+    pub id: str
+    pub title: str
+    pub editable: bool
+    pub clash: bool
+}
+
+pub enum Want {
+    FirstReading
+    PulseGlance
+    PulseReading
+    PulseTrend
+    PulseNap { turn: u64 }
+    FillReading
+    FillTrend
+    Fleet
+    Place { turn: u64 }
+    Sharing
+    Links
+    Stack
+    Brief
+    Rules { turn: u64 }
+    Keepers { turn: u64 }
+    Load { id: str, sent: str }
+    Publish
+    FetchMark { job: FetchJob }
+    FetchText { job: FetchJob, mark: str }
+    Write { job: FetchJob }
+    Drop { title: str }
+    Restore
+    Refresh { tries: u64 }
+    RefreshNap { tries: u64 }
+    Accept
+    Start
+    Team { turn: u64 }
+    Reread { turn: u64, mine: bool }
+    SetTeam { turn: u64, print: str }
+    Rest { turn: u64 }
+    Leave
+    OpenFile
+}
+
+pub struct Waiting {
+    pub tag: u64
+    pub want: Want
+}
+
+pub struct State {
+    pub setup: Setup
+    pub tab: Tab = .Now
+    pub away: bool = false
+    pub starting: bool = false
+    pub trouble: str = ""
+    pub now: Option<Reading> = .None
+    pub trend: Trend = Trend { cpu: [], load: [], memory: [] }
+    pub span: u64 = 0
+    pub notice: Option<Notice> = .None
+    pub copied: bool = false
+    pub needs: str = ""
+    pub fleet: Fleet = Fleet { machines: [] }
+    pub placed: Option<Placement> = .None
+    pub sharing: Sharing = Sharing {}
+    pub refreshing: bool = false
+    pub links: Links = Links { agents: [], executor: Executor { installed: false, running: false, endpoint: "", apps: [] }, yoke: Lineup { installed: false, parallel: 0, orchestrators: [], workers: [] } }
+    pub stack: Stack = Stack { tools: [] }
+    pub folder: str = ""
+    pub briefing: Option<Briefing> = .None
+    pub rules: Desk = Desk {}
+    pub team: TeamDesk = TeamDesk {}
+    pub glance: Option<Glance> = .None
+    pub shown: bool = false
+    pub closed: bool = true
+    pub errands: Vec<Errand> = []
+    pub wishes: Vec<Wish> = []
+    pub waits: Vec<Waiting> = []
+    pub pulse: Pulse = Pulse {}
+    pub places: u64 = 0
+    pub tags: u64 = 0
+}
+
+pub fn State.new(move setup: Setup) -> State { State { setup } }
+
+pub fn State.open(mut s: State, shown: bool) {
+    s.shown = shown
+    s.closed = !shown
+    if !shown { s.ask(simple_line("now"), .FirstReading) }
+    s.round()
+}
+
+pub fn State.fill(mut s: State) {
+    s.ask(simple_line("now"), .FillReading)
+    s.ask(trend_line(TREND_POINTS_MINUTES), .FillTrend)
+    s.ask(simple_line("fleet"), .Fleet)
+    s.ask(simple_line("shared"), .Sharing)
+    s.ask(simple_line("links"), .Links)
+    s.ask(simple_line("stack"), .Stack)
+    s.ask(context_line(s.folder), .Brief)
+    s.open_rules()
+    s.open_team()
+}
+
+pub fn State.take_errands(mut s: State) -> Vec<Errand> { std.mem.take(mut s.errands) }
+
+pub fn State.take_wishes(mut s: State) -> Vec<Wish> { std.mem.take(mut s.wishes) }
+
+pub fn State.waiting(s: State) -> bool {
+    if s.shown && !s.pulse.heard { return true }
+    for w in s.waits {
+        match w.want {
+            .PulseGlance | .PulseReading | .PulseTrend | .PulseNap { .. } | .Rest { .. } | .Leave | .OpenFile => {}
+            _ => return true,
+        }
+    }
+    false
+}
+
+pub fn State.ask_within(mut s: State, line: str, limit_ms: u64, move want: Want) {
+    s.tags += 1
+    s.waits.push(Waiting { tag: s.tags, want })
+    s.errands.push(Errand.Ask { tag: s.tags, socket: s.setup.socket.clone(), line: line.clone(), limit_ms })
+}
+
+pub fn State.ask(mut s: State, line: str, move want: Want) { s.ask_within(line, ASK_LIMIT_MS, move want) }
+
+pub fn State.nap(mut s: State, after_ms: u64, move want: Want) {
+    s.tags += 1
+    s.waits.push(Waiting { tag: s.tags, want })
+    s.errands.push(Errand.Wake { tag: s.tags, after_ms })
+}
+
+pub fn State.run(mut s: State, move args: Vec<str>, move want: Want) {
+    s.tags += 1
+    s.waits.push(Waiting { tag: s.tags, want })
+    s.errands.push(Errand.Run { tag: s.tags, program: s.setup.program.clone(), args })
+}
+
+pub fn State.wish(mut s: State, move w: Wish) { s.wishes.push(move w) }
+
+pub fn State.focus(mut s: State, key: str, ring: bool) { s.wish(.Focus { key: key.clone(), ring }) }
+
+pub fn State.round(mut s: State) {
+    s.pulse.turn += 1
+    s.pulse.again = false
+    s.pulse.reading = .None
+    s.pulse.trend = .None
+    s.pulse.read = s.shown
+    s.pulse.left = 1
+    s.ask_within(glance_line(), GLANCE_LIMIT_MS, .PulseGlance)
+    if !s.shown { return }
+    s.pulse.left = 3
+    s.ask(simple_line("now"), .PulseReading)
+    s.ask(trend_line(s.minutes()), .PulseTrend)
+}
+
+pub fn State.wake(mut s: State) {
+    if s.pulse.turn == 0 { return }
+    if s.pulse.left > 0 {
+        s.pulse.again = true
+        return
+    }
+    s.round()
+}
+
+pub fn State.minutes(s: State) -> u64 {
+    let all = spans()
+    if s.span < all.len() { all[s.span].minutes } else { TREND_POINTS_MINUTES }
+}
+
+pub fn State.pulsed(mut s: State) {
+    s.pulse.left = s.pulse.left.saturating_sub(1)
+    if s.pulse.left > 0 { return }
+    if s.pulse.read {
+        let was_away = s.away
+        let reading = std.mem.take(mut s.pulse.reading)
+        s.away = reading is .None
+        s.now = move reading
+        if std.mem.take(mut s.pulse.trend) is .Some(trend) { s.trend = trend.clone() }
+        s.pulse.heard = true
+        if was_away && !s.away && s.tab == .Yoke { s.open_team() }
+    }
+    if s.pulse.again { return s.round() }
+    s.nap(if s.shown { PULSE_SHOWN_MS } else { PULSE_HIDDEN_MS }, .PulseNap { turn: s.pulse.turn })
+}
+
+pub fn State.visible(mut s: State, shown: bool) {
+    s.shown = shown
+    if !shown { return }
+    s.closed = false
+    s.wake()
+    s.focused()
+}
+
+pub fn State.window_closed(mut s: State) { s.closed = true }
+
+pub fn State.focused(mut s: State) {
+    if s.tab == .Yoke { s.open_team() }
+}
+
+pub fn State.go(mut s: State, tab: Tab) {
+    s.tab = tab
+    s.copied = false
+    s.notice = .None
+    match tab {
+        .Now => s.wake(),
+        .Fleet => {
+            s.ask(simple_line("fleet"), .Fleet)
+            s.place()
+            s.ask(simple_line("shared"), .Sharing)
+        }
+        .Tools => {
+            s.ask(simple_line("links"), .Links)
+            s.ask(simple_line("stack"), .Stack)
+        }
+        .Context => {
+            s.brief()
+            s.open_rules()
+        }
+        .Yoke => s.open_team(),
+    }
+}
+
+pub fn State.say(mut s: State, line: str) { s.notice = .Some(Notice { line: line.clone() }) }
+
+pub fn State.undo(mut s: State) {
+    let .Some(notice) = std.mem.take(mut s.notice) else { return }
+    s.ask(id_line("restore", notice.undo), .Restore)
+}
+
+pub fn State.place(mut s: State) {
+    s.places += 1
+    let wanted: Vec<std.json.Value> = []
+    for part in s.needs.replace(",", " ").split(" ") {
+        let need = std.text.lower(trimmed(part))
+        if !need.is_empty() && need != "and" { wanted.push(text_value(need)) }
+    }
+    s.ask(place_line(move wanted), .Place { turn: s.places })
+}
+
+pub fn State.refresh(mut s: State) {
+    if s.refreshing { return }
+    s.refreshing = true
+    s.ask(simple_line("refresh"), .Refresh { tries: 0 })
+}
+
+pub fn State.accept(mut s: State, name: str) { s.ask(id_line("accept", name), .Accept) }
+
+pub fn State.brief(mut s: State) { s.ask(context_line(s.folder), .Brief) }
+
+pub fn State.start(mut s: State) {
+    s.starting = true
+    s.trouble = ""
+    s.run(["up"], .Start)
+}
+
+fn answered<T: std.Json>(news: News) -> T fails { Failed } {
+    match news {
+        .Reply { text, .. } => read_answer<T>(text)?,
+        _ => fail Failed.Away,
+    }
+}
+
+pub fn State.got<T: std.Json>(mut s: State, news: News) -> T fails { Failed } {
+    try { answered<T>(news)? } catch {
+        Failed.Away => {
+            s.away = true
+            fail Failed.Away
+        }
+        Failed.Said { why } => fail Failed.Said { why },
+    }
+}
+
+pub fn News.tag_of(n: News) -> u64 {
+    match n {
+        .Reply { tag, .. } => tag,
+        .Away { tag } => tag,
+        .Ran { tag, .. } => tag,
+        .Woke { tag } => tag,
+        .Unopened { tag } => tag,
+    }
+}
+
+pub fn State.hear(mut s: State, news: News) {
+    let tag = news.tag_of()
+    let at = loop (i: u64 = 0) {
+        if i >= s.waits.len() { return }
+        if s.waits[i].tag == tag { break i }
+        continue(i + 1)
+    }
+    let .Ok(waiting) = try s.waits.remove(at) else { return }
+    s.landed(waiting.want.clone(), news)
+}
+
+pub fn State.landed(mut s: State, move want: Want, news: News) {
+    match want {
+        .FirstReading | .FillReading => {
+            s.now = match try answered<Reading>(news) {
+                .Ok(v) => .Some(v),
+                .Err(_) => .None,
+            }
+            s.away = s.now is .None
+            s.pulse.heard = true
+        }
+        .PulseGlance => {
+            s.glance = match try answered<Glance>(news) {
+                .Ok(v) => .Some(v),
+                .Err(_) => .None,
+            }
+            if s.glance is .Some(g) { if !g.keep && s.closed { s.wish(.Quit) } }
+            s.pulsed()
+        }
+        .PulseReading => {
+            if (try answered<Reading>(news)) is .Ok(v) { s.pulse.reading = .Some(v.clone()) }
+            s.pulsed()
+        }
+        .PulseTrend => {
+            if (try answered<Trend>(news)) is .Ok(v) { s.pulse.trend = .Some(v.clone()) }
+            s.pulsed()
+        }
+        .PulseNap { turn } => if turn == s.pulse.turn { s.round() },
+        .FillTrend => {
+            s.trend = match try s.got<Trend>(news) {
+                .Ok(v) => v.clone(),
+                .Err(_) => Trend { cpu: [], load: [], memory: [] },
+            }
+        }
+        .Fleet => if (try s.got<Fleet>(news)) is .Ok(v) { s.fleet = v.clone() },
+        .Place { turn } => {
+            let answer = try s.got<Placement>(news)
+            if turn == s.places { if answer is .Ok(v) { s.placed = .Some(v.clone()) } }
+        }
+        .Sharing => if (try s.got<Sharing>(news)) is .Ok(v) { s.sharing = v.clone() },
+        .Links => if (try s.got<Links>(news)) is .Ok(v) { s.links = v.clone() },
+        .Stack => if (try s.got<Stack>(news)) is .Ok(v) { s.stack = v.clone() },
+        .Brief => if (try s.got<Briefing>(news)) is .Ok(v) { s.briefing = .Some(v.clone()) },
+        .Rules { turn } => s.rules_landed(turn, news),
+        .Keepers { turn } => {
+            let answer = try s.got<Keepers>(news)
+            if turn == s.rules.turn { if answer is .Ok(all) { s.rules.keepers = .Some(all.agents.clone()) } }
+        }
+        .Load { id, sent } => s.load_landed(id, sent, news),
+        .Publish => {
+            s.rules.mending = false
+            if (try s.got<std.json.Value>(news)) is .Err(e) { if e is .Said { why } { s.say(why) } }
+            s.open_rules()
+        }
+        .FetchMark { job } => s.mark_landed(move job, news),
+        .FetchText { job, mark } => s.text_landed(job, mark, news),
+        .Write { job } => s.write_landed(move job, news),
+        .Drop { title } => s.drop_landed(title, news),
+        .Restore => {
+            match try s.got<Kept>(news) {
+                .Ok(_) => s.open_rules(),
+                .Err(e) => if e is .Said { why } { s.say(why) },
+            }
+        }
+        .Refresh { tries } => {
+            match try s.got<Sharing>(news) {
+                .Ok(v) => {
+                    if v.running && tries < REFRESH_TRIES { return s.nap(REFRESH_NAP_MS, .RefreshNap { tries }) }
+                    s.sharing = v.clone()
+                    s.refreshed()
+                }
+                .Err(e) => {
+                    if e is .Said { why } { s.say(why) }
+                    s.refreshed()
+                }
+            }
+        }
+        .RefreshNap { tries } => s.ask(simple_line("shared"), .Refresh { tries: tries + 1 }),
+        .Accept => {
+            match try s.got<std.json.Value>(news) {
+                .Ok(_) => s.refresh(),
+                .Err(e) => if e is .Said { why } { s.say(why) },
+            }
+        }
+        .Start => {
+            s.starting = false
+            if news is .Ran { status, errors, .. } {
+                if status == 0 {
+                    s.away = false
+                    let tab = s.tab
+                    s.go(tab)
+                } else {
+                    s.trouble = trimmed(errors)
+                }
+            }
+            s.wake()
+        }
+        .Team { turn } => s.team_landed(turn, news),
+        .Reread { turn, mine } => s.reread_landed(turn, mine, news),
+        .SetTeam { turn, print } => s.saved_landed(turn, print, news),
+        .Rest { turn } => s.rested(turn),
+        .Leave => if news is .Ran { status, .. } { if status < 0 { s.wish(.Quit) } },
+        .OpenFile => if news is .Unopened { .. } { s.say("That file could not be opened.") },
+    }
+}
+
+pub fn State.refreshed(mut s: State) {
+    s.refreshing = false
+    s.ask(simple_line("fleet"), .Fleet)
+}

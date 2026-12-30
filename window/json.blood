@@ -1,0 +1,66 @@
+namespace body.window
+
+pub struct Field {
+    pub key: str
+    pub value: std.json.Value
+}
+
+pub fn text_value(text: str) -> std.json.Value { std.json.Value.Str { value: text.clone() } }
+
+pub fn number_value(n: u64) -> std.json.Value { std.json.Value.from_u64(n) }
+
+pub fn flag_value(on: bool) -> std.json.Value { std.json.Value.Bool { value: on } }
+
+pub fn list_value(move items: Vec<std.json.Value>) -> std.json.Value { std.json.Value.List { items: items.items } }
+
+pub fn field(key: str, move value: std.json.Value) -> Field { Field { key: key.clone(), value } }
+
+pub fn object_value(move fields: Vec<Field>) -> std.json.Value {
+    fields.sort_by() { a, b => std.text.cmp(a.key, b.key) }
+    let keys: Vec<str> = []
+    let values: Vec<std.json.Value> = []
+    for f in move fields {
+        keys.push(f.key.clone())
+        values.push(f.value.clone())
+    }
+    std.json.Value.Object { keys: keys.items, values: values.items }
+}
+
+pub fn sorted_value(v: std.json.Value) -> std.json.Value {
+    match v {
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(sorted_value(items.get(i))) }
+            list_value(move out)
+        }
+        .Object { keys, values } => {
+            let out: Vec<Field> = []
+            for i in 0..keys.len() { out.push(Field { key: keys.get(i).clone(), value: sorted_value(values.get(i)) }) }
+            object_value(move out)
+        }
+        _ => v.clone(),
+    }
+}
+
+pub fn members_of(v: std.json.Value) -> Vec<Field> {
+    let out: Vec<Field> = []
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() { out.push(Field { key: keys.get(i).clone(), value: values.get(i).clone() }) }
+    }
+    out
+}
+
+pub fn elements_of(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v is .List { items } {
+        for i in 0..items.len() { out.push(items.get(i).clone()) }
+    }
+    out
+}
+
+pub fn string_at(v: std.json.Value, key: str) -> Option<str> {
+    let .Some(found) = v.get_view(key) else { return .None }
+    found.as_str()
+}
+
+pub fn value_word(v: std.json.Value) -> str { v.as_str() ?? v.encode() }
