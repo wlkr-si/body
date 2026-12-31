@@ -111,6 +111,7 @@ pub struct ModelMenu {
     pub search_label: str
     pub query: str
     pub groups: Vec<ModelGroup>
+    pub lines: u64
     pub empty: str
 }
 
@@ -264,8 +265,10 @@ priv fn model_menu(desk: TeamDesk) -> ModelMenu {
         }
         groups.push(ModelGroup { key: std.text.lower(group.source).replace(" ", "-"), source: group.source.clone(), rows })
     }
+    let lines: u64 = 0
+    for group in desk.offers() { lines += 1 + group.choices.len() }
     ModelMenu {
-        anchor: desk.anchor(), label, search_key: "model-search", search_label: "Search models", query: desk.search.query.clone(),
+        lines, anchor: desk.anchor(), label, search_key: "model-search", search_label: "Search models", query: desk.search.query.clone(),
         empty: if groups.is_empty() { "No models match" } else { "" }, groups,
     }
 }

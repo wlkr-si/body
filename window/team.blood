@@ -560,7 +560,9 @@ pub fn State.browse(mut s: State, spot: Spot) {
     s.focus("model-search", false)
 }
 
-pub fn TeamDesk.choices(desk: TeamDesk) -> Vec<ChoiceGroup> {
+pub fn TeamDesk.choices(desk: TeamDesk) -> Vec<ChoiceGroup> { matching(desk.offers(), desk.search.query) }
+
+pub fn TeamDesk.offers(desk: TeamDesk) -> Vec<ChoiceGroup> {
     if !desk.loaded || !desk.search.open { return [] }
     let layer = Layer.Orchestrators
     let own: u64 = 0
@@ -596,7 +598,7 @@ pub fn TeamDesk.choices(desk: TeamDesk) -> Vec<ChoiceGroup> {
             if !placed { groups.push(ChoiceGroup { source, choices: [choice] }) }
         }
     }
-    matching(move groups, desk.search.query)
+    groups
 }
 
 pub fn choice_slug(provider: str, model: str) -> str { dashed("$provider-$model") }
