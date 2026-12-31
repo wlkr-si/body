@@ -173,7 +173,7 @@ priv fn State.grant(mut s: State, mut out: Vec<wlkr_ui.Wish>) {
     for w in s.take_wishes() {
         match w {
             .Focus { key, .. } => out.push(.Focus(key.clone())),
-            .Reveal { .. } => {}
+            .Reveal { key } => out.push(.Reveal(key.clone())),
             .ScrollTop => out.push(.Top),
             .ScrollBack => out.push(.Back),
             .Copy { text } => out.push(.Copy(text.clone())),
