@@ -21,7 +21,6 @@ pub struct Answer {
 pub struct Reach {
     pub key: str
     pub text: str
-    pub label: str
 }
 
 pub struct MachineRow {
@@ -79,7 +78,7 @@ priv fn machine_row(i: u64, m: Machine) -> MachineRow {
         } else if m.seen.is_empty() { "offline" } else { "seen ${m.seen}" },
         .None => "not known",
     }
-    let reach: Option<Reach> = if m.reach.is_empty() { .None } else { .Some(Reach { key: "reach-$i", text: m.reach.clone(), label: "Copy ${m.reach}" }) }
+    let reach: Option<Reach> = if m.reach.is_empty() { .None } else { .Some(Reach { key: "reach-$i", text: m.reach.clone() }) }
     MachineRow {
         key: "machine-$i", name: m.name.clone(), facts: std.text.join(facts, ", "), status, up: m.online is .Some(true), role: m.role.clone(),
         can: if m.can.is_empty() { "" } else { "Can: ${std.text.join(m.can, ", ")}" }, reach,

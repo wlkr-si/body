@@ -9,7 +9,6 @@ pub struct Stat {
     pub name: str
     pub value: str
     pub note: str
-    pub label: str
     pub points: Vec<Option<f64>>
     pub floor: f64
     pub top: f64
@@ -71,22 +70,21 @@ pub fn State.now_page(s: State) -> Option<NowPage> {
     let stats: Vec<Stat> = [
         Stat {
             key: "cpu", name: "Processor", value: percent(v.cpu), note: "${v.cores} cores",
-            label: "", points: [p for p in s.trend.cpu], floor: 0.0, top: 1.0,
+            points: [p for p in s.trend.cpu], floor: 0.0, top: 1.0,
         },
         Stat {
             key: "load", name: "Load", value: std.text.fmt_f64_fixed_ties_even(v.load, 1), note: "peak ${std.text.fmt_f64_fixed_ties_even(peak, 0)}",
-            label: "", points: [p for p in s.trend.load], floor: 0.0, top: peak,
+            points: [p for p in s.trend.load], floor: 0.0, top: peak,
         },
         Stat {
             key: "memory", name: "Memory", value: percent(share(v.memory_used, v.memory_total)), note: "${size(v.memory_used)} of ${size(v.memory_total)}",
-            label: "", points: [p for p in s.trend.memory], floor: 0.0, top: 1.0,
+            points: [p for p in s.trend.memory], floor: 0.0, top: 1.0,
         },
         Stat {
             key: "disk", name: "Disk free", value: size(v.disk_free), note: "${percent(share(v.disk_free, v.disk_total))}${drift(s.trend.disk)}",
-            label: "", points: [p for p in s.trend.disk], floor: std.num.max(low - room, 0.0), top: high + room,
+            points: [p for p in s.trend.disk], floor: std.num.max(low - room, 0.0), top: high + room,
         },
     ]
-    for stat in mut stats { stat.label = "${stat.name}: ${stat.value}, ${stat.note}" }
     let spanned: Vec<Segment> = []
     let every = spans()
     for i in 0..every.len() { spanned.push(Segment { key: every[i].key.clone(), name: every[i].name.clone(), on: s.span == i }) }

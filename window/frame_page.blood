@@ -26,13 +26,8 @@ pub struct Segment {
 
 pub enum HeaderRight {
     Nothing
-    Machine { short: str, long: str }
+    Machine { line: str }
     Verdict { mood: Mood, line: str }
-}
-
-pub struct Header {
-    pub tabs: Vec<Segment>
-    pub right: HeaderRight
 }
 
 pub struct AwayPage {
@@ -47,19 +42,11 @@ pub struct NoticeLine {
     pub undo: bool
 }
 
-pub fn State.header(s: State) -> Header {
-    let tabs: Vec<Segment> = []
-    for tab in every_tab() { tabs.push(Segment { key: tab.key(), name: tab.name(), on: tab == s.tab }) }
-    let right = HeaderRight.Nothing
-    if s.away { return Header { tabs, right } }
-    if s.now is .Some(now) {
-        right = if s.tab == .Now {
-            .Machine { short: now.machine.clone(), long: "${now.machine}, ${now.about}" }
-        } else {
-            .Verdict { mood: mood_of(now.verdict.state), line: now.verdict.line.clone() }
-        }
-    }
-    Header { tabs, right }
+pub fn State.header(s: State) -> HeaderRight {
+    if s.away { return .Nothing }
+    let .Some(now) = s.now else { return .Nothing }
+    if s.tab == .Now { return .Machine("${now.machine}, ${now.about}") }
+    .Verdict { mood: mood_of(now.verdict.state), line: now.verdict.line.clone() }
 }
 
 pub fn State.gone_from(s: State, tab: Tab) -> bool {

@@ -51,8 +51,8 @@ priv fn State.over(s: State) -> Option<wlkr_ui.Over> {
 }
 
 priv fn State.aside(s: State) -> Option<wlkr_ui.Aside> {
-    match s.header().right {
-        .Machine { long, .. } => .Some(wlkr_ui.Aside { text: long.clone() }),
+    match s.header() {
+        .Machine { line } => .Some(wlkr_ui.Aside { text: line.clone() }),
         .Verdict { mood, line } => .Some(wlkr_ui.Aside { text: line.clone(), mood: .Some(mood.shown()) }),
         .Nothing => .None,
     }

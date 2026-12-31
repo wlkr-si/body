@@ -3,8 +3,17 @@ namespace body.window
 pub fn State.fleet_view(s: State) -> wlkr_ui.Page {
     let parts: Vec<wlkr_ui.Part> = []
     let page = s.fleet_page(s.at)
-    if page.sharing is .Some(shared) { parts.push(wlkr_ui.Part.new(shared.refresh.key.clone(), shared.refresh.label.clone())) }
+    if page.sharing is .Some(shared) {
+        parts.push(wlkr_ui.Part.new(shared.refresh.key.clone(), shared.refresh.label.clone()).with_also("share sync in step"))
+        for a in shared.asking { parts.push(wlkr_ui.Part.new(a.accept.key.clone(), a.line.clone()).with_also(a.accept.label.clone())) }
+    }
+    parts.push(wlkr_ui.Part.new(page.needs_key.clone(), page.needs_label.clone()).with_also("place where run"))
     parts.push(wlkr_ui.Part.new("machines", "Machines"))
+    for m in page.machines {
+        let address = if m.reach is .Some(r) { r.text.clone() } else { "" }
+        parts.push(wlkr_ui.Part.new(m.key.clone(), m.name.clone()).with_also("${m.facts} ${m.role} ${m.can} ${m.status} $address"))
+        if m.reach is .Some(r) { parts.push(wlkr_ui.Part.new(r.key.clone(), "")) }
+    }
     wlkr_ui.Page { parts, wide: true }
 }
 
@@ -12,16 +21,82 @@ pub fn State.draw_fleet(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>)
     let q = p.theme.prism
     let page = s.fleet_page(s.at)
     v.col("fleet", ui.Box { gap: q.space_6 }) { mut v =>
-        if page.sharing is .Some(shared) {
-            v.row("sharing", ui.Box { align: .Center, gap: q.space_3 }) { mut v =>
-                wlkr_ui.dot(p.theme, shared.mood.shown(), mut v)
-                wlkr_ui.line(p, "line", shared.line, wlkr_ui.words(wlkr_ui.MEDIUM, q.text_md, q.content_primary), mut v)
-                wlkr_ui.button(p, shared.refresh.key, shared.refresh.label, .Primary, true, mut v)
+        if page.sharing is .Some(shared) { draw_sharing(shared, p, mut v) }
+        v.col("place", ui.Box { gap: q.space_4 }) { mut v =>
+            wlkr_ui.field(p, wlkr_ui.Entry { key: page.needs_key.clone(), label: page.needs_label.clone(), text: page.needs.clone(), hint: page.needs_hint.clone() }, mut v)
+            if page.answer is .Some(answer) {
+                v.col("answer", ui.Box { gap: q.space_1 }) { mut v =>
+                    wlkr_ui.line(p, "title", answer.title, wlkr_ui.words(wlkr_ui.SEMIBOLD, q.text_2xl, q.content_primary), mut v)
+                    v.describe_heading()
+                    wlkr_ui.paragraph(p, "why", answer.why, mut v)
+                    v.describe_live_polite()
+                }
             }
         }
-        v.col("list", ui.Box {}) { mut v =>
+        v.col("list", ui.Box { gap: q.space_3 }) { mut v =>
             wlkr_ui.heading(p, "machines", "Machines", mut v)
-            for m in page.machines { wlkr_ui.paragraph(p, m.key, "${m.name}, ${m.status}", mut v) }
+            for m in page.machines { draw_machine(m, p, mut v) }
         }
     }
+}
+
+priv fn draw_sharing(shared: SharingBlock, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    v.col("sharing", ui.Box { gap: q.space_3 }) { mut v =>
+        v.row("state", ui.Box { align: .Start, gap: q.space_3 }) { mut v =>
+            marked(p, shared.mood.shown(), q.control_h_sm, mut v)
+            v.col("words", ui.Box { gap: q.space_1, pad: ui.Insets { left: 0.0, top: q.space_1, right: 0.0, bottom: 0.0 } }) { mut v =>
+                let ink = wlkr_ui.prose(p, q.text_md, q.content_primary)
+                let look = v.style(ui.Style { font: ui.Font { line_height: ink.font.line_height, ..wlkr_ui.font(wlkr_ui.MEDIUM, q.text_md) }, ..ink })
+                v.text_box("line", shared.line, .Fill, .Hug, look)
+                v.describe_live_polite()
+                for i in 0..shared.said.len() { wrapped(p, "said.$i", shared.said[i], q.text_sm, p.theme.soft(p.under), mut v) }
+            }
+            wlkr_ui.button(p, shared.refresh.key, shared.refresh.label, .Primary, true, mut v)
+        }
+        for a in shared.asking {
+            v.row("asks.${a.accept.key}", ui.Box { align: .Center, gap: q.space_3, pad: ui.Insets { left: q.space_2 + q.space_3, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                wrapped(p, "line", a.line, q.text_md, q.content_primary, mut v)
+                wlkr_ui.button(p, a.accept.key, a.accept.label, .Secondary, true, mut v)
+            }
+        }
+    }
+}
+
+priv fn draw_machine(m: MachineRow, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    let soft = p.theme.soft(p.under)
+    let quiet = wlkr_ui.words(wlkr_ui.REGULAR, q.text_sm, soft)
+    let room = p.room.w - q.space_2 - q.space_3
+    let name = text_wide(p, m.name, wlkr_ui.MEDIUM, q.text_md, mut v)
+    let facts = text_wide(p, m.facts, wlkr_ui.REGULAR, q.text_sm, mut v)
+    let status = text_wide(p, m.status, wlkr_ui.REGULAR, q.text_sm, mut v)
+    let address = if m.reach is .Some(r) { q.space_4 + text_wide(p, r.text, wlkr_ui.MONO, q.text_sm, mut v) } else { 0.0 }
+    let beside = name + q.space_2 + facts + q.space_4 + status + address <= room
+    let level = name + q.space_2 + facts + q.space_4 + status <= room
+    let named = name + q.space_4 + status <= room
+    let own = std.num.min(name, room)
+    v.row(m.key, ui.Box { align: .Start, gap: q.space_3 }) { mut v =>
+        marked(p, if m.up { .On } else { .Off }, q.control_h_sm, mut v)
+        v.col("about", ui.Box { gap: q.space_1 }) { mut v =>
+            v.row("first", ui.Box { h: .Fixed { pt: q.control_h_sm }, align: .Center, gap: q.space_4 }) { mut v =>
+                v.row("who", ui.Box { align: .Baseline, gap: q.space_2 }) { mut v =>
+                    v.col("name", ui.Box { w: .Fixed { pt: own } }) { mut v => wlkr_ui.line(p, "text", m.name, wlkr_ui.words(wlkr_ui.MEDIUM, q.text_md, q.content_primary), mut v) }
+                    if level { wlkr_ui.line(p, "facts", m.facts, quiet, mut v) }
+                }
+                if named { v.col("status", ui.Box { w: .Fixed { pt: status } }) { mut v => wlkr_ui.line(p, "text", m.status, quiet, mut v) } }
+                if beside && m.reach is .Some(r) { wlkr_ui.copies(p.within(room), r.key, r.text, mut v) }
+            }
+            if !level {
+                v.row("second", ui.Box { gap: q.space_4 }) { mut v =>
+                    wrapped(p, "facts", m.facts, q.text_sm, soft, mut v)
+                    if !named { v.col("status", ui.Box { w: .Fixed { pt: status } }) { mut v => wlkr_ui.line(p, "text", m.status, quiet, mut v) } }
+                }
+            }
+            if !m.role.is_empty() { wrapped(p, "role", m.role, q.text_sm, soft, mut v) }
+            if !m.can.is_empty() { wrapped(p, "can", m.can, q.text_sm, soft, mut v) }
+            if !beside && m.reach is .Some(r) { wlkr_ui.copies(p.within(room), r.key, r.text, mut v) }
+        }
+    }
+    v.describe_label(m.name)
 }

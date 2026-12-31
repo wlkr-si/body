@@ -1,0 +1,18 @@
+namespace body.window
+
+pub fn text_wide(p: wlkr_ui.Pen, text: str, face: u8, size: f32, mut v: ui.View<wlkr_ui.Event>) -> f32 {
+    std.f32.ceil(v.measure_text(text, wlkr_ui.font(face, size))) + p.theme.prism.control_border
+}
+
+pub fn wrapped(p: wlkr_ui.Pen, name: str, text: str, size: f32, ink: ui.Color, mut v: ui.View<wlkr_ui.Event>) {
+    let look = v.style(wlkr_ui.prose(p, size, ink))
+    v.text_box(name, text, .Fill, .Hug, look)
+}
+
+pub fn marked(p: wlkr_ui.Pen, mood: wlkr_ui.Mood, tall: f32, mut v: ui.View<wlkr_ui.Event>) {
+    v.row("mark", ui.Box { w: .Fixed { pt: p.theme.prism.space_2 }, h: .Fixed { pt: tall }, align: .Center }) { mut v => wlkr_ui.dot(p.theme, mood, mut v) }
+}
+
+pub fn grid_across(p: wlkr_ui.Pen, most: u64, least: u64) -> u64 { if p.room.w > p.theme.native.column_w { most } else { least } }
+
+pub fn grid_pen(p: wlkr_ui.Pen, across: u64, gap: f32) -> wlkr_ui.Pen { p.within((p.room.w - gap * (across - 1).to_f32()) / across.to_f32()) }
