@@ -55,6 +55,7 @@ pub fn State.press(mut s: State, key: str, keys: bool) {
 }
 
 pub fn State.escape(mut s: State, keys: bool) {
+    if s.tab == .Yoke && s.team.hold is .Some(hold) { return s.drag_effort(hold.id, .Up, 0.0, true) }
     if s.tab == .Yoke && s.team.search.open {
         let anchor = s.team.anchor()
         s.team.search = Search {}

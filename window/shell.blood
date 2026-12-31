@@ -69,7 +69,7 @@ priv fn State.told_notice(s: State) -> Option<wlkr_ui.Notice> {
 priv fn State.shortcuts(s: State) -> Vec<wlkr_ui.Shortcut> {
     let out: Vec<wlkr_ui.Shortcut> = []
     for c in s.chords() { out.push(wlkr_ui.Shortcut.cmd(c.key.clone(), c.name.clone(), if c.chord == "cmd+n" { 'n' } else { 's' })) }
-    if s.notice is .Some(_) || (s.tab == .Context && s.rules.sheet.open) { out.push(wlkr_ui.Shortcut { key: "escape", label: "Dismiss", on: .Escape, mods: ui.Mods {} }) }
+    if s.notice is .Some(_) || (s.tab == .Context && s.rules.sheet.open) || (s.tab == .Yoke && s.team.hold is .Some(_)) { out.push(wlkr_ui.Shortcut { key: "escape", label: "Dismiss", on: .Escape, mods: ui.Mods {} }) }
     out
 }
 
