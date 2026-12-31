@@ -312,12 +312,12 @@ priv fn MemberRow.burn_button(row: MemberRow, p: prism.Pen, hovered: bool, mut v
     let key = "${row.key}-burn"
     let lit = p.lit(key, v)
     let over = v.is_hovered(v.scope_id().child(key))
-    let style = v.style(ui.Style { bg: if over { .Some(prism.wash(p.under, q.fill_hover)) } else { .None }, radius: q.radius_md })
+    let style = v.style(ui.Style { bg: if over || row.preferred { .Some(prism.wash(p.under, q.fill_hover)) } else { .None }, radius: q.radius_md })
     v.row(key, ui.Box { w: .Fixed { pt: q.control_h_sm }, h: .Fixed { pt: q.control_h_sm }, align: .Center, justify: .Center, style }) { mut v =>
         prism.ring(p, lit, q.control_h_sm, q.control_h_sm, q.radius_md, mut v)
         v.on_click(prism.say(key, .Pressed))
-        v.describe_label(if row.burning { "Stop Burn for ${row.name}" } else { "Burn with ${row.name}" })
-        v.describe(if row.burning { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE }, "")
+        v.describe_label(if row.preferred { "Stop Burn for ${row.name}" } else if row.burning { "Prioritize ${row.name} for Burn" } else { "Burn with ${row.name}" })
+        v.describe(if row.preferred { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE }, "")
         if row.burning || hovered || over || lit {
             let ink = if row.burning || over || lit { p.theme.soft(p.under) } else { p.theme.quiet(p.under) }
             v.system_symbol("symbol", "flame", q.control_icon_md, q.control_icon_sm, 1, .Color { color: ink })

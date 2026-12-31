@@ -82,7 +82,7 @@ With `shared` set to a Git address, machines share rules, skills, scripts and se
 
 Read the full `body yoke --json` before choosing a lead and before each batch of workers, reviews or retries. Follow `steps`. Match `usage` to `target.providerInstanceId`. Each window covers the team's models for that provider unless it names a subset in `models`. Respect explicit choices, account restrictions, effort ranges and all limits. Never buy extra usage.
 
-When `burn` is set and `burn.paused` is empty, give its model every suitable new assignment, even ahead of pace. Split useful work it can take. Prefer other capable models sharing the same provider and weekly window next. Explain any bypass. Keep running jobs and avoid busywork. Otherwise balance included subscriptions by comparing weekly `usedPercent` with `elapsedPercent`. Missing or stale readings mean unknown.
+When `burn` is set and `burn.paused` is empty, give `burn.model` every suitable new assignment, even ahead of pace. Split useful work it can take. Next prefer capable models in `burn.models` on `burn.provider`. They share the weekly allowance and all show a gray flame. The shaded button marks the first choice. Explain any bypass. Keep running jobs and avoid busywork. Otherwise balance included subscriptions by comparing weekly `usedPercent` with `elapsedPercent`. Missing or stale readings mean unknown.
 
 When asked to start or switch Burn, run `body yoke burn MODEL` with a unique name or ID. Use `--provider ID` to disambiguate. To stop it run `body yoke burn off`. Preview with `--dry-run`, then verify with `body yoke --json`. Burn ends at the selected weekly reset. A reached limit or missing fresh usage pauses priority. Leave `burn` alone when saving ordinary team edits.
 

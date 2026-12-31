@@ -1,6 +1,6 @@
 namespace body.window
 
-pub const VERSION: str = "0.3.1"
+pub const VERSION: str = "0.3.2"
 
 pub fn State.here(args: Vec<str>) -> State needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let setup = Setup.find()

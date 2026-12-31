@@ -83,6 +83,7 @@ pub struct Pick {
 pub struct Burn {
     pub provider: String,
     pub model: String,
+    pub models: Vec<String>,
     pub summary: String,
 }
 

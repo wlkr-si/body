@@ -61,6 +61,7 @@ pub struct TeamFile {
 pub struct Burn {
     pub provider: str = ""
     pub model: str = ""
+    pub models: Vec<str> = []
     pub summary: str = ""
 }
 
@@ -207,7 +208,7 @@ priv fn read_team(v: std.json.Value) -> TeamFile fails { Failed } {
 priv fn read_burn(v: std.json.Value) -> Burn {
     let .Some(b) = v.get_view("burn") else { return Burn {} }
     if !b.is_object() { return Burn {} }
-    Burn { provider: string_at(b, "provider") ?? "", model: string_at(b, "model") ?? "", summary: string_at(b, "summary") ?? "" }
+    std.json.decode<Burn>(b.to_owned().encode()) ?? Burn {}
 }
 
 pub fn read_yoked(v: std.json.Value) -> Yoked fails { Failed } {
