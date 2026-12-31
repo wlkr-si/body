@@ -142,9 +142,9 @@ priv fn mac_look() -> Window needs { World } {
     let w = Window { open: false, door: door.clone(), app: app.clone() }
     if !served() { return w }
     if mac_older() { return rune_look() }
-    let stopped = body.engine.text_of("${home()}/run/figure-why").trim()
+    let stopped = why_not(home())
     if !stopped.is_empty() && !listening(door) {
-        w.why = "It could not be started: $stopped"
+        w.why = stopped
         return w
     }
     if app.is_empty() {

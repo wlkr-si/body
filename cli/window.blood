@@ -48,6 +48,11 @@ priv fn no_figure(root: str) -> str { "$root/run/figure-why" }
 
 priv const FIGURE_NS: u64 = 10_000_000_000
 
+fn why_not(root: str) -> str needs { std.sys.Fs } {
+    let kept = body.engine.text_of(no_figure(root)).trim()
+    if kept.is_empty() { "" } else { "It could not be started: $kept" }
+}
+
 pub fn keep_why(root: str, why: str) needs { std.sys.Fs } {
     if why.is_empty() { std.sys.Fs.remove(no_figure(root)) ?? () } else { std.sys.write_text(no_figure(root), why) ?? () }
 }
@@ -250,7 +255,10 @@ priv fn rune_look() -> Window needs { World } {
     let door = window_door()
     let app = bundle_of()
     let shut = Window { open: false, door: door.clone(), app: app.clone() }
-    let v = rune(door, "windows", "{}") ?? { return shut }
+    let v = rune(door, "windows", "{}") ?? {
+        shut.why = why_not(home())
+        return shut
+    }
     shut.running = true
     let up = if v.get_view("windows") is .Some(all) && all.at_view(0) is .Some(w) { flag(w.to_owned(), "shown") } else { false }
     if !up { return shut }
