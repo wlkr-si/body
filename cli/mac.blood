@@ -374,7 +374,7 @@ priv fn mac_open_quietly(app: str, root: str, until: u64, quitting: || -> bool) 
             } }
         }
         let said = std.bytes.Bytes.new()
-        while code is .Some && said.len() < MOST_QUIET {
+        while code is .Some && said.len() < MOST_QUIET && !quitting() && std.sys.Clock.now() < until {
             let got = try { child.read_stdout_within(mut said, LOOK_EVERY)? } catch { std.sys.IoError { .. } => 0 }
             if got == 0 { break }
         }

@@ -53,10 +53,9 @@ priv struct Later { fresh: bool = false, share: bool = false, figure: bool = fal
 
 priv struct Stood { tried: bool, why: str = "" }
 
-priv struct Retry { asked: bool, tries: u64 = 0, at: u64 = 0, due: u64 = 0, why: str = "" }
+priv struct Retry { asked: bool, tries: u64 = 0, due: u64 = 0, why: str = "" }
 
 priv const SLOWEST: u64 = 300_000_000_000
-priv const STEADY: u64 = 60_000_000_000
 
 priv fn stand(app: str, root: str, desks: str, inbox: std.sync.Channel<Errand>) -> Stood needs { std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
     if stand_figure(app, root, desks, || inbox.is_closed()) is .Some(why) { Stood { tried: true, why } } else { Stood { tried: false } }
@@ -65,9 +64,8 @@ priv fn stand(app: str, root: str, desks: str, inbox: std.sync.Channel<Errand>) 
 priv fn Retry.learn(mut s: Retry, got: Stood, root: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     s.asked = false
     if !got.tried { return }
-    s.tries += 1
-    s.at = std.sys.Clock.now()
-    s.due = s.at + std.num.min(TICK << std.num.min(s.tries - 1, 6), SLOWEST)
+    s.tries = if got.why.is_empty() { 0 } else { s.tries + 1 }
+    s.due = if s.tries == 0 { 0 } else { std.sys.Clock.now() + std.num.min(TICK << std.num.min(s.tries - 1, 6), SLOWEST) }
     if !got.why.is_empty() && got.why != s.why { say("there is no figure. ${got.why}") }
     s.why = got.why.clone()
     keep_why(root, got.why)
@@ -75,18 +73,13 @@ priv fn Retry.learn(mut s: Retry, got: Stood, root: str) needs { std.sys.Fs, std
 
 priv fn Retry.look(mut s: Retry, root: str, inbox: std.sync.Channel<Errand>) needs { std.sys.Fs, std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } {
     if s.asked { return }
-    if figure_missing(root, desks()) {
-        if std.sys.Clock.now() >= s.due && inbox.try_send(.Figure) is .Ok(_) { s.asked = true }
-        return
-    }
-    s.forget(root)
-    if std.sys.Clock.now() > s.at + STEADY {
-        s.tries = 0
-        s.due = 0
-    }
+    if !figure_missing(root, desks()) { return s.reset(root) }
+    if std.sys.Clock.now() >= s.due && inbox.try_send(.Figure) is .Ok(_) { s.asked = true }
 }
 
-priv fn Retry.forget(mut s: Retry, root: str) needs { std.sys.Fs } {
+priv fn Retry.reset(mut s: Retry, root: str) needs { std.sys.Fs } {
+    s.tries = 0
+    s.due = 0
     if s.why.is_empty() { return }
     s.why = ""
     keep_why(root, "")
@@ -263,7 +256,7 @@ priv fn watch(mut e: body.engine.Engine, listener: std.os.Fd, signals: std.sys.S
         if now >= next {
             e.tick()
             hand_out(mut e, inbox)
-            if figure && e.home.config.menu_bar { retry.look(e.home.root, inbox) } else { retry.forget(e.home.root) }
+            if figure && e.home.config.menu_bar { retry.look(e.home.root, inbox) } else { retry.reset(e.home.root) }
             beats += 1
             if beats % 12 == 1 { e.look_after() }
             if beats % 12 == 7 && e.share_due() { let _ = inbox.try_send(.Share) }
