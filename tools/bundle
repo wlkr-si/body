@@ -28,8 +28,8 @@ version=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' window/main.blood)
 BLOOD_TOOLCHAIN=$(pin window)
 cd window
 blood pkg fetch
-fonts=$(blood pkg info wlkr_ui | sed -n 's/^  cached: //p')/fonts
-[ -d "$fonts" ]
+fonts=$(blood pkg info "$(tr -d '\n' <package.blood | sed 's/.*deps: \[ *Dep { *name: "\([^"]*\)".*/\1/')" | sed -n 's/^  cached: //p')/fonts
+ls "$fonts"/*.ttf >/dev/null 2>&1 || { echo "The window's first package in window/package.blood has no fonts, so the app cannot be built." >&2; exit 1; }
 if [ "${1:-}" = "--core" ] && [ -x "../$app/Contents/MacOS/Body" ] && [ -f "../$app/Contents/Resources/Body.png" ]; then
   cp "../$app/Contents/MacOS/Body" "../$window"
 else
