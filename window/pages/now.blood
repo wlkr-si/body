@@ -1,0 +1,48 @@
+namespace body.window
+
+pub fn State.now_view(s: State) -> wlkr_ui.Page {
+    let parts: Vec<wlkr_ui.Part> = []
+    if s.now_page() is .Some(page) {
+        let at = ""
+        let of: Vec<wlkr_ui.Item> = []
+        for one in page.spans {
+            let word: str = one.key["span-".len()..].clone()
+            if one.on { at = word.clone() }
+            of.push(wlkr_ui.Item.new(word, one.name.clone()))
+        }
+        parts.push(wlkr_ui.Part.choice("span", "Time span", at, of))
+        for stat in page.stats { parts.push(wlkr_ui.Part.new(stat.key.clone(), stat.name.clone())) }
+    }
+    wlkr_ui.Page { parts, wide: true }
+}
+
+priv fn near(x: Option<f64>) -> Option<f32> { if x is .Some(n) { .Some(n.to_f32()) } else { .None } }
+
+pub fn State.draw_now(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    let .Some(page) = s.now_page() else { return }
+    v.col("now", ui.Box { gap: q.space_6 }) { mut v =>
+        v.col("top", ui.Box { gap: q.space_1 }) { mut v =>
+            v.row("verdict", ui.Box { align: .Center, gap: q.space_3 }) { mut v =>
+                wlkr_ui.dot(p.theme, page.mood.shown(), mut v)
+                wlkr_ui.line(p, "title", page.title, wlkr_ui.words(wlkr_ui.SEMIBOLD, q.text_2xl, q.content_primary), mut v)
+                v.describe_heading()
+                wlkr_ui.one_of(p, "span", mut v)
+            }
+            wlkr_ui.paragraph(p, "said", page.said, mut v)
+        }
+        let across: u64 = if p.room.w > p.theme.native.column_w { page.stats.len() } else { page.stats.len() / 2 }
+        let gap = q.space_6
+        let one = p.within((p.room.w - gap * (across - 1).to_f32()) / across.to_f32())
+        for from in 0..page.stats.len() / across {
+            v.row_at("stats", from, ui.Box { gap }) { mut v =>
+                for i in from * across..(from + 1) * across {
+                    let stat = page.stats[i]
+                    let points: Vec<Option<f32>> = [near(x) for x in stat.points]
+                    let trend = wlkr_ui.Trend { label: "${stat.name} over time", points, floor: stat.floor.to_f32(), top: stat.top.to_f32() }
+                    wlkr_ui.figure(one, wlkr_ui.Figure { key: stat.key.clone(), label: stat.name.clone(), value: stat.value.clone(), note: stat.note.clone(), trend: .Some(trend) }, mut v)
+                }
+            }
+        }
+    }
+}

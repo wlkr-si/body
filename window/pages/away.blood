@@ -1,0 +1,21 @@
+namespace body.window
+
+pub fn State.away_view(s: State, seen: bool) -> wlkr_ui.Page { wlkr_ui.Page { parts: [wlkr_ui.Part.new("start", if seen { s.start_button().label.clone() } else { "" })], wide: true } }
+
+pub fn State.draw_away(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    let page = s.away_page()
+    v.col("away", ui.Box { gap: q.space_5 }) { mut v =>
+        v.col("words", ui.Box { gap: q.space_2 }) { mut v =>
+            wlkr_ui.line(p, "title", page.title, wlkr_ui.words(wlkr_ui.SEMIBOLD, q.text_2xl, q.content_primary), mut v)
+            v.describe_heading()
+            wlkr_ui.paragraph(p, "line", page.line, mut v)
+            if !page.trouble.is_empty() {
+                let ink = v.style(wlkr_ui.prose(p, q.text_md, q.danger))
+                v.text_box("trouble", page.trouble, .Fill, .Hug, ink)
+                v.describe_live_polite()
+            }
+        }
+        wlkr_ui.button(p, "start", page.start.label, .Primary, !s.starting, mut v)
+    }
+}

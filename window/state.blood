@@ -1,10 +1,10 @@
 namespace body.window
 
-pub const PULSE_SHOWN_MS: u64 = 2_500
-pub const PULSE_HIDDEN_MS: u64 = 20_000
-pub const REFRESH_NAP_MS: u64 = 300
+pub const PULSE_SHOWN: u64 = 2_500
+pub const PULSE_HIDDEN: u64 = 20_000
+pub const REFRESH_NAP: u64 = 300
 pub const REFRESH_TRIES: u64 = 300
-pub const SAVED_REST_MS: u64 = 1_600
+pub const SAVED_REST: u64 = 1_600
 priv const TREND_POINTS_MINUTES: u64 = 60
 
 @derive(Copy, Eq)
@@ -20,9 +20,16 @@ pub fn Tab.name(t: Tab) -> str {
     }
 }
 
-pub fn Tab.key(t: Tab) -> str { "tab-${std.text.ascii_lower_str(t.name())}" }
+pub fn Tab.word(t: Tab) -> str { std.text.ascii_lower_str(t.name()) }
+
+pub fn Tab.key(t: Tab) -> str { "tab-${t.word()}" }
 
 pub fn every_tab() -> Vec<Tab> { [.Now, .Fleet, .Tools, .Context, .Yoke] }
+
+pub fn tab_named(word: str) -> Option<Tab> {
+    for tab in every_tab() { if tab.word() == word { return .Some(tab) } }
+    .None
+}
 
 pub struct TimeSpan {
     pub key: str
@@ -102,7 +109,12 @@ pub struct Waiting {
 
 pub struct State {
     pub setup: Setup
+    pub once: bool = false
+    pub begun: bool = false
+    pub at: u64 = 0
     pub tab: Tab = .Now
+    pub told: Tab = .Now
+    pub opening: str = ""
     pub away: bool = false
     pub starting: bool = false
     pub trouble: str = ""
@@ -140,16 +152,21 @@ pub fn State.open(mut s: State, shown: bool) {
     s.closed = !shown
     if !shown { s.ask(simple_line("now"), .FirstReading) }
     s.round()
+    if shown { s.gather() }
 }
 
 pub fn State.fill(mut s: State) {
-    s.ask(simple_line("now"), .FillReading)
-    s.ask(trend_line(TREND_POINTS_MINUTES), .FillTrend)
+    s.once = true
+    s.wake()
+    s.gather()
+    s.brief()
+}
+
+pub fn State.gather(mut s: State) {
     s.ask(simple_line("fleet"), .Fleet)
     s.ask(simple_line("shared"), .Sharing)
     s.ask(simple_line("links"), .Links)
     s.ask(simple_line("stack"), .Stack)
-    s.ask(context_line(s.folder), .Brief)
     s.open_rules()
     s.open_team()
 }
@@ -175,7 +192,7 @@ pub fn State.ask_within(mut s: State, line: str, limit_ms: u64, move want: Want)
     s.errands.push(Errand.Ask { tag: s.tags, socket: s.setup.socket.clone(), line: line.clone(), limit_ms })
 }
 
-pub fn State.ask(mut s: State, line: str, move want: Want) { s.ask_within(line, ASK_LIMIT_MS, move want) }
+pub fn State.ask(mut s: State, line: str, move want: Want) { s.ask_within(line, ASK_LIMIT, move want) }
 
 pub fn State.nap(mut s: State, after_ms: u64, move want: Want) {
     s.tags += 1
@@ -200,7 +217,7 @@ pub fn State.round(mut s: State) {
     s.pulse.trend = .None
     s.pulse.read = s.shown
     s.pulse.left = 1
-    s.ask_within(glance_line(), GLANCE_LIMIT_MS, .PulseGlance)
+    s.ask_within(glance_line(), GLANCE_LIMIT, .PulseGlance)
     if !s.shown { return }
     s.pulse.left = 3
     s.ask(simple_line("now"), .PulseReading)
@@ -208,6 +225,11 @@ pub fn State.round(mut s: State) {
 }
 
 pub fn State.wake(mut s: State) {
+    if s.once {
+        s.ask(simple_line("now"), .FillReading)
+        s.ask(trend_line(s.minutes()), .FillTrend)
+        return
+    }
     if s.pulse.turn == 0 { return }
     s.pulse.heard = false
     if s.pulse.left > 0 {
@@ -236,7 +258,7 @@ pub fn State.pulsed(mut s: State) {
         if was_away && !s.away && s.tab == .Yoke { s.open_team() }
     }
     if s.pulse.again { return s.round() }
-    s.nap(if s.shown { PULSE_SHOWN_MS } else { PULSE_HIDDEN_MS }, .PulseNap { turn: s.pulse.turn })
+    s.nap(if s.shown { PULSE_SHOWN } else { PULSE_HIDDEN }, .PulseNap { turn: s.pulse.turn })
 }
 
 pub fn State.visible(mut s: State, shown: bool) {
@@ -244,7 +266,7 @@ pub fn State.visible(mut s: State, shown: bool) {
     if !shown { return }
     s.closed = false
     s.wake()
-    s.focused()
+    s.gather()
 }
 
 pub fn State.window_closed(mut s: State) { s.closed = true }
@@ -306,7 +328,7 @@ pub fn State.brief(mut s: State) { s.ask(context_line(s.folder), .Brief) }
 pub fn State.start(mut s: State) {
     s.starting = true
     s.trouble = ""
-    s.run(["up"], .Start)
+    if !s.once { s.run(["up"], .Start) }
 }
 
 fn answered<T: std.Json>(news: News) -> T fails { Failed } {
@@ -412,7 +434,7 @@ pub fn State.landed(mut s: State, move want: Want, news: News) {
         .Refresh { tries } => {
             match try s.got<Sharing>(news) {
                 .Ok(v) => {
-                    if v.running && tries < REFRESH_TRIES { return s.nap(REFRESH_NAP_MS, .RefreshNap { tries }) }
+                    if v.running && tries < REFRESH_TRIES { return s.nap(REFRESH_NAP, .RefreshNap { tries }) }
                     s.sharing = v.clone()
                     s.refreshed()
                 }

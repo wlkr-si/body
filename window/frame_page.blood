@@ -51,6 +51,7 @@ pub fn State.header(s: State) -> Header {
     let tabs: Vec<Segment> = []
     for tab in every_tab() { tabs.push(Segment { key: tab.key(), name: tab.name(), on: tab == s.tab }) }
     let right = HeaderRight.Nothing
+    if s.away { return Header { tabs, right } }
     if s.now is .Some(now) {
         right = if s.tab == .Now {
             .Machine { short: now.machine.clone(), long: "${now.machine}, ${now.about}" }
@@ -61,8 +62,8 @@ pub fn State.header(s: State) -> Header {
     Header { tabs, right }
 }
 
-pub fn State.gone(s: State) -> bool {
-    let kept = match s.tab {
+pub fn State.gone_from(s: State, tab: Tab) -> bool {
+    let kept = match tab {
         .Context => s.rules.sheet.open,
         .Yoke => s.team.dirty(),
         _ => false,
@@ -72,9 +73,8 @@ pub fn State.gone(s: State) -> bool {
 
 pub fn State.start_button(s: State) -> Button { Button { key: "start", label: if s.starting { "Starting…" } else { "Start Body" }, strong: true } }
 
-pub fn State.away_page(s: State) -> Option<AwayPage> {
-    if !s.gone() { return .None }
-    .Some(AwayPage { title: "One body for every agent.", line: "Body runs quietly in the background and starts when you log in.", trouble: s.trouble.clone(), start: s.start_button() })
+pub fn State.away_page(s: State) -> AwayPage {
+    AwayPage { title: "One body for every agent.", line: "Body runs quietly in the background and starts when you log in.", trouble: s.trouble.clone(), start: s.start_button() }
 }
 
 pub fn State.notice_line(s: State) -> Option<NoticeLine> {

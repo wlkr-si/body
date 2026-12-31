@@ -1,6 +1,8 @@
 namespace body.window
 
 priv const MOST_JOBS: u64 = 12
+priv const DISK_SPREAD: u64 = 5
+priv const DISK_ROOM: u64 = 2
 
 pub struct Stat {
     pub key: str
@@ -65,7 +67,7 @@ pub fn State.now_page(s: State) -> Option<NowPage> {
         }
     }
     if low > high { low = high }
-    let room = std.num.max((high - low) * 0.2, 2.0)
+    let room = std.num.max((high - low) / DISK_SPREAD.to_f64(), DISK_ROOM.to_f64())
     let stats: Vec<Stat> = [
         Stat {
             key: "cpu", name: "Processor", value: percent(v.cpu), note: "${v.cores} cores",

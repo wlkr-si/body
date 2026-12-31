@@ -1,12 +1,16 @@
 namespace body.window
 
-pub fn percent(x: f64) -> str { "${std.text.fmt_f64_fixed_ties_even(x * 100.0, 0)}%" }
+priv const PERCENT: u64 = 100
+priv const GIGABYTE: u64 = 1_073_741_824
+priv const MEGABYTE: u64 = 1_048_576
+
+pub fn percent(x: f64) -> str { "${std.text.fmt_f64_fixed_ties_even(x * PERCENT.to_f64(), 0)}%" }
 
 pub fn size(bytes: u64) -> str {
-    let gb = bytes.to_f64() / 1_073_741_824.0
+    let gb = bytes.to_f64() / GIGABYTE.to_f64()
     if gb >= 10.0 { return "${std.text.fmt_f64_fixed_ties_even(gb, 0)} GB" }
     if gb >= 1.0 { return "${std.text.fmt_f64_fixed_ties_even(gb, 1)} GB" }
-    "${std.text.fmt_f64_fixed_ties_even(bytes.to_f64() / 1_048_576.0, 0)} MB"
+    "${std.text.fmt_f64_fixed_ties_even(bytes.to_f64() / MEGABYTE.to_f64(), 0)} MB"
 }
 
 pub fn ago(then: u64, now: u64) -> str {

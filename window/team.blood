@@ -450,7 +450,7 @@ pub fn State.saved_landed(mut s: State, turn: u64, print: str, news: News) {
     s.team.print = print.clone()
     s.team.updated = string_at(reply, "updated")
     s.team.phase = .Saved(turn)
-    s.nap(SAVED_REST_MS, .Rest { turn })
+    s.nap(SAVED_REST, .Rest { turn })
 }
 
 pub fn State.rested(mut s: State, turn: u64) {
@@ -754,7 +754,7 @@ priv fn nearest_end(span: Span, at: f64) -> Option<End> {
     .Some(if at < low || (at <= high && at - low < high - at) { .Min } else { .Max })
 }
 
-priv fn across(x: f64, levels: u64) -> f64 { std.num.clamp(x * levels.to_f64() - 0.5, 0.0, levels.saturating_sub(1).to_f64()) }
+priv fn across(x: f64, levels: u64) -> f64 { std.num.clamp(x * levels.to_f64() - 1.0 / 2.0, 0.0, levels.saturating_sub(1).to_f64()) }
 
 pub fn State.effort_of(s: State, id: u64) -> Option<(Vec<str>, Span)> {
     let .Some(entry) = s.team.entry(id) else { return .None }

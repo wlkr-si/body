@@ -1,0 +1,8 @@
+namespace body.window
+
+pub fn life_wish(wish: Wish) -> Option<wlkr_ui.Wish> {
+    match wish {
+        .Close | .Quit => .Some(.Close),
+        _ => .None,
+    }
+}

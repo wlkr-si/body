@@ -1,7 +1,7 @@
 namespace body.window
 
-pub const ASK_LIMIT_MS: u64 = 10_000
-pub const GLANCE_LIMIT_MS: u64 = 300
+pub const ASK_LIMIT: u64 = 10_000
+pub const GLANCE_LIMIT: u64 = 300
 
 pub enum Errand {
     Ask { tag: u64, socket: str, line: str, limit_ms: u64 }

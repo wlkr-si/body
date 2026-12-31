@@ -1,0 +1,17 @@
+namespace body.window
+
+pub fn State.yoke_view(_s: State) -> wlkr_ui.Page { wlkr_ui.Page { parts: [], wide: true } }
+
+pub fn State.yoke_over(_s: State) -> Option<wlkr_ui.Over> { .None }
+
+pub fn State.yoke_took(mut _s: State, _c: wlkr_ui.Change) -> bool { false }
+
+pub fn State.draw_yoke(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let said = match s.yoke_page().body {
+        .Loading => "",
+        .Failed { quiet } => quiet.title.clone(),
+        .Start { quiet } => quiet.title.clone(),
+        .Team { page } => "${page.workers.label}: ${page.workers.count}",
+    }
+    v.col("yoke", ui.Box {}) { mut v => wlkr_ui.paragraph(p, "title", said, mut v) }
+}

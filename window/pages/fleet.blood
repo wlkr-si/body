@@ -1,0 +1,27 @@
+namespace body.window
+
+pub fn State.fleet_view(s: State) -> wlkr_ui.Page {
+    let parts: Vec<wlkr_ui.Part> = []
+    let page = s.fleet_page(s.at)
+    if page.sharing is .Some(shared) { parts.push(wlkr_ui.Part.new(shared.refresh.key.clone(), shared.refresh.label.clone())) }
+    parts.push(wlkr_ui.Part.new("machines", "Machines"))
+    wlkr_ui.Page { parts, wide: true }
+}
+
+pub fn State.draw_fleet(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    let page = s.fleet_page(s.at)
+    v.col("fleet", ui.Box { gap: q.space_6 }) { mut v =>
+        if page.sharing is .Some(shared) {
+            v.row("sharing", ui.Box { align: .Center, gap: q.space_3 }) { mut v =>
+                wlkr_ui.dot(p.theme, shared.mood.shown(), mut v)
+                wlkr_ui.line(p, "line", shared.line, wlkr_ui.words(wlkr_ui.MEDIUM, q.text_md, q.content_primary), mut v)
+                wlkr_ui.button(p, shared.refresh.key, shared.refresh.label, .Primary, true, mut v)
+            }
+        }
+        v.col("list", ui.Box {}) { mut v =>
+            wlkr_ui.heading(p, "machines", "Machines", mut v)
+            for m in page.machines { wlkr_ui.paragraph(p, m.key, "${m.name}, ${m.status}", mut v) }
+        }
+    }
+}

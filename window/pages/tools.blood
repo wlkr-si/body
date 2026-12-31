@@ -1,0 +1,11 @@
+namespace body.window
+
+pub fn State.tools_view(_s: State) -> wlkr_ui.Page { wlkr_ui.Page { parts: [wlkr_ui.Part.new("helpers", "Executor")], wide: true } }
+
+pub fn State.draw_tools(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let page = s.tools_page()
+    v.col("tools", ui.Box {}) { mut v =>
+        wlkr_ui.heading(p, "helpers", page.executor.name, mut v)
+        wlkr_ui.paragraph(p, "line", page.executor.line, mut v)
+    }
+}

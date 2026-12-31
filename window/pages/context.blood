@@ -1,0 +1,16 @@
+namespace body.window
+
+pub fn State.context_view(_s: State) -> wlkr_ui.Page { wlkr_ui.Page { parts: [], wide: true } }
+
+pub fn State.context_over(_s: State) -> Option<wlkr_ui.Over> { .None }
+
+pub fn State.context_took(mut _s: State, _c: wlkr_ui.Change) -> bool { false }
+
+pub fn State.draw_context(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let said = match s.context_page(s.at) {
+        .Listed { page } => page.total.clone(),
+        .Reader { page } => page.title.clone(),
+        .Editor { page } => page.title.clone(),
+    }
+    v.col("context", ui.Box {}) { mut v => wlkr_ui.paragraph(p, "title", said, mut v) }
+}
