@@ -219,7 +219,7 @@ priv fn current(block: KeeperBlock, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event
                 }
                 for i in breaks[row]..past {
                     v.row_at("agent", i, ui.Box { w: .Hug, align: .Center, gap: q.space_2 }) { mut v =>
-                        wlkr_ui.dot(p.theme, .Calm, mut v)
+                        wlkr_ui.dot(p.theme, .On, mut v)
                         let ink = v.style(wlkr_ui.words(wlkr_ui.REGULAR, q.text_sm, soft))
                         v.text_box("name", block.current[i], .Fixed { pt: widths[i] }, .Fixed { pt: tall }, ink)
                     }
