@@ -156,7 +156,7 @@ pub fn State.draw_yoke(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) 
         .Loading => {}
         .Failed { quiet } => quiet.draw(p, mut v),
         .Start { quiet } => quiet.draw(p, mut v),
-        .Team { page: team } => team.draw(p, mut v),
+        .Team { page: team } => team.draw(p, if page.bar is .Some(_) { p.theme.prism.space_12 } else { 0.0 }, mut v),
     }
 }
 
@@ -217,10 +217,10 @@ priv fn TeamPage.columns(team: TeamPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.
     TeamColumns { side: false, tight: true, gap, name: p.room.w - effort - q.space_5 - 2.0 * gap, effort, note: p.room.w }
 }
 
-priv fn TeamPage.draw(team: TeamPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+priv fn TeamPage.draw(team: TeamPage, p: wlkr_ui.Pen, foot: f32, mut v: ui.View<wlkr_ui.Event>) {
     let q = p.theme.prism
     let c = team.columns(p, mut v)
-    v.col("team", ui.Box { gap: q.space_6 }) { mut v =>
+    v.col("team", ui.Box { gap: q.space_6, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: foot } }) { mut v =>
         v.row("workers", ui.Box { align: .Center, gap: c.gap }) { mut v =>
             let ink = v.style(wlkr_ui.words(wlkr_ui.REGULAR, q.text_md, q.content_primary))
             v.text_box("label", team.workers.label, if c.side { .Fixed { pt: c.name } } else { .Fill }, .Hug, ink)
