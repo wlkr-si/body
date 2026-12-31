@@ -191,7 +191,7 @@ priv fn mac_screen(app: str, root: str, lead: Vec<str>) -> Screen needs { World 
     for word in lead { asked.push(word.clone()) }
     for one in listed(mac_ok(mac_say(app, root, asked, DRAW_NS)?)?, "parts") {
         let key = read(one, "key")
-        if !flag(one, "drawn") || out.parts.any({ p => p.key == key }) { continue }
+        if !flag(one, "drawn") || read(one, "role").is_empty() || out.parts.any({ p => p.key == key }) { continue }
         let label = read(one, "label")
         out.parts.push(mac_part(one, key, if label.is_empty() { key } else { label }))
     }
@@ -299,6 +299,10 @@ priv fn mac_window_shot(path: str) -> Picture needs { World } fails { body.engin
     let app = mac_ready()?
     let drawn = mac_scratch("shot")
     let v = mac_ok(mac_say(app, home(), ["shot", drawn.clone(), "--live", "--json"], DRAW_NS)?)?
+    if read(v, "note").contains("window is hidden") {
+        std.sys.Fs.remove(drawn) ?? ()
+        fail body.engine.Refused { why: "Body's window is not shown. Open it with: body window show", code: "not-running" }
+    }
     mac_move(drawn, path)?
     Picture { path: path.clone(), width: count(v, "width") * 2, height: count(v, "height") * 2 }
 }
@@ -358,6 +362,7 @@ priv fn mac_raw(words: Vec<str>) -> u8 needs { World } fails { body.engine.Refus
 priv fn mac_offscreen(shot: Shoot) -> (Picture, str) needs { World } fails { body.engine.Refused, std.sys.IoError } {
     let steps: Vec<Step> = []
     let real = PAGES.any({ p => p == shot.page })
+    if !real && !shot.page.is_empty() && shot.page != "me" && shot.page != "away" { fail body.engine.Refused { why: "There is no page called '${shot.page}'. Pages are ${std.text.join([p.clone() for p in PAGES], ", ")}, me and away.", code: "failed" } }
     if real { steps.push(.Show { page: shot.page.clone() }) }
     if shot.page == "me" {
         steps.push(.Show { page: "context" })
@@ -366,14 +371,16 @@ priv fn mac_offscreen(shot: Shoot) -> (Picture, str) needs { World } fails { bod
     for line in shot.steps { steps.push(Step.read(line)?) }
     if !shot.theme.is_empty() && shot.theme != "light" && shot.theme != "dark" { fail body.engine.Refused { why: "theme is light or dark, not '${shot.theme}'.", code: "usage" } }
     let scale = std.num.parse_f64(shot.scale) ?? 0.0
-    if !(scale > 0.0 && scale <= 8.0) { fail body.engine.Refused { why: "scale is the pixels to a point, such as 2, not '${shot.scale}'.", code: "usage" } }
+    if !(scale > 0.0 && scale <= 8.0) { fail body.engine.Refused { why: "scale is the pixels to a point, such as 2, not '${shot.scale}'.", code: "failed" } }
     let app = bundle()?
     if !shot.path.is_empty() { clear_way(shot.path, shot.replace)? }
     let root = if shot.page == "away" { std.path.join(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp", "body-away-${std.sys.Process.pid()}") } else { home() }
     let theme = if shot.theme.is_empty() { if mac_dark() { "dark" } else { "light" } } else { shot.theme.clone() }
     let words: Vec<str> = ["system:$theme"]
     let meant: Vec<str> = [""]
+    let awaited: str = ""
     for step in steps {
+        if step is .Wait { text } { awaited = text.clone() }
         let word = mac_step(step)?
         if word.is_empty() { continue }
         words.push(word)
@@ -387,7 +394,10 @@ priv fn mac_offscreen(shot: Shoot) -> (Picture, str) needs { World } fails { bod
     let v = loop {
         let ask: Vec<str> = ["shot", drawn.clone(), "--json", "--size", size.clone()]
         for word in words { ask.push(word.clone()) }
-        let said = mac_say(app, root, ask, DRAW_NS)?
+        let said = mac_say(app, root, ask, if awaited.is_empty() { DRAW_NS } else { WAIT_NS })?
+        if said.late && !awaited.is_empty() { fail body.engine.Refused { why: "'$awaited' did not appear within 20 seconds.", code: "not-found" } }
+        if read(said.v, "code") == "no_field" { fail body.engine.Refused { why: "Nothing is ready to type into. Press a text field first." } }
+        if read(said.v, "code") == "bad_value" { fail body.engine.Refused { why: read(said.v, "message"), code: "failed" } }
         if read(said.v, "code") != "no_such_name" || tries >= words.len() { break mac_ok(said)? }
         tries += 1
         let message = read(said.v, "message")
