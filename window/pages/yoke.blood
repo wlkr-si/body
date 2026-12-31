@@ -16,59 +16,59 @@ priv fn Section.each(section: Section) -> str {
     own
 }
 
-priv fn Setting.part(setting: Setting) -> wlkr_ui.Part {
+priv fn Setting.part(setting: Setting) -> prism.Part {
     let at = ""
-    let of: Vec<wlkr_ui.Item> = []
+    let of: Vec<prism.Item> = []
     for option in setting.options {
         let word = ending(option.key, "${setting.key}-")
         if option.on { at = word.clone() }
-        of.push(wlkr_ui.Item.new(word, option.name.clone()))
+        of.push(prism.Item.new(word, option.name.clone()))
     }
-    wlkr_ui.Part.choice(setting.key.clone(), setting.title.clone(), at, of)
+    prism.Part.choice(setting.key.clone(), setting.title.clone(), at, of)
 }
 
-pub fn State.yoke_view(s: State) -> wlkr_ui.Page {
-    let parts: Vec<wlkr_ui.Part> = []
+pub fn State.yoke_view(s: State) -> prism.Page {
+    let parts: Vec<prism.Part> = []
     match s.yoke_page().body {
         .Loading => {}
-        .Failed { quiet } => parts.push(wlkr_ui.Part.new(quiet.button.key.clone(), quiet.button.label.clone())),
-        .Start { quiet } => parts.push(wlkr_ui.Part.new(quiet.button.key.clone(), quiet.button.label.clone())),
+        .Failed { quiet } => parts.push(prism.Part.new(quiet.button.key.clone(), quiet.button.label.clone())),
+        .Start { quiet } => parts.push(prism.Part.new(quiet.button.key.clone(), quiet.button.label.clone())),
         .Team { page } => {
-            parts.push(wlkr_ui.Part.number(page.workers.key.clone(), page.workers.label.clone(), page.workers.count.to_i64(), 1, MOST_WORKERS.to_i64()))
+            parts.push(prism.Part.number(page.workers.key.clone(), page.workers.label.clone(), page.workers.count.to_i64(), 1, MOST_WORKERS.to_i64()))
             for section in page.sections {
-                parts.push(wlkr_ui.Part.new(section.list_key.clone(), section.title.clone()))
-                parts.push(wlkr_ui.Part.new(section.add.key.clone(), section.add_label.clone()))
+                parts.push(prism.Part.new(section.list_key.clone(), section.title.clone()))
+                parts.push(prism.Part.new(section.add.key.clone(), section.add_label.clone()))
                 for row in section.rows { row.list(section.each(), mut parts) }
             }
         }
     }
-    wlkr_ui.Page { parts, wide: true }
+    prism.Page { parts, wide: true }
 }
 
-priv fn MemberRow.list(row: MemberRow, kind: str, mut parts: Vec<wlkr_ui.Part>) {
-    parts.push(wlkr_ui.Part.new(row.key.clone(), "${row.name}, $kind").with_also(row.under.clone()))
+priv fn MemberRow.list(row: MemberRow, kind: str, mut parts: Vec<prism.Part>) {
+    parts.push(prism.Part.new(row.key.clone(), "${row.name}, $kind").with_also(row.under.clone()))
     if row.effort is .Range(range) {
-        parts.push(wlkr_ui.Part.new(range.key.clone(), "").in_group(range.key.clone(), false))
-        parts.push(wlkr_ui.Part.new(range.min_key.clone(), "").in_group(range.key.clone(), true))
-        parts.push(wlkr_ui.Part.new(range.max_key.clone(), ""))
+        parts.push(prism.Part.new(range.key.clone(), "").in_group(range.key.clone(), false))
+        parts.push(prism.Part.new(range.min_key.clone(), "").in_group(range.key.clone(), true))
+        parts.push(prism.Part.new(range.max_key.clone(), ""))
     }
-    parts.push(wlkr_ui.Part.note(row.note_key.clone(), row.note_label.clone(), row.note).with_hint(row.note_hint.clone()))
-    parts.push(wlkr_ui.Part.new(row.more_key.clone(), ""))
+    parts.push(prism.Part.note(row.note_key.clone(), row.note_label.clone(), row.note).with_hint(row.note_hint.clone()))
+    parts.push(prism.Part.new(row.more_key.clone(), ""))
 }
 
-pub fn State.yoke_over(s: State) -> Option<wlkr_ui.Over> {
+pub fn State.yoke_over(s: State) -> Option<prism.Over> {
     let page = s.yoke_page()
     if page.menu is .Some(menu) { return .Some(menu.over()) }
     let .Some(models) = page.models else { return .None }
-    let parts: Vec<wlkr_ui.Part> = [wlkr_ui.Part.new(models.search_key.clone(), "").in_group(MODELS.clone(), false)]
-    if !models.groups.is_empty() { parts.push(wlkr_ui.Part.new(LIST.clone(), "")) }
-    for group in models.groups { for row in group.rows { parts.push(wlkr_ui.Part.new(row.key.clone(), "").in_group(MODELS.clone(), false)) } }
-    .Some(wlkr_ui.Over { key: MODELS.clone(), label: models.label.clone(), under: models.anchor.clone(), parts, first: models.search_key.clone() })
+    let parts: Vec<prism.Part> = [prism.Part.new(models.search_key.clone(), "").in_group(MODELS.clone(), false)]
+    if !models.groups.is_empty() { parts.push(prism.Part.new(LIST.clone(), "")) }
+    for group in models.groups { for row in group.rows { parts.push(prism.Part.new(row.key.clone(), "").in_group(MODELS.clone(), false)) } }
+    .Some(prism.Over { key: MODELS.clone(), label: models.label.clone(), under: models.anchor.clone(), parts, first: models.search_key.clone() })
 }
 
-priv fn MemberMenu.over(menu: MemberMenu) -> wlkr_ui.Over {
+priv fn MemberMenu.over(menu: MemberMenu) -> prism.Over {
     let first = ""
-    let parts: Vec<wlkr_ui.Part> = []
+    let parts: Vec<prism.Part> = []
     for setting in [menu.tier.clone(), menu.speed.clone()] {
         let .Some(own) = setting else { continue }
         let part = own.part()
@@ -77,18 +77,18 @@ priv fn MemberMenu.over(menu: MemberMenu) -> wlkr_ui.Over {
     }
     for action in menu.actions {
         if first.is_empty() && action.enabled { first = action.key.clone() }
-        parts.push(wlkr_ui.Part.new(action.key.clone(), action.label.clone()).in_group(MENU.clone(), false))
+        parts.push(prism.Part.new(action.key.clone(), action.label.clone()).in_group(MENU.clone(), false))
     }
-    let w = if menu.plain { wlkr_ui.Native {}.menu_min_w } else { 0.0 }
-    wlkr_ui.Over { key: MENU.clone(), label: menu.label.clone(), under: menu.anchor.clone(), w, parts, first }
+    let w = if menu.plain { prism.Native {}.menu_min_w } else { 0.0 }
+    prism.Over { key: MENU.clone(), label: menu.label.clone(), under: menu.anchor.clone(), w, parts, first }
 }
 
-pub fn State.yoke_notice(s: State) -> Option<wlkr_ui.Notice> {
+pub fn State.yoke_notice(s: State) -> Option<prism.Notice> {
     let .Some(bar) = s.yoke_page().bar else { return .None }
-    .Some(wlkr_ui.Notice { text: bar.words.clone(), actions: [wlkr_ui.Item.new(b.key.clone(), b.label.clone()) for b in bar.buttons if b.enabled] })
+    .Some(prism.Notice { text: bar.words.clone(), actions: [prism.Item.new(b.key.clone(), b.label.clone()) for b in bar.buttons if b.enabled] })
 }
 
-pub fn State.yoke_took(mut s: State, c: wlkr_ui.Change) -> bool {
+pub fn State.yoke_took(mut s: State, c: prism.Change) -> bool {
     let searches = c.key == "model-search"
     match c.value {
         .On(_) => s.act(c.key, .Point { x: .Some(0.0) }),
@@ -123,7 +123,7 @@ priv fn State.show_pointed(mut s: State) {
     if s.team.pointed(flat) is .Some(at) { s.wish(.Reveal { key: if at == 0 { LIST.clone() } else { "models-option-${choice_slug(flat[at].provider, flat[at].model)}" } }) }
 }
 
-priv fn State.pulled(mut s: State, end: str, d: wlkr_ui.Drag) {
+priv fn State.pulled(mut s: State, end: str, d: prism.Drag) {
     let .Some((id, part)) = s.member_part(end) else { return }
     let .Some((levels, now)) = s.effort_of(id) else { return }
     let from = if s.team.hold is .Some(hold) && !(d.phase is .Start) { hold.before } else { now }
@@ -142,7 +142,7 @@ priv fn State.pulled(mut s: State, end: str, d: wlkr_ui.Drag) {
     }
 }
 
-pub fn State.draw_yoke(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+pub fn State.draw_yoke(s: State, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let page = s.yoke_page()
     if p.at == MENU {
         if page.menu is .Some(menu) { menu.draw(p, mut v) }
@@ -160,15 +160,15 @@ pub fn State.draw_yoke(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) 
     }
 }
 
-priv fn Quiet.draw(quiet: Quiet, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+priv fn Quiet.draw(quiet: Quiet, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     v.col("quiet", ui.Box { gap: q.space_5 }) { mut v =>
         v.col("words", ui.Box { gap: q.space_2 }) { mut v =>
-            wlkr_ui.line(p, "title", quiet.title, wlkr_ui.words(wlkr_ui.SEMIBOLD, q.text_lg, q.content_primary), mut v)
+            prism.line(p, "title", quiet.title, prism.words(prism.SEMIBOLD, q.text_lg, q.content_primary), mut v)
             v.describe_heading()
-            wlkr_ui.paragraph(p, "line", quiet.line, mut v)
+            prism.paragraph(p, "line", quiet.line, mut v)
         }
-        wlkr_ui.button(p, quiet.button.key, quiet.button.label, if quiet.button.strong { .Primary } else { .Secondary }, true, mut v)
+        prism.button(p, quiet.button.key, quiet.button.label, if quiet.button.strong { .Primary } else { .Secondary }, true, mut v)
     }
 }
 
@@ -182,10 +182,10 @@ priv struct TeamColumns {
     note: f32
 }
 
-priv fn TeamPage.columns(team: TeamPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) -> TeamColumns {
+priv fn TeamPage.columns(team: TeamPage, p: prism.Pen, mut v: ui.View<prism.Event>) -> TeamColumns {
     let q = p.theme.prism
     let n = p.theme.native
-    let small = wlkr_ui.font(wlkr_ui.REGULAR, q.text_sm)
+    let small = prism.font(prism.REGULAR, q.text_sm)
     let effort: f32 = 0.0
     for section in team.sections {
         for row in section.rows {
@@ -217,27 +217,27 @@ priv fn TeamPage.columns(team: TeamPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.
     TeamColumns { side: false, tight: true, gap, name: p.room.w - effort - q.space_5 - 2.0 * gap, effort, note: p.room.w }
 }
 
-priv fn TeamPage.draw(team: TeamPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+priv fn TeamPage.draw(team: TeamPage, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     let c = team.columns(p, mut v)
     v.col("team", ui.Box { gap: q.space_6 }) { mut v =>
         v.row("workers", ui.Box { align: .Center, gap: c.gap }) { mut v =>
-            let ink = v.style(wlkr_ui.words(wlkr_ui.REGULAR, q.text_md, q.content_primary))
+            let ink = v.style(prism.words(prism.REGULAR, q.text_md, q.content_primary))
             v.text_box("label", team.workers.label, if c.side { .Fixed { pt: c.name } } else { .Fill }, .Hug, ink)
             v.decorative()
-            wlkr_ui.number(p, team.workers.key, mut v)
+            prism.number(p, team.workers.key, mut v)
         }
         for section in team.sections { section.draw(p, c, mut v) }
     }
 }
 
-priv fn Section.draw(section: Section, p: wlkr_ui.Pen, c: TeamColumns, mut v: ui.View<wlkr_ui.Event>) {
+priv fn Section.draw(section: Section, p: prism.Pen, c: TeamColumns, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     let name = "${section.list_key}.all"
     if c.side {
         v.row(name, ui.Box { gap: c.gap }) { mut v =>
             v.col("side", ui.Box { w: .Fixed { pt: c.name } }) { mut v =>
-                wlkr_ui.heading(p, section.list_key, section.title, mut v)
+                prism.heading(p, section.list_key, section.title, mut v)
                 section.adds(p, mut v)
             }
             section.members(p, c, mut v)
@@ -246,99 +246,99 @@ priv fn Section.draw(section: Section, p: wlkr_ui.Pen, c: TeamColumns, mut v: ui
     }
     v.col(name, ui.Box { gap: q.space_2 }) { mut v =>
         v.row("top", ui.Box { align: .Center, gap: c.gap }) { mut v =>
-            wlkr_ui.heading(p, section.list_key, section.title, mut v)
+            prism.heading(p, section.list_key, section.title, mut v)
             section.adds(p, mut v)
         }
         section.members(p, c, mut v)
     }
 }
 
-priv fn Section.adds(section: Section, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+priv fn Section.adds(section: Section, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
-    let wide = std.f32.ceil(v.measure_text(section.add.label, wlkr_ui.font(wlkr_ui.MEDIUM, q.control_text_sm))) + q.control_border
+    let wide = std.f32.ceil(v.measure_text(section.add.label, prism.font(prism.MEDIUM, q.control_text_sm))) + q.control_border
     v.row("${section.add.key}.place", ui.Box { w: .Fixed { pt: wide }, justify: .Center }) { mut v =>
-        wlkr_ui.button(p, section.add.key, section.add.label, .Quiet, true, mut v)
+        prism.button(p, section.add.key, section.add.label, .Quiet, true, mut v)
         v.describe_label(section.add_label)
     }
 }
 
-priv fn Section.members(section: Section, p: wlkr_ui.Pen, c: TeamColumns, mut v: ui.View<wlkr_ui.Event>) {
+priv fn Section.members(section: Section, p: prism.Pen, c: TeamColumns, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     v.col("members", ui.Box { gap: if c.tight { q.space_4 } else { q.space_2 } }) { mut v =>
         if section.rows.is_empty() {
             v.row("none", ui.Box { h: .Fixed { pt: q.control_h_sm }, align: .Center }) { mut v =>
-                wlkr_ui.line(p, "words", section.empty, wlkr_ui.words(wlkr_ui.REGULAR, q.text_md, p.theme.quiet(p.under)), mut v)
+                prism.line(p, "words", section.empty, prism.words(prism.REGULAR, q.text_md, p.theme.quiet(p.under)), mut v)
             }
         }
         for row in section.rows { row.draw(p, c, mut v) }
     }
 }
 
-priv fn MemberRow.draw(row: MemberRow, p: wlkr_ui.Pen, c: TeamColumns, mut v: ui.View<wlkr_ui.Event>) {
+priv fn MemberRow.draw(row: MemberRow, p: prism.Pen, c: TeamColumns, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     v.col(row.row_key, ui.Box { gap: q.space_1 }) { mut v =>
         v.row("line", ui.Box { gap: c.gap }) { mut v =>
             row.model(p.within(c.name), mut v)
             row.effort.draw(p.within(c.effort), mut v)
-            if !c.tight { wlkr_ui.editor(p.within(c.note), row.note_key, mut v) }
-            let open = v.style(ui.Style { bg: if row.open { .Some(wlkr_ui.wash(p.under, q.fill_hover)) } else { .None }, radius: q.radius_md })
+            if !c.tight { prism.editor(p.within(c.note), row.note_key, mut v) }
+            let open = v.style(ui.Style { bg: if row.open { .Some(prism.wash(p.under, q.fill_hover)) } else { .None }, radius: q.radius_md })
             v.row("more", ui.Box { w: .Fixed { pt: q.space_5 } }) { mut v =>
                 v.row("place", ui.Box { w: .Fixed { pt: q.control_h_sm }, style: open }) { mut v =>
-                    wlkr_ui.icon_button(p, row.more_key, row.more_label, "ellipsis", true, mut v)
+                    prism.icon_button(p, row.more_key, row.more_label, "ellipsis", true, mut v)
                     if row.open { v.describe(ui.EXPANDED, "") }
                 }
             }
         }
-        if c.tight { wlkr_ui.editor(p.within(c.note), row.note_key, mut v) }
+        if c.tight { prism.editor(p.within(c.note), row.note_key, mut v) }
     }
 }
 
-priv fn MemberRow.model(row: MemberRow, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+priv fn MemberRow.model(row: MemberRow, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     let wide = p.room.w + 2.0 * q.space_2
     v.row("${row.key}.place", ui.Box { w: .Fixed { pt: p.room.w }, justify: .Center }) { mut v =>
         let lit = p.lit(row.key, v)
-        let awake = wlkr_ui.glow(mut v, p.theme, "${row.key}.awake", v.is_hovered(v.scope_id().child(row.key)))
-        let name = wlkr_ui.prose(p, q.text_md, q.content_primary)
-        let under = wlkr_ui.prose(p, q.text_sm, if row.unavailable { q.content_primary } else { p.theme.soft(p.under) })
+        let awake = prism.glow(mut v, p.theme, "${row.key}.awake", v.is_hovered(v.scope_id().child(row.key)))
+        let name = prism.prose(p, q.text_md, q.content_primary)
+        let under = prism.prose(p, q.text_sm, if row.unavailable { q.content_primary } else { p.theme.soft(p.under) })
         let edge = (q.control_h_sm - std.f32.ceil(q.text_md * p.theme.native.line_box)) / 2.0
         let tile = v.style(ui.Style {
-            bg: .Some(wlkr_ui.washed(p.under, q.fill_hover, awake))
+            bg: .Some(prism.washed(p.under, q.fill_hover, awake))
             radius: q.radius_md
             border_w: q.focus_width
             border: .Some(if lit { q.focus_ring } else { ui.Color.clear() })
         })
         v.col(row.key, ui.Box { w: .Fixed { pt: wide }, gap: q.space_0_5, pad: ui.Insets.xy(q.space_2, edge), style: tile }) { mut v =>
-            v.on_click(wlkr_ui.say(row.key, .Pressed))
+            v.on_click(prism.say(row.key, .Pressed))
             v.describe_label(row.swap_label)
-            wlkr_ui.wraps(p, "name", row.name, .Fill, ui.Style { font: ui.Font { face: wlkr_ui.MEDIUM, ..name.font }, ..name }, mut v)
+            prism.wraps(p, "name", row.name, .Fill, ui.Style { font: ui.Font { face: prism.MEDIUM, ..name.font }, ..name }, mut v)
             v.decorative()
-            wlkr_ui.wraps(p, "under", row.under, .Fill, under, mut v)
+            prism.wraps(p, "under", row.under, .Fill, under, mut v)
             v.decorative()
         }
     }
 }
 
-priv fn EffortCell.draw(cell: EffortCell, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+priv fn EffortCell.draw(cell: EffortCell, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     v.row("effort", ui.Box { w: .Fixed { pt: p.room.w }, h: .Fixed { pt: q.control_h_sm }, align: .Center, gap: q.space_2 }) { mut v =>
         match cell {
-            .Words { words } => wlkr_ui.line(p, "words", words, wlkr_ui.words(wlkr_ui.REGULAR, q.text_sm, p.theme.quiet(p.under)), mut v),
+            .Words { words } => prism.line(p, "words", words, prism.words(prism.REGULAR, q.text_sm, p.theme.quiet(p.under)), mut v),
             .Range { range } => {
                 range.bars(p, mut v)
-                wlkr_ui.line(p, "said", range.said, wlkr_ui.words(wlkr_ui.REGULAR, q.text_sm, p.theme.soft(p.under)), mut v)
+                prism.line(p, "said", range.said, prism.words(prism.REGULAR, q.text_sm, p.theme.soft(p.under)), mut v)
                 v.decorative()
             }
         }
     }
 }
 
-priv fn EffortRange.tall(range: EffortRange, i: u64, q: wlkr_ui.Prism) -> f32 {
+priv fn EffortRange.tall(range: EffortRange, i: u64, q: prism.Values) -> f32 {
     let last = range.levels.len() - 1
     if last == 0 { (q.space_1_5 + q.space_5) / 2.0 } else { q.space_1_5 + (q.space_5 - q.space_1_5) * i.to_f32() / last.to_f32() }
 }
 
-priv fn EffortRange.bars(range: EffortRange, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+priv fn EffortRange.bars(range: EffortRange, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     let count = range.levels.len()
     let wide = count.to_f32() * q.space_3
@@ -349,7 +349,7 @@ priv fn EffortRange.bars(range: EffortRange, p: wlkr_ui.Pen, mut v: ui.View<wlkr
             for i in 0..count {
                 let now = i >= range.low && i <= range.high
                 let next = i >= range.next_low && i <= range.next_high
-                let ink = if now && next { q.content_primary } else if now || next { wlkr_ui.washed(p.under, q.content_primary, q.disabled_opacity) } else { wlkr_ui.wash(p.under, q.fill_active) }
+                let ink = if now && next { q.content_primary } else if now || next { prism.washed(p.under, q.content_primary, q.disabled_opacity) } else { prism.wash(p.under, q.fill_active) }
                 let style = v.style(ui.Style { bg: .Some(ink), radius: q.radius_xs })
                 v.row_ix(i, ui.Box.fixed(q.space_2, range.tall(i, q)).with_style(style)) { mut _v => }
             }
@@ -361,13 +361,13 @@ priv fn EffortRange.bars(range: EffortRange, p: wlkr_ui.Pen, mut v: ui.View<wlkr
             v.row(side, ui.Box { w: .Hug, h: .Fill, align: .End, pad: ui.Insets { left: at.to_f32() * q.space_3, top: 0.0, right: 0.0, bottom: lift } }) { mut v => range.end(p, high, tall, lift, wide, mut v) }
         }
     }
-    wlkr_ui.drags(range.key, mut v)
+    prism.drags(range.key, mut v)
     v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move e =>
-        .Send(wlkr_ui.say(range.key, .Input(wlkr_ui.Input { kind: e.kind.clone(), mods: e.mods, x: e.x, y: e.y, w: e.rect.w, h: e.rect.h, at_ns: e.time_ns })))
+        .Send(prism.say(range.key, .Input(prism.Input { kind: e.kind.clone(), mods: e.mods, x: e.x, y: e.y, w: e.rect.w, h: e.rect.h, at_ns: e.time_ns })))
     }
 }
 
-priv fn EffortRange.end(range: EffortRange, p: wlkr_ui.Pen, high: bool, tall: f32, lift: f32, wide: f32, mut v: ui.View<wlkr_ui.Event>) {
+priv fn EffortRange.end(range: EffortRange, p: prism.Pen, high: bool, tall: f32, lift: f32, wide: f32, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     let key = if high { range.max_key.clone() } else { range.min_key.clone() }
     let at = if high { range.high } else { range.low }
@@ -383,50 +383,50 @@ priv fn EffortRange.end(range: EffortRange, p: wlkr_ui.Pen, high: bool, tall: f3
             let _ = v.paint_rect(ui.PaintRect { at: around, fill: ui.Color.clear(), radius: q.radius_xs + far, border_w: q.focus_width, border_color: q.focus_ring })
         }
         for (on, to) in [(ui.KeyIn.Left, at.saturating_sub(1)), (ui.KeyIn.Down, at.saturating_sub(1)), (ui.KeyIn.Right, at + 1), (ui.KeyIn.Up, at + 1), (ui.KeyIn.Home, least), (ui.KeyIn.End, most)] {
-            v.on_key(on, ui.Mods {}, wlkr_ui.say(key, .Count(std.num.clamp(to, least, most).to_i64())))
+            v.on_key(on, ui.Mods {}, prism.say(key, .Count(std.num.clamp(to, least, most).to_i64())))
         }
         v.describe_label(if high { range.max_label } else { range.min_label })
         v.describe_range(at.to_f32(), least.to_f32(), most.to_f32(), false, true)
         v.describe(0, range.levels[at])
     }
     v.on_drag() { e =>
-        let phase: wlkr_ui.Phase = match e.kind {
+        let phase: prism.Phase = match e.kind {
             .Start => .Start,
             .Move => .Move,
             .End => .End,
             .Cancel => .Cancel,
         }
-        .Some(wlkr_ui.say(key, .Drag(wlkr_ui.Drag { phase, x: e.x - e.rect.x, y: e.y - e.rect.y, dx: e.dx, dy: e.dy, w: wide, h: e.rect.h })))
+        .Some(prism.say(key, .Drag(prism.Drag { phase, x: e.x - e.rect.x, y: e.y - e.rect.y, dx: e.dx, dy: e.dy, w: wide, h: e.rect.h })))
     }
 }
 
-priv fn MemberMenu.draw(menu: MemberMenu, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+priv fn MemberMenu.draw(menu: MemberMenu, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     v.col("menu", ui.Box {}) { mut v =>
         for setting in [menu.tier.clone(), menu.speed.clone()] {
             let .Some(own) = setting else { continue }
             v.col("${own.key}.set", ui.Box { pad: ui.Insets { left: q.space_2, top: 0.0, right: q.space_2, bottom: q.space_2 } }) { mut v =>
                 small_head(p, own.title, mut v)
-                wlkr_ui.segmented(p.inset(q.space_2), own.key, mut v)
+                prism.segmented(p.inset(q.space_2), own.key, mut v)
             }
         }
         for action in menu.actions {
-            wlkr_ui.press_row(p, action.key, action.label, q.control_h_sm, action.enabled, mut v) { mut v =>
-                wlkr_ui.line(p, "words", action.label, wlkr_ui.words(wlkr_ui.MEDIUM, q.control_text_sm, q.content_primary), mut v)
+            prism.press_row(p, action.key, action.label, q.control_h_sm, action.enabled, mut v) { mut v =>
+                prism.line(p, "words", action.label, prism.words(prism.MEDIUM, q.control_text_sm, q.content_primary), mut v)
                 v.decorative()
             }
         }
     }
 }
 
-priv fn small_head(p: wlkr_ui.Pen, text: str, mut v: ui.View<wlkr_ui.Event>) {
+priv fn small_head(p: prism.Pen, text: str, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     v.row("head", ui.Box { h: .Fixed { pt: q.control_h_sm }, align: .Center }) { mut v =>
-        wlkr_ui.line(p, "words", text, wlkr_ui.words(wlkr_ui.REGULAR, q.text_sm, p.theme.soft(p.under)), mut v)
+        prism.line(p, "words", text, prism.words(prism.REGULAR, q.text_sm, p.theme.soft(p.under)), mut v)
     }
 }
 
-priv fn ModelMenu.draw(models: ModelMenu, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+priv fn ModelMenu.draw(models: ModelMenu, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     let half = (p.room.h - q.space_12) / 2.0 - 2.0 * q.space_3 - q.control_h_lg
     let tall = std.num.min(models.lines.to_f32() * q.control_h_sm, std.num.min(half, p.theme.native.menu_rows * q.control_h_sm))
@@ -448,7 +448,7 @@ priv fn ModelMenu.draw(models: ModelMenu, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui
     }
 }
 
-priv fn ModelMenu.search(models: ModelMenu, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+priv fn ModelMenu.search(models: ModelMenu, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     let key = models.search_key.clone()
     let none = models.query.is_empty()
@@ -458,36 +458,36 @@ priv fn ModelMenu.search(models: ModelMenu, p: wlkr_ui.Pen, mut v: ui.View<wlkr_
         hover_bg: clear
         pressed_bg: clear
         pad: ui.Insets.xy(q.space_2, 0.0)
-        font: wlkr_ui.font(wlkr_ui.MEDIUM, q.text_md)
+        font: prism.font(prism.MEDIUM, q.text_md)
         color: .Some(if none { p.theme.quiet(p.under) } else { q.content_primary })
         caret_ink: .Some(q.focus_ring)
     })
-    v.field(key, "Search", models.query, ui.FieldSpec { h: .Fixed { pt: q.control_h_lg }, style }) { move typed => wlkr_ui.say(key, .Text(move typed)) }
+    v.field(key, "Search", models.query, ui.FieldSpec { h: .Fixed { pt: q.control_h_lg }, style }) { move typed => prism.say(key, .Text(move typed)) }
     v.describe_label(models.search_label)
-    for (on, by) in [(ui.KeyIn.Up, -1i64), (ui.KeyIn.Down, 1i64), (ui.KeyIn.PageUp, -LEAP), (ui.KeyIn.PageDown, LEAP)] { v.on_key(on, ui.Mods {}, wlkr_ui.say(key, .Count(by))) }
+    for (on, by) in [(ui.KeyIn.Up, -1i64), (ui.KeyIn.Down, 1i64), (ui.KeyIn.PageUp, -LEAP), (ui.KeyIn.PageDown, LEAP)] { v.on_key(on, ui.Mods {}, prism.say(key, .Count(by))) }
     if none {
-        v.on_key(.Home, ui.Mods {}, wlkr_ui.say(key, .Pick("first")))
-        v.on_key(.End, ui.Mods {}, wlkr_ui.say(key, .Pick("last")))
+        v.on_key(.Home, ui.Mods {}, prism.say(key, .Pick("first")))
+        v.on_key(.End, ui.Mods {}, prism.say(key, .Pick("last")))
     }
-    v.on_key(.Enter, ui.Mods {}, wlkr_ui.say(key, .Pressed))
+    v.on_key(.Enter, ui.Mods {}, prism.say(key, .Pressed))
 }
 
-priv fn ModelRow.draw(row: ModelRow, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+priv fn ModelRow.draw(row: ModelRow, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     let on = row.active || p.lit(row.key, v)
-    let under = if on { wlkr_ui.wash(p.under, q.fill_hover) } else { p.under }
+    let under = if on { prism.wash(p.under, q.fill_hover) } else { p.under }
     let style = v.style(ui.Style { bg: .Some(under), radius: p.round(q.radius_md), pad: ui.Insets.xy(q.space_2, 0.0) })
     v.row(row.key, ui.Box { h: .Fixed { pt: q.control_h_sm }, align: .Center, gap: q.space_2, style }) { mut v =>
-        v.on_click(wlkr_ui.say(row.key, .Pressed))
+        v.on_click(prism.say(row.key, .Pressed))
         v.describe_label(row.name)
         v.describe(if row.active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, if row.current { "Current" } else { "" })
-        wlkr_ui.line(p, "name", row.name, wlkr_ui.words(wlkr_ui.MEDIUM, q.control_text_sm, q.content_primary), mut v)
+        prism.line(p, "name", row.name, prism.words(prism.MEDIUM, q.control_text_sm, q.content_primary), mut v)
         v.decorative()
         if row.current {
-            let quiet = v.style(wlkr_ui.words(wlkr_ui.REGULAR, q.text_sm, p.theme.soft(under)))
+            let quiet = v.style(prism.words(prism.REGULAR, q.text_sm, p.theme.soft(under)))
             v.text("current", "Current", quiet)
             v.decorative()
         }
     }
-    v.on_input_masked(ui.InputMask.of(.Move)) { move _ => if row.active { .Pass } else { .Send(wlkr_ui.say(row.key, .On(true))) } }
+    v.on_input_masked(ui.InputMask.of(.Move)) { move _ => if row.active { .Pass } else { .Send(prism.say(row.key, .On(true))) } }
 }

@@ -26,7 +26,7 @@ pub fn State.glanced(mut s: State, news: News) -> bool {
     true
 }
 
-pub fn State.lived(mut s: State, c: wlkr_ui.Change) -> bool {
+pub fn State.lived(mut s: State, c: prism.Change) -> bool {
     match c.value {
         .Life(life) => match life {
             .Shown => s.visible(true),

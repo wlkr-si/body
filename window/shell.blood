@@ -12,7 +12,7 @@ priv fn symbol(tab: Tab) -> str {
     }
 }
 
-pub fn Mood.shown(mood: Mood) -> wlkr_ui.Mood {
+pub fn Mood.shown(mood: Mood) -> prism.Mood {
     match mood {
         .Calm => .Calm,
         .Busy => .Busy,
@@ -20,17 +20,17 @@ pub fn Mood.shown(mood: Mood) -> wlkr_ui.Mood {
     }
 }
 
-pub fn State.describe(s: State) -> wlkr_ui.Window {
-    wlkr_ui.Window {
+pub fn State.describe(s: State) -> prism.Window {
+    prism.Window {
         name: "Body", version: VERSION, icon: "Body.png",
-        size: wlkr_ui.Size { w: 1080.0, h: 760.0, min_w: 720.0, min_h: 520.0 },
-        tabs: [wlkr_ui.Tab.own(tab.word(), tab.name(), symbol(tab), s.view(tab)) for tab in every_tab()],
+        size: prism.Size { w: 1080.0, h: 760.0, min_w: 720.0, min_h: 520.0 },
+        tabs: [prism.Tab.own(tab.word(), tab.name(), symbol(tab), s.view(tab)) for tab in every_tab()],
         aside: s.aside(), notice: s.told_notice(), over: s.over(), shortcuts: s.shortcuts(), waiting: s.waiting(),
         lives_on: s.keeps, figure: .Some(s.figure()), door: s.setup.door(), env: ["BODY_HOME"],
     }
 }
 
-priv fn State.view(s: State, tab: Tab) -> wlkr_ui.Page {
+priv fn State.view(s: State, tab: Tab) -> prism.Page {
     if s.gone_from(tab) { return s.away_view(tab == s.tab) }
     match tab {
         .Now => s.now_view(),
@@ -41,7 +41,7 @@ priv fn State.view(s: State, tab: Tab) -> wlkr_ui.Page {
     }
 }
 
-priv fn State.over(s: State) -> Option<wlkr_ui.Over> {
+priv fn State.over(s: State) -> Option<prism.Over> {
     if s.gone_from(s.tab) { return .None }
     match s.tab {
         .Context => s.context_over(),
@@ -50,30 +50,30 @@ priv fn State.over(s: State) -> Option<wlkr_ui.Over> {
     }
 }
 
-priv fn State.aside(s: State) -> Option<wlkr_ui.Aside> {
+priv fn State.aside(s: State) -> Option<prism.Aside> {
     match s.header() {
-        .Machine { line } => .Some(wlkr_ui.Aside { text: line.clone() }),
-        .Verdict { mood, line } => .Some(wlkr_ui.Aside { text: line.clone(), mood: .Some(mood.shown()) }),
+        .Machine { line } => .Some(prism.Aside { text: line.clone() }),
+        .Verdict { mood, line } => .Some(prism.Aside { text: line.clone(), mood: .Some(mood.shown()) }),
         .Nothing => .None,
     }
 }
 
-priv fn State.told_notice(s: State) -> Option<wlkr_ui.Notice> {
+priv fn State.told_notice(s: State) -> Option<prism.Notice> {
     let .Some(n) = s.notice_line() else { return if s.tab == .Yoke && !s.gone_from(.Yoke) { s.yoke_notice() } else { .None } }
-    let actions: Vec<wlkr_ui.Item> = []
-    if n.undo { actions.push(wlkr_ui.Item.new("undo", "Undo")) }
-    actions.push(wlkr_ui.Item.new("dismiss", "Dismiss"))
-    .Some(wlkr_ui.Notice { text: n.line.clone(), actions })
+    let actions: Vec<prism.Item> = []
+    if n.undo { actions.push(prism.Item.new("undo", "Undo")) }
+    actions.push(prism.Item.new("dismiss", "Dismiss"))
+    .Some(prism.Notice { text: n.line.clone(), actions })
 }
 
-priv fn State.shortcuts(s: State) -> Vec<wlkr_ui.Shortcut> {
-    let out: Vec<wlkr_ui.Shortcut> = []
-    for c in s.chords() { out.push(wlkr_ui.Shortcut.cmd(c.key.clone(), c.name.clone(), if c.chord == "cmd+n" { 'n' } else { 's' })) }
-    if s.notice is .Some(_) || (s.tab == .Context && s.rules.sheet.open) || (s.tab == .Yoke && s.team.hold is .Some(_)) { out.push(wlkr_ui.Shortcut { key: "escape", label: "Dismiss", on: .Escape, mods: ui.Mods {} }) }
+priv fn State.shortcuts(s: State) -> Vec<prism.Shortcut> {
+    let out: Vec<prism.Shortcut> = []
+    for c in s.chords() { out.push(prism.Shortcut.cmd(c.key.clone(), c.name.clone(), if c.chord == "cmd+n" { 'n' } else { 's' })) }
+    if s.notice is .Some(_) || (s.tab == .Context && s.rules.sheet.open) || (s.tab == .Yoke && s.team.hold is .Some(_)) { out.push(prism.Shortcut { key: "escape", label: "Dismiss", on: .Escape, mods: ui.Mods {} }) }
     out
 }
 
-pub fn State.draw(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+pub fn State.draw(s: State, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let tab = tab_named(p.at) ?? s.tab
     if s.gone_from(tab) { return s.draw_away(p, mut v) }
     match tab {
@@ -85,7 +85,7 @@ pub fn State.draw(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
     }
 }
 
-pub fn State.change(mut s: State, move c: wlkr_ui.Change, mut out: Vec<wlkr_ui.Wish>) needs { std.sys.Clock, std.sys.Fs } {
+pub fn State.change(mut s: State, move c: prism.Change, mut out: Vec<prism.Wish>) needs { std.sys.Clock, std.sys.Fs } {
     s.at = std.sys.Clock.wall().ns.to_u64() / SECOND
     if !s.lived(c) {
         let taken = match s.tab {
@@ -101,7 +101,7 @@ pub fn State.change(mut s: State, move c: wlkr_ui.Change, mut out: Vec<wlkr_ui.W
 
 priv fn address(text: str) -> bool { text.starts_with("https://") || text.starts_with("http://") || text.starts_with("mailto:") }
 
-priv fn State.take(mut s: State, c: wlkr_ui.Change) {
+priv fn State.take(mut s: State, c: prism.Change) {
     match c.value {
         .Tab(word) => s.opened(word),
         .News(news) => s.hear_from(c.key, news),
@@ -137,7 +137,7 @@ priv fn State.runs(s: State, tag: u64) -> bool {
     false
 }
 
-priv fn State.hear_from(mut s: State, from: str, news: wlkr_ui.News) {
+priv fn State.hear_from(mut s: State, from: str, news: prism.News) {
     if news is .Chosen(folder) {
         if folder is .Some(path) { s.act(from, .Text(path.clone())) }
         return
@@ -158,7 +158,7 @@ priv fn State.hear_from(mut s: State, from: str, news: wlkr_ui.News) {
     })
 }
 
-priv fn State.grant(mut s: State, mut out: Vec<wlkr_ui.Wish>) {
+priv fn State.grant(mut s: State, mut out: Vec<prism.Wish>) {
     if s.tab != s.told {
         s.told = s.tab
         out.push(.Tab(s.tab.word()))

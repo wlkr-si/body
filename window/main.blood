@@ -9,7 +9,7 @@ pub fn State.here(args: Vec<str>) -> State needs { std.sys.Env, std.sys.Fs, std.
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, wlkr_ui.Mac, std.sys.Host } {
-        wlkr_ui.run(State.here(std.os.args()), |s| s.describe(), |mut s, move c, mut out| s.change(move c, mut out), |s, p, mut v| s.draw(p, mut v))
+    provide { ui.WindowHost, prism.Mac, std.sys.Host } {
+        prism.run(State.here(std.os.args()), |s| s.describe(), |mut s, move c, mut out| s.change(move c, mut out), |s, p, mut v| s.draw(p, mut v))
     }
 }

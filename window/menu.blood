@@ -23,31 +23,31 @@ pub fn figure_picture(lit: u64) -> str {
     "<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'><circle cx='22' cy='7' r='5.5'/>$top$middle$foot</svg>"
 }
 
-priv fn figure_line(row: GlanceRow) -> wlkr_ui.MenuLine {
-    if !row.ask.is_empty() { return wlkr_ui.MenuLine.new("ask.${row.ask}", row.text) }
-    if !row.page.is_empty() { return wlkr_ui.MenuLine.new("${row.page}.${row.key}", row.text) }
-    wlkr_ui.MenuLine.words(row.key, row.text)
+priv fn figure_line(row: GlanceRow) -> prism.MenuLine {
+    if !row.ask.is_empty() { return prism.MenuLine.new("ask.${row.ask}", row.text) }
+    if !row.page.is_empty() { return prism.MenuLine.new("${row.page}.${row.key}", row.text) }
+    prism.MenuLine.words(row.key, row.text)
 }
 
-pub fn State.figure(s: State) -> wlkr_ui.MenuFigure {
-    let menu: Vec<wlkr_ui.MenuLine> = []
+pub fn State.figure(s: State) -> prism.MenuFigure {
+    let menu: Vec<prism.MenuLine> = []
     let lit: u64 = 0
     let tip: str = "Body"
     if s.away {
         tip = AWAY_WORDS.clone()
-        menu.push(wlkr_ui.MenuLine.new("now.away", AWAY_WORDS))
-        menu.push(wlkr_ui.MenuLine.gap("gap.1"))
+        menu.push(prism.MenuLine.new("now.away", AWAY_WORDS))
+        menu.push(prism.MenuLine.gap("gap.1"))
     } else if s.glance is .Some(g) {
         lit = lit_bars(g.state)
         tip = g.line.clone()
         for group in g.groups {
             for row in group { menu.push(figure_line(row)) }
-            menu.push(wlkr_ui.MenuLine.gap("gap.${menu.len()}"))
+            menu.push(prism.MenuLine.gap("gap.${menu.len()}"))
         }
     }
-    menu.push(wlkr_ui.MenuLine.new("show", "Open Body"))
-    menu.push(wlkr_ui.MenuLine.new("quit", "Quit"))
-    wlkr_ui.MenuFigure { picture: figure_picture(lit), tip, menu }
+    menu.push(prism.MenuLine.new("show", "Open Body"))
+    menu.push(prism.MenuLine.new("quit", "Quit"))
+    prism.MenuFigure { picture: figure_picture(lit), tip, menu }
 }
 
 priv fn page_of(key: str) -> Option<Tab> {

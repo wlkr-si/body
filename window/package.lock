@@ -69,6 +69,42 @@ Lock {
       path: "pkg/motion"
     }
     LockedDep {
+      name: "prism"
+      url: "https://github.com/wlkr-si/prism.git"
+      version: "0.0.0"
+      ref: "refs/heads/main"
+      commit: "0f00b3caeabb2b4accae543ef7f0d9a73d1a9277"
+      hash: "blake3:7782a0efc7c4e663c6e91ea719b8de65efec088a34e42b3e7ffb750202f19b5a"
+      path: "desktop/pkg/prism"
+      deps: ["image", "md", "motion", "svg", "ui", "ui.tokens"]
+      caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
+      allow_ffi: true
+    }
+    LockedDep {
+      name: "prism_check"
+      url: "https://github.com/wlkr-si/prism.git"
+      version: "0.0.0"
+      ref: "refs/heads/main"
+      commit: "0f00b3caeabb2b4accae543ef7f0d9a73d1a9277"
+      hash: "blake3:d88cf8ed28eec2a616f2fc9ff1a5469331dce1d9d3037b7882bfd39751b4c27c"
+      path: "desktop/pkg/prism_check"
+      deps: ["prism", "prism_knobs", "ui"]
+      caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
+      allow_ffi: true
+    }
+    LockedDep {
+      name: "prism_knobs"
+      url: "https://github.com/wlkr-si/prism.git"
+      version: "0.0.0"
+      ref: "refs/heads/main"
+      commit: "0f00b3caeabb2b4accae543ef7f0d9a73d1a9277"
+      hash: "blake3:cdbb90ce6dd0bc99841ad5d263929f3e246f98173bfe766fd9aef54c451a998c"
+      path: "desktop/pkg/prism_knobs"
+      deps: ["motion", "prism", "ui"]
+      caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
+      allow_ffi: true
+    }
+    LockedDep {
       name: "svg"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -131,42 +167,6 @@ Lock {
       commit: "c3b7430d145ebedb7248e0b92a86780d14c8c211"
       hash: "blake3:31ef755682bc2da878b71a018b72d8f5aeb74424e2382530dba1ae7bb5067b59"
       path: "pkg/ui/tokens"
-    }
-    LockedDep {
-      name: "wlkr_check"
-      url: "https://github.com/wlkr-si/wlkr-blood-ui.git"
-      version: "0.0.0"
-      ref: "refs/heads/own-pages"
-      commit: "7d0589bb295a743791dbcbd1c12e2a9284e4df4f"
-      hash: "blake3:f2f415b741a653175ac6bf5e5fd9f94a2135076bfb0fc5153bee59e0b3d68e84"
-      path: "pkg/wlkr_check"
-      deps: ["ui", "wlkr_knobs", "wlkr_ui"]
-      caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
-      allow_ffi: true
-    }
-    LockedDep {
-      name: "wlkr_knobs"
-      url: "https://github.com/wlkr-si/wlkr-blood-ui.git"
-      version: "0.0.0"
-      ref: "refs/heads/own-pages"
-      commit: "7d0589bb295a743791dbcbd1c12e2a9284e4df4f"
-      hash: "blake3:690029bc200b358d29713b7c8006ddfc929927fc13e28928719536bc932e11c1"
-      path: "pkg/wlkr_knobs"
-      deps: ["motion", "ui", "wlkr_ui"]
-      caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
-      allow_ffi: true
-    }
-    LockedDep {
-      name: "wlkr_ui"
-      url: "https://github.com/wlkr-si/wlkr-blood-ui.git"
-      version: "0.0.0"
-      ref: "refs/heads/own-pages"
-      commit: "7d0589bb295a743791dbcbd1c12e2a9284e4df4f"
-      hash: "blake3:8c1965d81941d45f8dde0b95ed2b1d50798e8d8a7d2fcb4bddb0f5174cf8f9f0"
-      path: "pkg/wlkr_ui"
-      deps: ["image", "md", "motion", "svg", "ui", "ui.tokens"]
-      caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
-      allow_ffi: true
     }
     LockedDep {
       name: "xml"

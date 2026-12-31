@@ -3,20 +3,20 @@ Package {
     entry: "body.window.main"
     deps: [
         Dep {
-            name: "wlkr_ui"
-            source: .Git { url: "https://github.com/wlkr-si/wlkr-blood-ui.git", branch: "own-pages", path: "pkg/wlkr_ui" }
+            name: "prism"
+            source: .Git { url: "https://github.com/wlkr-si/prism.git", branch: "main", path: "desktop/pkg/prism" }
             allow_ffi: true
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
         }
         Dep {
-            name: "wlkr_knobs"
-            source: .Git { url: "https://github.com/wlkr-si/wlkr-blood-ui.git", branch: "own-pages", path: "pkg/wlkr_knobs" }
+            name: "prism_knobs"
+            source: .Git { url: "https://github.com/wlkr-si/prism.git", branch: "main", path: "desktop/pkg/prism_knobs" }
             allow_ffi: true
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
         }
         Dep {
-            name: "wlkr_check"
-            source: .Git { url: "https://github.com/wlkr-si/wlkr-blood-ui.git", branch: "own-pages", path: "pkg/wlkr_check" }
+            name: "prism_check"
+            source: .Git { url: "https://github.com/wlkr-si/prism.git", branch: "main", path: "desktop/pkg/prism_check" }
             allow_ffi: true
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
         }
