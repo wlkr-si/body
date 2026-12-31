@@ -179,6 +179,7 @@ priv fn listed_page(s: State) -> ContextPage {
         let title = if s.folder.is_empty() || c.project.is_empty() { "Any project" } else { c.project.clone() }
         page.sees = .Some(SeesPage { title, text: c.text.clone() })
     }
+    if s.misses(.Brief) { page.total = TRYING.clone() }
     page
 }
 

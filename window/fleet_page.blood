@@ -42,6 +42,7 @@ pub struct FleetPage {
     pub needs: str
     pub answer: Option<Answer>
     pub machines: Vec<MachineRow>
+    pub untold: str
 }
 
 priv fn sharing_block(shared: Sharing, busy: bool, at: u64) -> SharingBlock {
@@ -95,12 +96,12 @@ pub fn State.fleet_page(s: State, at: u64) -> FleetPage {
             let why = p.line.clone()
             if p.pick is .Some(_) { if !p.choices.is_empty() { why = "It is ${p.choices[0].why.replace("; ", ", ")}." } }
             answer = .Some(Answer { title, why })
-        }
+        } else if s.misses(.Place) { answer = .Some(Answer { title: "No answer yet", why: TRYING.clone() }) }
     }
     let machines: Vec<MachineRow> = []
     for i in 0..s.fleet.machines.len() { machines.push(machine_row(i, s.fleet.machines[i])) }
     FleetPage {
         sharing, needs_key: "needs", needs_label: "What does the job need?", needs_hint: "What does the job need? Try android, windows or xcode",
-        needs: s.needs.clone(), answer, machines,
+        needs: s.needs.clone(), answer, untold: if machines.is_empty() && s.misses(.Fleet) { TRYING.clone() } else { "" }, machines,
     }
 }

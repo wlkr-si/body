@@ -42,7 +42,7 @@ pub fn State.draw_tools(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>)
         }
         v.col("kept", ui.Box { gap: q.space_2 }) { mut v =>
             wlkr_ui.heading(p, "installed", "Installed here", mut v)
-            draw_groups(page.groups, p, mut v)
+            if page.no_tools.is_empty() { draw_groups(page.groups, p, mut v) } else { wlkr_ui.paragraph(p, "untold", page.no_tools, mut v) }
         }
     }
 }

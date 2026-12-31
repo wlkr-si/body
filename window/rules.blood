@@ -86,21 +86,19 @@ pub fn State.take_shelf(mut s: State, move shelf: ShelfList) {
 
 pub fn State.open_rules(mut s: State) {
     s.rules.turn += 1
-    let turn = s.rules.turn
-    s.ask(simple_line("rules"), .Rules { turn })
-    s.ask(simple_line("agents"), .Keepers { turn })
+    s.ask_about(.Rules)
+    s.ask_about(.Keepers)
     if s.rules.sheet.open && !s.rules.sheet.ready { s.load_sheet() }
 }
 
 pub fn State.rules_landed(mut s: State, turn: u64, news: News) {
-    let answer = try s.got<ShelfList>(news)
     if s.rules.turn != turn { return }
-    match answer {
+    match try s.told<ShelfList>(news, .Rules) {
         .Ok(shelf) => {
             s.take_shelf(shelf.clone())
             if std.mem.take(mut s.rules.next) is .Some(id) { s.back_to(id, false) }
         }
-        .Err(e) => if e is .Said { why } { s.rules.trouble = why.clone() },
+        .Err(e) => s.rules.trouble = if e is .Said { why } { why.clone() } else { TRYING.clone() },
     }
 }
 
@@ -125,7 +123,7 @@ pub fn State.send_load(mut s: State, id: str) {
 }
 
 pub fn State.load_landed(mut s: State, id: str, sent: str, news: News) {
-    match try s.got<std.json.Value>(news) {
+    match try answered<std.json.Value>(news) {
         .Ok(_) => {
             if s.rules.place_of(id) is .Some(at) {
                 if s.rules.shelf.items[at].load != sent {
@@ -139,7 +137,8 @@ pub fn State.load_landed(mut s: State, id: str, sent: str, news: News) {
         .Err(e) => {
             let was = s.rules.held.remove(id)
             if s.rules.place_of(id) is .Some(at) { if was is .Some(load) { s.rules.shelf.items[at].load = load.clone() } }
-            if e is .Said { why } { s.say(why) }
+            s.say(e.words())
+            if e is .Away { s.open_rules() }
         }
     }
 }
@@ -160,7 +159,7 @@ pub fn State.fetch_text(mut s: State, move job: FetchJob, mark: str) {
 }
 
 pub fn State.mark_landed(mut s: State, move job: FetchJob, news: News) {
-    match try s.got<ShelfList>(news) {
+    match try answered<ShelfList>(news) {
         .Ok(shelf) => {
             let mark = ""
             for item in shelf.items {
@@ -177,13 +176,13 @@ pub fn State.mark_landed(mut s: State, move job: FetchJob, news: News) {
 
 pub fn State.text_landed(mut s: State, job: FetchJob, mark: str, news: News) {
     if job.id == ME {
-        match try s.got<Me>(news) {
+        match try answered<Me>(news) {
             .Ok(me) => s.fetched(job, Version { title: job.title.clone(), text: trimmed_end(me.text), mark: mark.clone() })
             .Err(e) => s.fetch_failed(job, e.clone()),
         }
         return
     }
-    match try s.got<PageText>(news) {
+    match try answered<PageText>(news) {
         .Ok(page) => s.fetched(job, Version { title: page.title.clone(), text: trimmed_end(page.text), mark: mark.clone() })
         .Err(e) => s.fetch_failed(job, e.clone()),
     }
@@ -198,17 +197,21 @@ pub fn State.fetched(mut s: State, job: FetchJob, move version: Version) {
         return
     }
     if !s.rules.sheet.open || s.rules.sheet.item.id != job.id || s.rules.sheet.ready { return }
+    s.found(.Sheet)
+    s.rules.sheet.trouble = ""
     s.fill_sheet(move version)
 }
 
 pub fn State.fetch_failed(mut s: State, job: FetchJob, why: Failed) {
     if job.clash { return s.stuck(why) }
     if !s.rules.sheet.open || s.rules.sheet.item.id != job.id || s.rules.sheet.ready { return }
-    if why is .Said { why: said } { s.rules.sheet.trouble = said.clone() }
+    s.rules.sheet.trouble = if why is .Said { why: said } { said.clone() } else { TRYING.clone() }
+    if why is .Away { s.miss(.Sheet) } else { s.found(.Sheet) }
 }
 
 pub fn State.load_sheet(mut s: State) {
-    if !s.rules.sheet.open { return }
+    s.trying(.Sheet)
+    if !s.rules.sheet.open || s.rules.sheet.ready { return s.found(.Sheet) }
     let item = s.rules.sheet.item
     s.fetch(FetchJob { id: item.id.clone(), title: item.title.clone(), editable: item.editable, clash: false })
 }
@@ -299,7 +302,7 @@ pub fn State.bin(mut s: State) {
 }
 
 pub fn State.drop_landed(mut s: State, title: str, news: News) {
-    match try s.got<Kept>(news) {
+    match try answered<Kept>(news) {
         .Ok(kept) => {
             s.notice = .Some(Notice { line: "Moved $title to the trash", undo: kept.old.clone() })
             s.sheet_closed("")
@@ -311,7 +314,7 @@ pub fn State.drop_landed(mut s: State, title: str, news: News) {
 pub fn State.stuck(mut s: State, why: Failed) {
     if !s.rules.sheet.open { return }
     s.rules.sheet.saving = false
-    if why is .Said { why: said } { s.rules.sheet.trouble = said.clone() }
+    s.rules.sheet.trouble = why.words()
 }
 
 pub fn State.save_words(mut s: State, keys: bool) {
@@ -350,7 +353,6 @@ pub fn State.write_landed(mut s: State, move job: FetchJob, news: News) {
             if found is .Some(kept) { s.sheet_closed(kept.id) } else { s.fetch(move job) }
         }
         .Err(e) => {
-            if e is .Away { s.away = true }
             s.stuck(e.clone())
         }
     }

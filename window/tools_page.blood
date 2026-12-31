@@ -39,7 +39,12 @@ pub struct ToolsPage {
     pub servers: Vec<ServerRow>
     pub no_servers: str
     pub groups: Vec<ToolGroup>
+    pub no_tools: str
 }
+
+priv fn untold(s: State, topic: Topic) -> str { if s.misses(topic) { TRYING.clone() } else { "" } }
+
+priv fn unknown_helper(name: str, line: str) -> Helper { Helper { name: name.clone(), line: line.clone(), live: false, more: [], button: .None } }
 
 priv fn executor_helper(executor: Executor) -> Helper {
     let said = if executor.running {
@@ -98,8 +103,13 @@ pub fn State.tools_page(s: State) -> ToolsPage {
         let tools: Vec<ToolRow> = [ToolRow { name: t.name.clone(), version: t.version.clone() } for t in s.stack.tools if t.group == group.0]
         groups.push(ToolGroup { name: group.1.clone(), tools })
     }
+    let no_tools = if s.stack.tools.is_empty() { untold(s, .Stack) } else { "" }
+    if !s.linked {
+        let line = untold(s, .Links)
+        return ToolsPage { executor: unknown_helper("Executor", line), yoke: unknown_helper("Yoke", line), agents, servers, no_servers: line, groups, no_tools }
+    }
     ToolsPage {
         executor: executor_helper(s.links.executor), yoke: yoke_helper(s.links.yoke), agents, servers,
-        no_servers: "No agent on this machine has an MCP server.", groups,
+        no_servers: "No agent on this machine has an MCP server.", groups, no_tools,
     }
 }

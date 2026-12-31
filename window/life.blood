@@ -16,13 +16,14 @@ pub fn State.settle_keeping(mut s: State) needs { std.sys.Fs } {
     s.keeps = s.setup.keeps(s.keeps)
 }
 
-pub fn State.glanced(mut s: State, news: News) {
-    s.heard = true
-    s.glance = match try answered<Glance>(news) {
-        .Ok(v) => .Some(v),
-        .Err(_) => .None,
+pub fn State.glanced(mut s: State, news: News) -> bool {
+    let .Ok(g) = try answered<Glance>(news) else {
+        s.unsure = true
+        return false
     }
-    if s.glance is .Some(g) { s.keeps = g.keep } else { s.unsure = true }
+    s.keeps = g.keep
+    s.glance = .Some(g.clone())
+    true
 }
 
 pub fn State.lived(mut s: State, c: wlkr_ui.Change) -> bool {
@@ -35,7 +36,7 @@ pub fn State.lived(mut s: State, c: wlkr_ui.Change) -> bool {
         },
         .Menu => {
             s.ask(glance_line(), .MenuGlance)
-            if !s.once && !s.shown { s.ask(simple_line("now"), .FirstReading) }
+            if !s.once && !s.shown { s.first_reading() }
         }
         .Pressed => {
             if !menu_line(c.key) { return false }

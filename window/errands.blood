@@ -81,6 +81,11 @@ pub enum Failed {
     Said { why: str }
 }
 
+pub const TRYING: str = "Body did not answer. Trying again."
+priv const UNHEARD: str = "Body did not answer that. Try again."
+
+pub fn Failed.words(f: Failed) -> str { if f is .Said { why } { why.clone() } else { UNHEARD.clone() } }
+
 pub fn read_reply(text: str) -> std.json.Value fails { Failed } {
     let .Ok(value) = try std.json.Value.parse(text) else { fail Failed.Away }
     if string_at(value, "error") is .Some(why) { fail Failed.Said { why } }

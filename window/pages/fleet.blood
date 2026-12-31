@@ -36,6 +36,7 @@ pub fn State.draw_fleet(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>)
         v.col("list", ui.Box { gap: q.space_3 }) { mut v =>
             wlkr_ui.heading(p, "machines", "Machines", mut v)
             for m in page.machines { draw_machine(m, p, mut v) }
+            if !page.untold.is_empty() { wlkr_ui.paragraph(p, "untold", page.untold, mut v) }
         }
     }
 }
