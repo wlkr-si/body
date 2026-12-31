@@ -137,7 +137,7 @@ Lock {
       url: "https://github.com/wlkr-si/wlkr-blood-ui.git"
       version: "0.0.0"
       ref: "refs/heads/own-pages"
-      commit: "f9138357cacb45a44ca48e879ea67e7a1f49e835"
+      commit: "4597832b1262c7fb047689975dd3cc69009232be"
       hash: "blake3:fd84eabecac6fe18e290ff574cc245b099e259582a2e87c41efe49a4c207e945"
       path: "pkg/wlkr_check"
       deps: ["ui", "wlkr_knobs", "wlkr_ui"]
@@ -149,7 +149,7 @@ Lock {
       url: "https://github.com/wlkr-si/wlkr-blood-ui.git"
       version: "0.0.0"
       ref: "refs/heads/own-pages"
-      commit: "f9138357cacb45a44ca48e879ea67e7a1f49e835"
+      commit: "4597832b1262c7fb047689975dd3cc69009232be"
       hash: "blake3:bf00b305a0609314e8505b10c35e87f63e7ef872b56660606c4d3828cb971b00"
       path: "pkg/wlkr_knobs"
       deps: ["motion", "ui", "wlkr_ui"]
@@ -161,8 +161,8 @@ Lock {
       url: "https://github.com/wlkr-si/wlkr-blood-ui.git"
       version: "0.0.0"
       ref: "refs/heads/own-pages"
-      commit: "f9138357cacb45a44ca48e879ea67e7a1f49e835"
-      hash: "blake3:ace43a1b19e58f04ff3f1e5a931193dd208dcdf95f1378bc61837f66046a04ed"
+      commit: "4597832b1262c7fb047689975dd3cc69009232be"
+      hash: "blake3:8e10c0a8d40831a3bca19d3fa84a6f075de239eae408ff7d2d9caad795286c65"
       path: "pkg/wlkr_ui"
       deps: ["image", "md", "motion", "svg", "ui", "ui.tokens"]
       caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
