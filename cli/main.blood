@@ -83,7 +83,7 @@ pub enum Command {
     Agents { act: Keep },
     @cli.Command(help: "Bring this machine in step with your others: rules, skills, scripts and settings")
     Refresh { act: Share },
-    @cli.Command(help: "Your team of models: who leads, who works and how")
+    @cli.Command(help: "Your team of models and current subscription usage")
     Yoke { act: Team },
     @cli.Command(help: "Scripts Body runs for you, written in Psychoscript")
     Scripts { act: Job },
@@ -299,7 +299,7 @@ pub enum Share {
 
 @derive(cli.Command)
 pub enum Team {
-    @cli.Command(root: true, help: "The team as agents read it, with the steps to follow")
+    @cli.Command(root: true, help: "The team, T3 usage and reset times, with selection steps in JSON")
     Show {
         @cli.Command(help: "Print JSON")
         json: bool = false,
