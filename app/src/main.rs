@@ -59,6 +59,7 @@ fn arguments(headless: bool) -> Vec<String> {
 
 fn pulse(signal: Arc<Signal>, app: AppHandle<Body>, slot: tray::Slot) {
     let mut bars = 0;
+    let mut turns = 0;
     loop {
         let glance = line::glance();
         if glance.as_ref().is_some_and(|g| !g.keep) && signal.closed.load(Ordering::Relaxed) {
@@ -66,12 +67,16 @@ fn pulse(signal: Arc<Signal>, app: AppHandle<Body>, slot: tray::Slot) {
         }
         tray::tell(&slot, glance.as_ref(), &mut bars);
         if signal.shown.load(Ordering::Relaxed) {
+            turns = (turns + 1) % 6;
             let now = line::simple::<line::Now>("now").ok();
             let minutes = signal.minutes.load(Ordering::Relaxed);
             let trend = line::ask::<line::Trend>(json!({ "ask": "trend", "minutes": minutes, "points": 120 })).ok();
             app.update(move |s, _| {
                 s.away = now.is_none();
                 s.now = now;
+                if turns == 0 && s.tab == Tab::Yoke {
+                    team::open(s);
+                }
                 if let Some(trend) = trend {
                     s.trend = trend;
                 }

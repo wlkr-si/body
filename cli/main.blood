@@ -1,7 +1,7 @@
 namespace body.cli
 
 @derive(cli.Command)
-@cli.Command(name: "body", version: "0.3.0", about: "One understanding of you and your machines, for every agent")
+@cli.Command(name: "body", version: "0.3.1", about: "One understanding of you and your machines, for every agent")
 pub enum Command {
     @cli.Command(help: "Everything an agent should know before it starts")
     Context {
@@ -306,6 +306,17 @@ pub enum Team {
     },
     @cli.Command(help: "The stored team and the models it can choose from, as JSON")
     Settings {
+        @cli.Command(help: "Print JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Prioritize a model until its weekly reset, or stop with off")
+    Burn {
+        @cli.Command(positional: true, help: "A team model ID, a unique part of its name, or off")
+        model: str,
+        @cli.Command(help: "Limit the choice to this provider instance", default: "")
+        provider: str,
+        @cli.Command(help: "Say what would change without changing it")
+        dry_run: bool = false,
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },

@@ -46,7 +46,7 @@ priv fn cached_limits(provider: std.json.Value) -> Limits {
     Limits { checked, windows }
 }
 
-priv fn Allowance.covers(w: Allowance, model: str) -> bool {
+priv fn covers(w: Allowance, model: str) -> bool {
     if !w.models.is_empty() && !w.models.contains(model) { return false }
     if !w.providers.is_empty() && !w.providers.any({ p => model == p || model.starts_with("$p/") }) { return false }
     if w.id.starts_with("go_") { return model.starts_with("opencode-go/") }
@@ -57,7 +57,7 @@ priv fn Allowance.covers(w: Allowance, model: str) -> bool {
 }
 
 priv fn Allowance.report(w: Allowance, picks: Vec<str>, now: i64) -> str {
-    let models = [m.clone() for m in picks if w.covers(m)]
+    let models = [m.clone() for m in picks if covers(w, m)]
     if models.is_empty() { return "" }
     let out = "{\"id\":${std.json.encode(w.id)},\"kind\":${std.json.encode(w.kind)},\"usedPercent\":${std.json.encode(w.used)}"
     if models.len() < picks.len() { out.push(",\"models\":${std.json.encode(models)}") }
@@ -76,8 +76,7 @@ priv fn Allowance.report(w: Allowance, picks: Vec<str>, now: i64) -> str {
 }
 
 priv fn team_usage(c: Catalog, team: std.json.Value, now: i64) -> str {
-    let picks = listed_in(team, "orchestrators")
-    picks.append_move(listed_in(team, "workers"))
+    let picks = team_picks(team)
     let reports: Vec<str> = []
     for f in c.files {
         if f.usage.windows.is_empty() || millis(f.usage.checked) > now { continue }

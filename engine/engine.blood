@@ -1,6 +1,6 @@
 namespace body.engine
 
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.3.1"
 
 pub struct Engine {
     pub home: Home
@@ -324,7 +324,7 @@ priv fn Engine.reply(mut e: Engine, r: Request) -> str needs { Outside } fails {
         "rules" | "load" | "write-rule" | "drop-rule" => e.on_rules(r)?,
         "agents" | "publish" => e.on_agents(r)?,
         "start" | "message" => e.on_chat(r),
-        "team" | "yoke" | "set-team" => e.on_yoke(r)?,
+        "team" | "yoke" | "set-team" | "burn" => e.on_yoke(r)?,
         "scripts" | "script" | "write-script" | "switch-script" | "drop-script" | "ran" => e.on_scripts(r)?,
         "shared" | "refresh" | "accept" => e.on_share(r)?,
         "describe" => std.json.encode(guide()),

@@ -149,7 +149,11 @@ Yoke runs a job through a team of models. Body keeps the team in `~/.body/yoke`.
 
 `body yoke` shows the team and the latest subscription readings T3 Code has on this machine. Before choosing a lead or assigning a batch of work, agents read `body yoke --json`. The `usage` list gives each provider's last check, the percentage used, when each limit resets and how much of its time has elapsed when T3 knows the duration. Models can share a limit. A missing reading means the usage is unknown.
 
-Body leaves the choice to the agent. The selection instructions are in `steps`, separate from the numbers. Readings stay out of the saved team, shared files and chat startup note.
+To use a subscription before it resets, hover over a model or tab to its flame and click **Burn**. The gray flame stays on for that model wherever it appears. Click it again to stop, or choose a different flame to switch. This takes effect immediately without saving other edits. You can also run `body yoke burn MODEL` with a model ID or a unique part of its name, and `body yoke burn off`. Add `--dry-run` to preview either change.
+
+Burn puts that model first for every suitable new assignment, followed by other models on the same included allowance. The saved order, running jobs, effort ranges, account restrictions and spending limits stay in place. Burn ends at the weekly reset shown when you select it. A full limit, an unavailable model or missing usage pauses it. A reading older than 30 minutes counts as missing.
+
+Body leaves the choice to the agent. The selection instructions are in `steps`, separate from the numbers. The team shares the selected provider, model, weekly window and deadline. Each machine checks its own T3 readings. `body yoke --json` shows `burn` as null when off, or the selection with a summary and a `paused` reason that is empty while active. Usage percentages stay out of the saved team, shared files and chat startup note.
 
 ## Scripts
 
@@ -255,7 +259,7 @@ Outside its own folder, this is everything Body changes:
 | Approval of its own two hooks, in Codex's `~/.codex/config.toml` | Only if you turn on `codex_approval`, which is off to begin with. Codex normally asks you to look at a new hook first. Body asks Codex itself to record the approval, for those two exact commands and no others. Just before that it checks again that you still want it and that nothing has changed. A hook you turned off in Codex stays off. Turning Codex off in Body leaves the record, which matches nothing else |
 | A rule file in a rules folder you pointed it at | When you change, add, remove or restore that rule, or another of your machines did and `shared` is set |
 | A skill's own folder, or `~/.agents/skills` for one this machine did not have, with links to it in `~/.claude/skills` and `~/.gemini/config/skills` if you use those agents | When another of your machines changed, added or removed that skill and `shared` is set, or when you restore one |
-| Yoke's `team.json` | When you save or restore the team, or another of your machines did and `shared` is set |
+| Yoke's `team.json` | When you change Burn, save or restore the team, or another of your machines did and `shared` is set |
 | The Git repository you named in `shared` | At each refresh with something to send |
 | `~/Library/LaunchAgents/si.wlkr.body.plist`, or `~/.config/systemd/user/si.wlkr.body.service` on Omarchy | `body up` and `body restart` write it, `body down` removes it |
 | `~/Applications/Body.app` and `~/.local/bin/body` | `tools/install` |

@@ -106,6 +106,7 @@ pub enum Want {
     Accept
     Start
     Team { turn: u64 }
+    Burn { turn: u64 }
     Reread { turn: u64, mine: bool }
     SetTeam { turn: u64, print: str }
     Rest { turn: u64 }
@@ -289,6 +290,7 @@ pub fn State.round(mut s: State) {
     }
     if !glancing { s.ask(glance_line(), .PulseGlance) }
     if !s.shown { return }
+    if s.tab == .Yoke && s.pulse.turn % 6 == 0 { s.open_team() }
     s.ask(simple_line("now"), .PulseReading)
     if !drawing { s.ask(trend_line(minutes), .PulseTrend { minutes }) }
 }
@@ -539,6 +541,7 @@ pub fn State.landed(mut s: State, move want: Want, news: News) {
             s.wake()
         }
         .Team { turn } => s.team_landed(turn, news),
+        .Burn { turn } => s.burn_landed(turn, news),
         .Reread { turn, mine } => s.reread_landed(turn, mine, news),
         .SetTeam { turn, print } => s.saved_landed(turn, print, news),
         .Rest { turn } => s.rested(turn),
