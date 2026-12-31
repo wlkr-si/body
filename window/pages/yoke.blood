@@ -356,12 +356,11 @@ priv fn EffortRange.bars(range: EffortRange, p: wlkr_ui.Pen, mut v: ui.View<wlkr
                 v.row_ix(i, ui.Box.fixed(q.space_2, range.tall(i, q)).with_style(style)) { mut _v => }
             }
         }
-        let tall = if range.low == range.high { q.control_h_sm / 2.0 } else { q.control_h_sm }
+        let both = range.low == range.high
+        let tall = if both { q.space_1_5 } else { q.space_3 }
         for (side, high, at) in [("low", false, range.low), ("high", true, range.high)] {
-            v.row(side, ui.Box { w: .Hug, h: .Fill, align: if high { .Start } else { .End } }) { mut v =>
-                v.spacer("before", .Fixed { pt: at.to_f32() * q.space_3 }, .Hug)
-                range.end(p, high, tall, wide, mut v)
-            }
+            let lift = if both && high { tall } else { 0.0 }
+            v.row(side, ui.Box { w: .Hug, h: .Fill, align: .End, pad: ui.Insets { left: at.to_f32() * q.space_3, top: 0.0, right: 0.0, bottom: lift } }) { mut v => range.end(p, high, tall, lift, wide, mut v) }
         }
     }
     wlkr_ui.drags(range.key, mut v)
@@ -370,19 +369,19 @@ priv fn EffortRange.bars(range: EffortRange, p: wlkr_ui.Pen, mut v: ui.View<wlkr
     }
 }
 
-priv fn EffortRange.end(range: EffortRange, p: wlkr_ui.Pen, high: bool, tall: f32, wide: f32, mut v: ui.View<wlkr_ui.Event>) {
+priv fn EffortRange.end(range: EffortRange, p: wlkr_ui.Pen, high: bool, tall: f32, lift: f32, wide: f32, mut v: ui.View<wlkr_ui.Event>) {
     let q = p.theme.prism
     let key = if high { range.max_key.clone() } else { range.min_key.clone() }
     let at = if high { range.high } else { range.low }
     let least = if high { range.low } else { 0 }
     let most = if high { range.levels.len() - 1 } else { range.high }
     let lit = p.lit(key, v)
-    v.row(key, ui.Box.fixed(q.space_2, tall)) { mut v =>
+    let shape = v.style(ui.Style { radius: q.radius_xs })
+    v.row(key, ui.Box.fixed(q.space_2, tall).with_style(shape)) { mut v =>
         if lit {
             let far = q.focus_width + q.focus_offset
             let bar = range.tall(at, q)
-            let foot = if high && range.low == range.high { 2.0 * tall } else { tall }
-            let around = ui.Rect.new(-far, foot - q.space_1 - bar - far, q.space_2 + 2.0 * far, bar + 2.0 * far)
+            let around = ui.Rect.new(-far, lift + tall - q.space_1 - bar - far, q.space_2 + 2.0 * far, bar + 2.0 * far)
             let _ = v.paint_rect(ui.PaintRect { at: around, fill: ui.Color.clear(), radius: q.radius_xs + far, border_w: q.focus_width, border_color: q.focus_ring })
         }
         for (on, to) in [(ui.KeyIn.Left, at.saturating_sub(1)), (ui.KeyIn.Down, at.saturating_sub(1)), (ui.KeyIn.Right, at + 1), (ui.KeyIn.Up, at + 1), (ui.KeyIn.Home, least), (ui.KeyIn.End, most)] {
