@@ -48,6 +48,10 @@ priv fn mac_app_program(app: str) -> str { "$app/Contents/MacOS/Body" }
 priv const ANSWER_NS: u64 = 40_000_000_000
 priv const DRAW_NS: u64 = 120_000_000_000
 priv const WAIT_NS: u64 = 21_000_000_000
+priv const LOOKING_NS: u64 = 31_000_000_000
+priv const STEP_ROOM: u64 = 1_000_000_000
+priv const LOOK_EVERY: u64 = 100_000_000
+priv const MOST_QUIET: u64 = 65_536
 priv const OLDER: str = "An older Body window is still running, from before the last update. Replace it with: body window show"
 priv const UNSEEN: [str; 7] = ["group", "heading", "picture", "text", "list", "dialog", "scroll area"]
 
@@ -136,6 +140,11 @@ priv fn mac_look() -> Window needs { World } {
         }
     }
     if said.code == 0 && flag(said.v, "ok") {
+    let stopped = body.engine.text_of("${home()}/run/figure-why").trim()
+    if !stopped.is_empty() && !listening(door) {
+        w.why = "It could not be started: $stopped"
+        return w
+    }
         w.running = flag(said.v, "running")
         w.open = flag(said.v, "open")
         if w.open {
@@ -346,9 +355,41 @@ priv fn mac_open_window(page: str, front: bool) -> Window needs { World } fails 
     now
 }
 
-priv fn mac_open_quietly(app: str, root: str) needs { std.sys.Process } fails { body.engine.Refused } {
-    let done = mac_run(app, root, "/", ["open", "--quiet", "--json"], ANSWER_NS)?
-    if !(done.status is .Code { code: 0 }) { fail body.engine.Refused { why: done.stderr.trim(), code: "failed" } }
+priv fn mac_open_quietly(app: str, root: str, until: u64, quitting: || -> bool) -> str needs { std.sys.Process, std.sys.Clock } {
+    try {
+        let args: Vec<str> = ["BODY_HOME=$root", mac_app_program(app), "open", "--quiet", "--json"]
+        let child = std.sys.spawn_io(std.sys.Command { program: "/usr/bin/env", args, cwd: "/", stdout: .Capture, stderr: .MergeStdout, timeout_ns: 0 }, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: true, reset_sigpipe: true })?
+        let code: Option<std.sys.Exit> = .None
+        let watched = true
+        while watched && code is .None && !quitting() && std.sys.Clock.now() < until {
+            code = try { child.wait_within(LOOK_EVERY)? } catch { std.sys.IoError { .. } => {
+                watched = false
+                Option<std.sys.Exit>.None
+            } }
+        }
+        let said = std.bytes.Bytes.new()
+        while code is .Some && said.len() < MOST_QUIET {
+            let got = try { child.read_stdout_within(mut said, LOOK_EVERY)? } catch { std.sys.IoError { .. } => 0 }
+            if got == 0 { break }
+        }
+        if code is .Some(.Code { code: 0 }) {
+            let _ = child.close_exit()?
+            return ""
+        }
+        child.abort()
+        if code is .None { return "Its window program did not answer within 10 seconds." }
+        said_why(std.text.from_utf8_lossy(said.into_vec()))
+    } catch { std.sys.IoError { .. } => "Its window program could not be run." }
+}
+
+priv fn said_why(text: str) -> str {
+    let last: str = ""
+    for line in text.trim().split("\n") {
+        if line.trim().is_empty() { continue }
+        if (try std.json.Value.parse(line)) is .Ok(v) && !read(v, "message").is_empty() { return read(v, "message") }
+        last = line.trim().clone()
+    }
+    if last.is_empty() { "Its window program failed without saying why." } else { last }
 }
 
 priv fn mac_raw(words: Vec<str>) -> u8 needs { World } fails { body.engine.Refused, std.sys.IoError } {

@@ -44,11 +44,20 @@ pub fn window_door() -> str needs { std.sys.Env } { "${home()}/run/window.sock" 
 
 priv fn put_away(root: str) -> str { "$root/run/figure-away" }
 
+priv fn no_figure(root: str) -> str { "$root/run/figure-why" }
+
+priv const FIGURE_NS: u64 = 10_000_000_000
+
+pub fn keep_why(root: str, why: str) needs { std.sys.Fs } {
+    if why.is_empty() { std.sys.Fs.remove(no_figure(root)) ?? () } else { std.sys.write_text(no_figure(root), why) ?? () }
+}
+
 pub fn desks() -> str needs { std.sys.Env } { if std.os.target() is .Linux { linux_desks() } else { "" } }
 
 priv fn desk(desks: str) -> Option<str> needs { std.sys.Fs } { if std.os.target() is .Linux { linux_desk(desks) } else { .Some("") } }
 
 pub fn leave_away(root: str, away: bool) needs { std.sys.Fs, std.sys.Env } {
+    keep_why(root, "")
     if away { std.sys.write_text(put_away(root), desk(desks()) ?? "") ?? () } else { std.sys.Fs.remove(put_away(root)) ?? () }
 }
 
@@ -61,16 +70,17 @@ pub fn figure_missing(root: str, desks: str) -> bool needs { std.sys.Fs, std.sys
     } catch { std.sys.IoError { .. } => true }
 }
 
-pub fn stand_figure(app: str, root: str, desks: str) needs { std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
-    if app.is_empty() || !figure_missing(root, desks) { return }
-    try { open_quietly(app, root, desk(desks) ?? "")? } catch {
-        std.sys.IoError { .. } => return
-        body.engine.Refused { .. } => return
-    }
-    for _try in 0..100u64 {
-        if !figure_missing(root, desks) { return }
+pub fn stand_figure(app: str, root: str, desks: str, quitting: || -> bool) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    if app.is_empty() || !figure_missing(root, desks) { return .None }
+    let until = std.sys.Clock.now() + FIGURE_NS
+    let why = open_quietly(app, root, desk(desks) ?? "", until, quitting)
+    while why.is_empty() && figure_missing(root, desks) {
+        if quitting() { return .None }
+        if std.sys.Clock.now() > until { return .Some("Its window program said it was up, and nothing answers at its socket.") }
         std.time.sleep(std.time.millis(100))
     }
+    if quitting() { return .None }
+    .Some(why)
 }
 
 pub fn bundle_of() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
@@ -94,7 +104,16 @@ pub fn guide() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     ""
 }
 
-priv fn open_quietly(app: str, root: str, desk: str) needs { std.sys.Process } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_open_quietly(app, root, desk)? } else { mac_open_quietly(app, root)? } }
+priv fn open_quietly(app: str, root: str, desk: str, until: u64, quitting: || -> bool) -> str needs { std.sys.Process, std.sys.Clock } {
+    if std.os.target() is .Linux {
+        try { linux_open_quietly(app, root, desk)? } catch {
+            std.sys.IoError { .. } => return "Its window could not be started."
+            body.engine.Refused { why, .. } => return why.clone()
+        }
+        return ""
+    }
+    mac_open_quietly(app, root, until, quitting)
+}
 
 priv fn bundle() -> str needs { World } fails { body.engine.Refused } {
     let found = bundle_of()
