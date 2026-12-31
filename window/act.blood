@@ -77,11 +77,6 @@ pub fn State.press_fleet(mut s: State, key: str) {
             return s.accept(name)
         }
     }
-    for i in 0..s.fleet.machines.len() {
-        if key != "reach-$i" || s.fleet.machines[i].reach.is_empty() { continue }
-        let text = s.fleet.machines[i].reach.clone()
-        return s.wish(.Copy { text })
-    }
 }
 
 pub fn State.press_context(mut s: State, key: str, keys: bool) {

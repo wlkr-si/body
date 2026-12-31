@@ -3,10 +3,8 @@ namespace body.window
 pub fn State.tools_view(s: State) -> wlkr_ui.Page {
     let page = s.tools_page()
     let parts: Vec<wlkr_ui.Part> = []
-    for h in [page.executor, page.yoke] {
-        parts.push(wlkr_ui.Part.new(h.part_key(), h.name.clone()).with_also(h.line.clone()))
-        if h.button is .Some(b) { parts.push(wlkr_ui.Part.new(b.key.clone(), b.label.clone())) }
-    }
+    parts.push(wlkr_ui.Part.new(page.executor.part_key(), page.executor.name.clone()))
+    if page.executor.button is .Some(b) { parts.push(wlkr_ui.Part.new(b.key.clone(), b.label.clone())) }
     parts.push(wlkr_ui.Part.new("servers", "MCP servers").with_also("agents"))
     for row in page.servers { parts.push(wlkr_ui.Part.new(row.key.clone(), row.name.clone()).with_also("mcp server ${linked(page.agents, row, .On)}")) }
     parts.push(wlkr_ui.Part.new("installed", "Installed here").with_also("versions"))
