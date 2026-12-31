@@ -135,6 +135,7 @@ body window shot window.png
 ```
 
 - Start with `body shot --tree`. It opens no window and prints the name of everything that can be pressed, in brackets. It needs the resident.
+- On a Mac `body window tree` reads what is in view, and names what is further down. `scroll` to read more.
 - `body glance` prints what the dropdown under the menu bar figure says.
 - `body window` alone says whether the window is open and whether the figure is in the bar. `body window quit` hides the figure too, until the next login, `body restart` or `body window show`.
 - `body window` drives the window the person sees. It stays behind their work. Use `--front` only when they ask to see it.

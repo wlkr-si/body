@@ -18,7 +18,8 @@ window.sock ── body window                            ├── fleet    fle
 | `probe/` | Blood | Processor, memory, disk, heat, battery and processes, straight from the kernel, with one file for each system |
 | `engine/` | Blood | Reads files, keeps state and answers requests |
 | `cli/` | Blood | The `body` command, the MCP server, the resident, chat hooks, the script runner and login setup |
-| `app/` | Rust and Rune | The window and its figure in the menu bar or Omarchy's bar |
+| `window/` | Blood | The window on a Mac, Prism macOS, and its figure in the menu bar |
+| `app/` | Rust and Rune | The window on Omarchy and its figure in Omarchy's bar |
 | `vendor/` | Blood | Psychoscript, unchanged apart from where it finds `regex`; its package cannot be fetched by commit because its workspace is in a subfolder |
 
 ## One request, one answer
@@ -33,9 +34,11 @@ The window has no powers of its own: whatever it can do, a request can do. A req
 
 ## Seeing and pressing the window
 
-Rune can describe and drive a window over a socket, so Body uses that and adds no protocol of its own. The app listens at `~/.body/run/window.sock`, which only you can open. `body window tree` reads the elements, and `press` clicks one by its key through Rune, so the pointer never moves and the window never comes forward.
+Each window can describe and drive itself, so Body uses that and adds no protocol of its own. It listens at `~/.body/run/window.sock`, which only you can open. On a Mac the window program has a command line of its own, and `body window` runs it and reads its answer: `Body status --live` for what is open, `press:NAME` to click something by name, `shot --live` to read and picture it. On Omarchy Rune describes and drives the window over the same socket. Either way the pointer never moves and the window never comes forward.
 
-The resident started at login also keeps the figure in the bar. It opens the app with `--quiet`, which means no window, no Dock icon and nothing brought to the front, and every five seconds it checks that something still answers on that socket. `body window quit` and **Quit** in the figure's menu leave a note in `~/.body/run`, so it stays away until the next login. A resident run by hand with `body serve` leaves the app alone. With `menu_bar` off the app quits once its window is closed, so the figure goes too.
+A Mac window left running from before an update still speaks Rune's words. Body can tell, because it holds no lock beside the socket. `body window` then says so, `show` replaces it and `quit` ends it.
+
+The resident started at login also keeps the figure in the bar. It opens the app quietly, which means no window, no Dock icon and nothing brought to the front, and every five seconds it checks that something still answers on that socket. On a Mac it runs the window program's own `open --quiet`, which leaves a copy that is already running exactly as it is. `body window quit` and **Quit** in the figure's menu leave a note in `~/.body/run`, so it stays away until the next login. A resident run by hand with `body serve` leaves the app alone. With `menu_bar` off the app quits once its window is closed, so the figure goes too. A Mac window that cannot use its socket does not stay running, and `body window` and `body status` say why.
 
 The dropdown under the figure is a native menu. Its lines come from the `glance` request, asked again at the moment it opens, so they are current. A line without a page is a heading.
 
@@ -43,7 +46,7 @@ On Linux the resident can start before anyone logs in and carry on after they lo
 
 `body shot` starts a second copy of the app with no window, takes the same steps through the same code, writes the picture and ends. It sends real requests to the resident.
 
-`body window raw METHOD PARAMS` passes anything else straight to Rune, such as `record.start` or `a11y.audit`.
+`body window raw` passes anything else straight to the window: on a Mac the words of its own command line, such as `status --live --json`, and on Omarchy a rune-inspect method and its JSON, such as `record.start` or `a11y.audit`.
 
 ## What a chat gets
 
@@ -93,7 +96,7 @@ One process and one loop. It takes a reading every five seconds, keeps 24 hours 
 
 ## One program, two systems
 
-The requests, the commands and the window are the same on both. What differs sits in a file named for the system, `mac.blood` or `linux.blood` in `probe/` and `cli/`, and in `app/src/system.rs`. Windows would add files beside them.
+The requests and the commands are the same on both. There are two windows with the same pages: `window/` on a Mac and `app/` on Omarchy. Everything else that differs sits in a file named for the system, `mac.blood` or `linux.blood` in `probe/` and `cli/`, and in `app/src/system.rs`. Windows would add files beside them.
 
 | | macOS | Omarchy |
 | --- | --- | --- |
@@ -102,8 +105,8 @@ The requests, the commands and the window are the same on both. What differs sit
 | Slowing down to cool off | The thermal state macOS reports | A hot processor that is also being held back |
 | Starting at login | A launchd agent | A systemd user service |
 | Walls around a script's programs | `sandbox-exec` | `bwrap` |
-| Opening the window behind your work | `open -g` | Hyprland, on an empty workspace |
-| Keeping the figure up | `open -g`, whenever the app is gone | Hyprland, whenever the app is gone and a desktop is running |
+| Opening the window behind your work | The window program's `open` | Hyprland, on an empty workspace |
+| Keeping the figure up | `open --quiet`, whenever the app is gone | Hyprland, whenever the app is gone and a desktop is running |
 | The figure | A template picture | A named icon, which the bar tints to match the theme |
 
 A window on a hidden workspace is not drawn until something asks, so `body window shot` asks.

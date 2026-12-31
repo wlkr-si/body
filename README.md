@@ -32,7 +32,7 @@ Use thinkpad: not known to be online; has windows; 16 cores; 24 GB.
 
 ## Install
 
-Body runs on an Apple silicon Mac with macOS 15 or later, and on [Omarchy](https://omarchy.org) on a 64-bit Intel or AMD machine. It is made and tested on macOS 27 and Omarchy 4.6. A server without a desktop can run it too, [without the window](#on-a-server). Body is built from source: there is no download. You need [Blood 0.0.21](https://github.com/anomalyco/blood/releases/tag/v0.0.21), Clang 16 or later and [rustup](https://rustup.rs). The first build takes about ten minutes.
+Body runs on an Apple silicon Mac with macOS 15 or later, and on [Omarchy](https://omarchy.org) on a 64-bit Intel or AMD machine. It is made and tested on macOS 27 and Omarchy 4.6. A server without a desktop can run it too, [without the window](#on-a-server). Body is built from source: there is no download. You need [Blood 0.0.21](https://github.com/anomalyco/blood/releases/tag/v0.0.21) and Clang 16 or later. A Mac also needs [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) for the window, which `blood toolchain install 0.0.28` adds beside the other. Omarchy also needs [rustup](https://rustup.rs), and its first build takes about ten minutes.
 
 ```sh
 git clone https://github.com/wlkr-si/body && cd body
@@ -234,7 +234,7 @@ Its own folder is `~/.body`, plain files you can edit by hand or by command. Bod
 
 ## Private by default
 
-- Body sends nothing off the machine unless you set `shared`. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open. The window listens on a second one in the same folder, so other programs you run can read and press what is in it.
+- Body sends nothing off the machine unless you set `shared`. There is no account, no telemetry and no network listener. Requests go through a Unix socket in a folder only you can open. The window listens on a second one in the same folder, so other programs you run can read and press what is in it. On a Mac it keeps three more things beside that socket, in `~/.body/run`: a lock, so that only one copy answers, the reason it last failed to start, until a start succeeds, and a picture of the window while a command is reading it.
 - With `shared` set, Body uses Git to send what the table above lists to that one address, and nowhere else. Git keeps every earlier version there, so something you remove later is still in its history. Anyone who can read that repository can read your rules and skills. **Anyone who can write to it can change what your agents are told and which scripts run on your machines**, so keep it as private as the machines themselves. Until home accepts it, a machine sends only its name, and Body there shows nothing from the others. That is not a lock: the repository's own access is.
 - What an agent reads from Body, in its global file, in a chat or by asking, goes wherever that agent sends its chats, usually to its model provider.
 - A script's listed programs can read your files, except the folders below, and use the network. They can write only in the script's own folders and temporary folders. They cannot run Body, reach its socket, open apps or start background jobs. They can still ask a server you already run, such as Docker, to do something for them. On Omarchy the closed folders are the same personal ones, unless you list one for the script, along with cloud and network drives.
@@ -259,7 +259,7 @@ Outside its own folder, this is everything Body changes:
 | An agent's MCP settings | `body connect`, which asks the agent's own command to add Body. A refresh does the same once for Claude Code and Codex, if home has it |
 | Tools, and the list of them in `~/.config/mise/config.toml` | When a refresh finds that one named in `tools` is missing. It asks `mise` to install it |
 | Folders listed for a script, and temporary folders | When that script runs |
-| A picture | Where you tell `shot` or `window shot` to write it |
+| A picture | Where you tell `shot` or `window shot` to write it. On a Mac, `shot`, `window shot` and some other `window` commands first draw one in your temporary folder, then move or remove it |
 | Any file above that has an earlier version in the trash | When you bring it back with `body restore` |
 
 If one of those agent files is a link, Body writes to the file it points at. The first time Body writes one, it keeps a copy in its trash exactly as it was, anything secret in it included. Codex's `config.toml` is the exception: Codex writes that one, and Body keeps no copy. What a script writes over is not kept.
@@ -282,10 +282,10 @@ Measured on an M1 Max with a made-up home of 136 skills and 10 rules, when Body 
 - A refresh does not carry MCP servers other than Body's own. It says which are missing.
 - On a Mac, processor use by processes that belong to macOS or another user shows as one line. On Linux that line holds the kernel and programs that came and went between two readings.
 - Gemini, Antigravity, OpenCode and Pi get the global file only: no live facts, warnings or chat scripts.
-- [Blood](https://blood-lang.org) and [Rune](https://github.com/anomalyco/rune) are both pre-release. From Blood's cryptography, which nobody has audited, Body uses only SHA-256 and SHA-1, to notice when a file has changed, whether Codex has approved its hook and what Git calls a file. It uses none of its TLS.
+- [Blood](https://blood-lang.org), its UI toolkit and [Rune](https://github.com/anomalyco/rune) are all pre-release. From Blood's cryptography, which nobody has audited, Body uses only SHA-256 and SHA-1, to notice when a file has changed, whether Codex has approved its hook and what Git calls a file. It uses none of its TLS.
 
 ## Inside
 
-The engine, command line, MCP server and resident are one Blood program, and scripts run on Psychoscript inside it. The window is Rust, drawn by Rune. [How it fits together](docs/architecture.md).
+The engine, command line, MCP server and resident are one Blood program, and scripts run on Psychoscript inside it. The window on a Mac is Prism macOS, written in Blood and built in Blood UI. On Omarchy it is Rust, drawn by Rune. [How it fits together](docs/architecture.md).
 
 Found something wrong? [Open an issue](https://github.com/wlkr-si/body/issues). MIT licensed.
