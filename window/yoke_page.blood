@@ -33,6 +33,7 @@ pub struct MemberRow {
     pub note_hint: str
     pub note: str
     pub more_key: str
+    pub burning: bool
     pub more_label: str
     pub open: bool
 }
@@ -59,6 +60,7 @@ pub struct Stepper {
 
 pub struct TeamPage {
     pub title: str
+    pub burn_summary: str
     pub workers: Stepper
     pub sections: Vec<Section>
 }
@@ -160,6 +162,7 @@ priv fn member_row(desk: TeamDesk, entry: Entry) -> MemberRow {
         levels = m.levels()
     }
     MemberRow {
+        burning: desk.burn.matches(entry.pick),
         key: key.clone(), row_key: "$key-row", name: name.clone(), under: under.clone(), unavailable: model is .None, swap_label: "Replace $name, $under",
         effort: effort_cell(desk, entry, key, name, levels), note_key: "$key-note", note_label: "What $name is good for", note_hint: "Good for anything",
         note: entry.note.clone(), more_key: "$key-more", more_label: "$name options", open: if desk.menu is .Some(id) { id == entry.id } else { false },
@@ -189,6 +192,7 @@ priv fn team_page(desk: TeamDesk) -> TeamPage {
     for tier in every_tier() { sections.push(section(desk, .Workers, .Some(tier))) }
     TeamPage {
         title: "Yoke",
+        burn_summary: desk.burn.summary.clone(),
         workers: Stepper {
             key: "parallel", label: "Workers at once", count: desk.parallel,
             fewer: Button { key: "parallel-fewer", label: "−", enabled: desk.parallel > 1 }, fewer_label: "Fewer workers at once",

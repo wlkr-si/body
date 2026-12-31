@@ -128,7 +128,7 @@ pub fn tell(ask: str, reply: str) -> str needs { std.sys.Clock } {
             "agents" | "publish" => agents_told(ask, reply)?,
             "shared" | "refresh" => share_told(reply, share_clock())?,
             "start" | "message" => chat_told(ask, reply)?,
-            "team" | "yoke" | "set-team" => yoke_told(ask, reply)?,
+            "team" | "yoke" | "set-team" | "burn" => yoke_told(ask, reply)?,
             "scripts" | "script" | "write-script" | "switch-script" | "drop-script" => scripts_told(ask, reply)?,
             _ => reply.clone(),
         }

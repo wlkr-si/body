@@ -34,6 +34,7 @@ pub fn State.yoke_view(s: State) -> prism.Page {
         .Failed { quiet } => parts.push(prism.Part.new(quiet.button.key.clone(), quiet.button.label.clone())),
         .Start { quiet } => parts.push(prism.Part.new(quiet.button.key.clone(), quiet.button.label.clone())),
         .Team { page } => {
+            if !page.burn_summary.is_empty() { parts.push(prism.Part.new("burn-stop", "Stop Burn")) }
             parts.push(prism.Part.number(page.workers.key.clone(), page.workers.label.clone(), page.workers.count.to_i64(), 1, MOST_WORKERS.to_i64()))
             for section in page.sections {
                 parts.push(prism.Part.new(section.list_key.clone(), section.title.clone()))
@@ -53,6 +54,7 @@ priv fn MemberRow.list(row: MemberRow, kind: str, mut parts: Vec<prism.Part>) {
         parts.push(prism.Part.new(range.max_key.clone(), ""))
     }
     parts.push(prism.Part.note(row.note_key.clone(), row.note_label.clone(), row.note).with_hint(row.note_hint.clone()))
+    parts.push(prism.Part.new("${row.key}-burn", ""))
     parts.push(prism.Part.new(row.more_key.clone(), ""))
 }
 
@@ -210,22 +212,32 @@ priv fn TeamPage.columns(team: TeamPage, p: prism.Pen, mut v: ui.View<prism.Even
     effort = std.num.min(effort, n.field_w + q.space_5)
     let gap = q.space_6
     let name = n.label_min_w
-    let rest = p.room.w - name - effort - q.space_5 - gap - 2.0 * gap
+    let actions = q.space_5 + q.control_h_sm + q.space_1
+    let rest = p.room.w - name - effort - actions - 3.0 * gap
     let least = q.layout_panel_w
     if rest - name - gap >= least { return TeamColumns { side: true, tight: false, gap, name, effort, note: rest - name - gap } }
     if rest >= least { return TeamColumns { side: false, tight: false, gap, name, effort, note: rest } }
-    TeamColumns { side: false, tight: true, gap, name: p.room.w - effort - q.space_5 - 2.0 * gap, effort, note: p.room.w }
+    let compact = q.space_3
+    TeamColumns { side: false, tight: true, gap: compact, name: p.room.w - effort - actions - 2.0 * compact, effort, note: p.room.w }
 }
 
 priv fn TeamPage.draw(team: TeamPage, p: prism.Pen, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
     let c = team.columns(p, mut v)
     v.col("team", ui.Box { gap: q.space_6 }) { mut v =>
-        v.row("workers", ui.Box { align: .Center, gap: c.gap }) { mut v =>
-            let ink = v.style(prism.words(prism.REGULAR, q.text_md, q.content_primary))
-            v.text_box("label", team.workers.label, if c.side { .Fixed { pt: c.name } } else { .Fill }, .Hug, ink)
-            v.decorative()
-            prism.number(p, team.workers.key, mut v)
+        v.col("controls", ui.Box { gap: q.space_2 }) { mut v =>
+            v.row("workers", ui.Box { align: .Center, gap: c.gap }) { mut v =>
+                let ink = v.style(prism.words(prism.REGULAR, q.text_md, q.content_primary))
+                v.text_box("label", team.workers.label, if c.side { .Fixed { pt: c.name } } else { .Fill }, .Hug, ink)
+                v.decorative()
+                prism.number(p, team.workers.key, mut v)
+            }
+            if !team.burn_summary.is_empty() {
+                v.row("priority", ui.Box { align: .Center, gap: q.space_3 }) { mut v =>
+                    prism.wraps(p, "burn-summary", team.burn_summary, .Fill, prism.prose(p, q.text_sm, p.theme.soft(p.under)), mut v)
+                    prism.button(p, "burn-stop", "Stop Burn", .Quiet, true, mut v)
+                }
+            }
         }
         for section in team.sections { section.draw(p, c, mut v) }
     }
@@ -276,13 +288,15 @@ priv fn Section.members(section: Section, p: prism.Pen, c: TeamColumns, mut v: u
 
 priv fn MemberRow.draw(row: MemberRow, p: prism.Pen, c: TeamColumns, mut v: ui.View<prism.Event>) {
     let q = p.theme.prism
+    let hovered = v.hover_within(v.scope_id().child(row.row_key))
     v.col(row.row_key, ui.Box { gap: q.space_1 }) { mut v =>
         v.row("line", ui.Box { gap: c.gap }) { mut v =>
             row.model(p.within(c.name), mut v)
             row.effort.draw(p.within(c.effort), mut v)
             if !c.tight { prism.editor(p.within(c.note), row.note_key, mut v) }
             let open = v.style(ui.Style { bg: if row.open { .Some(prism.wash(p.under, q.fill_hover)) } else { .None }, radius: q.radius_md })
-            v.row("more", ui.Box { w: .Fixed { pt: q.space_5 } }) { mut v =>
+            v.row("more", ui.Box { w: .Fixed { pt: q.space_5 + q.control_h_sm + q.space_1 }, gap: q.space_1 }) { mut v =>
+                row.burn_button(p, hovered, mut v)
                 v.row("place", ui.Box { w: .Fixed { pt: q.control_h_sm }, style: open }) { mut v =>
                     prism.icon_button(p, row.more_key, row.more_label, "ellipsis", true, mut v)
                     if row.open { v.describe(ui.EXPANDED, "") }
@@ -290,6 +304,25 @@ priv fn MemberRow.draw(row: MemberRow, p: prism.Pen, c: TeamColumns, mut v: ui.V
             }
         }
         if c.tight { prism.editor(p.within(c.note), row.note_key, mut v) }
+    }
+}
+
+priv fn MemberRow.burn_button(row: MemberRow, p: prism.Pen, hovered: bool, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    let key = "${row.key}-burn"
+    let lit = p.lit(key, v)
+    let over = v.is_hovered(v.scope_id().child(key))
+    let style = v.style(ui.Style { bg: if over { .Some(prism.wash(p.under, q.fill_hover)) } else { .None }, radius: q.radius_md })
+    v.row(key, ui.Box { w: .Fixed { pt: q.control_h_sm }, h: .Fixed { pt: q.control_h_sm }, align: .Center, justify: .Center, style }) { mut v =>
+        prism.ring(p, lit, q.control_h_sm, q.control_h_sm, q.radius_md, mut v)
+        v.on_click(prism.say(key, .Pressed))
+        v.describe_label(if row.burning { "Stop Burn for ${row.name}" } else { "Burn with ${row.name}" })
+        v.describe(if row.burning { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE }, "")
+        if row.burning || hovered || over || lit {
+            let ink = if row.burning || over || lit { p.theme.soft(p.under) } else { p.theme.quiet(p.under) }
+            v.system_symbol("symbol", "flame", q.control_icon_md, q.control_icon_sm, 1, .Color { color: ink })
+            v.decorative()
+        }
     }
 }
 

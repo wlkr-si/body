@@ -57,7 +57,19 @@ pub struct TeamFile {
     pub updated: Option<str> = .None
 }
 
+@derive(std.Json)
+pub struct Burn {
+    pub provider: str = ""
+    pub model: str = ""
+    pub summary: str = ""
+}
+
+pub fn Burn.matches(b: Burn, pick: Pick) -> bool {
+    !b.model.is_empty() && b.model == pick.model && b.provider == pick.provider
+}
+
 pub struct Yoked {
+    pub burn: Burn = Burn {}
     pub team: Option<TeamFile> = .None
     pub catalog: Catalog = Catalog {}
 }
@@ -114,6 +126,8 @@ pub enum Phase {
 }
 
 pub struct TeamDesk {
+    pub burn: Burn = Burn {}
+    pub setting_burn: bool = false
     pub loaded: bool = false
     pub orchestrators: Vec<Entry> = []
     pub workers: Vec<Entry> = []
@@ -190,8 +204,14 @@ priv fn read_team(v: std.json.Value) -> TeamFile fails { Failed } {
     team
 }
 
+priv fn read_burn(v: std.json.Value) -> Burn {
+    let .Some(b) = v.get_view("burn") else { return Burn {} }
+    if !b.is_object() { return Burn {} }
+    Burn { provider: string_at(b, "provider") ?? "", model: string_at(b, "model") ?? "", summary: string_at(b, "summary") ?? "" }
+}
+
 pub fn read_yoked(v: std.json.Value) -> Yoked fails { Failed } {
-    let yoked = Yoked {}
+    let yoked = Yoked { burn: read_burn(v) }
     if v.get_view("team") is .Some(team) { if !team.is_null() { yoked.team = .Some(read_team(team.to_owned())?) } }
     if v.get_view("models") is .Some(models) {
         match try std.json.decode<Catalog>(models.to_owned().encode()) {
@@ -330,6 +350,7 @@ pub fn State.adopt(mut s: State, move yoked: Yoked) {
     s.team.workers = workers
     s.team.parallel = team.parallel
     s.team.loaded = true
+    s.team.burn = yoked.burn.clone()
     s.team.catalog = yoked.catalog.clone()
     s.team.print = s.team.sent().encode()
     s.team.updated = if team.updated is .Some(u) { .Some(u.clone()) } else { .None }
@@ -342,7 +363,7 @@ pub fn State.adopt(mut s: State, move yoked: Yoked) {
 }
 
 pub fn State.open_team(mut s: State) {
-    if s.team.reading || s.team.phase is .Saving { return }
+    if s.team.reading || s.team.phase is .Saving || s.team.setting_burn { return }
     s.trying(.Team)
     s.team.reading = true
     s.ask(simple_line("yoke"), .Team { turn: s.team.saves })
@@ -362,7 +383,7 @@ pub fn Yoked.copy_yoked(y: Yoked) -> Yoked {
             updated: if t.updated is .Some(u) { .Some(u.clone()) } else { .None },
         })
     } else { .None }
-    Yoked { team, catalog: y.catalog.clone() }
+    Yoked { team, catalog: y.catalog.clone(), burn: y.burn.clone() }
 }
 
 pub fn Yoked.updated(y: Yoked) -> Option<str> {
@@ -381,6 +402,7 @@ pub fn State.team_landed(mut s: State, turn: u64, news: News) {
             let moved = found.updated() != s.team.updated
             if moved && !s.team.dirty() { return s.adopt(found.copy_yoked()) }
             s.team.catalog = found.catalog.clone()
+            s.team.burn = found.burn.clone()
             if moved { s.team.phase = .Conflict } else if s.team.phase is .Gone { s.team.phase = .Clean }
         }
         .Err(e) => {
@@ -390,7 +412,7 @@ pub fn State.team_landed(mut s: State, turn: u64, news: News) {
 }
 
 pub fn State.reread(mut s: State, mine: bool) {
-    if s.team.phase is .Saving { return }
+    if s.team.phase is .Saving || s.team.setting_burn { return }
     s.team.saves += 1
     s.ask(simple_line("yoke"), .Reread { turn: s.team.saves, mine })
 }
@@ -415,7 +437,7 @@ pub fn State.save_team(mut s: State) {
 }
 
 pub fn State.send_team(mut s: State, updated: Option<str>) {
-    if s.team.phase is .Saving || !s.team.dirty() { return }
+    if s.team.phase is .Saving || s.team.setting_burn || !s.team.dirty() { return }
     let print = s.team.sent()
     let team = members_of(print)
     if updated is .Some(u) { team.push(field("updated", text_value(u))) }
@@ -430,7 +452,39 @@ priv fn handed_in(news: News) -> std.json.Value fails { Failed } {
     reply
 }
 
+pub fn State.toggle_burn(mut s: State, id: Option<u64>) {
+    if s.team.setting_burn || s.team.phase is .Saving || s.team.phase is .Conflict { return }
+    let model = "off"
+    let provider = ""
+    if id is .Some(n) {
+        let .Some(entry) = s.team.entry(n) else { return }
+        if !s.team.burn.matches(entry.pick) {
+            model = entry.pick.model.clone()
+            provider = entry.pick.provider.clone()
+        }
+    }
+    let mark = if s.team.updated is .Some(u) { u.clone() } else { "" }
+    let line = object_value([field("ask", text_value("burn")), field("id", text_value(model)), field("key", text_value(provider)), field("mark", text_value(mark))])
+    s.notice = .None
+    s.team.setting_burn = true
+    s.team.saves += 1
+    s.ask(line.encode(), .Burn { turn: s.team.saves })
+}
+
+pub fn State.burn_landed(mut s: State, turn: u64, news: News) {
+    if turn != s.team.saves { return }
+    s.team.setting_burn = false
+    let .Ok(reply) = try handed_in(news) else { return s.say(TRYING) }
+    if string_at(reply, "error") is .Some(why) {
+        if (string_at(reply, "code") ?? "") == "conflict" { s.open_team() }
+        return s.say(why)
+    }
+    s.team.burn = read_burn(reply)
+    s.team.updated = string_at(reply, "updated")
+}
+
 pub fn State.saved_landed(mut s: State, turn: u64, print: str, news: News) {
+    if turn != s.team.saves { return }
     let .Ok(reply) = try handed_in(news) else {
         s.team.phase = .Gone
         return
@@ -442,6 +496,7 @@ pub fn State.saved_landed(mut s: State, turn: u64, print: str, news: News) {
     s.team.print = print.clone()
     s.team.updated = string_at(reply, "updated")
     s.team.phase = .Saved(turn)
+    s.open_team()
     s.nap(SAVED_REST, .Rest { turn })
 }
 

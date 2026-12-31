@@ -80,6 +80,13 @@ pub struct Pick {
 }
 
 #[derive(Clone, Deserialize)]
+pub struct Burn {
+    pub provider: String,
+    pub model: String,
+    pub summary: String,
+}
+
+#[derive(Clone, Deserialize)]
 struct Team {
     #[serde(default)]
     orchestrators: Vec<Pick>,
@@ -101,6 +108,8 @@ struct Loaded {
     team: Option<Team>,
     #[serde(default)]
     models: Catalog,
+    #[serde(default)]
+    burn: Option<Burn>,
 }
 
 pub struct Entry {
@@ -173,6 +182,8 @@ pub struct Desk {
     pub open: Option<Open>,
     pub aim: Option<(u64, Span)>,
     pub trouble: String,
+    pub burn: Option<Burn>,
+    pub burn_trouble: String,
     hold: Option<Hold>,
     print: Value,
     updated: Option<String>,
@@ -180,6 +191,7 @@ pub struct Desk {
     reading: bool,
     made: u64,
     saves: u64,
+    burning: bool,
 }
 
 enum Outcome {
@@ -393,6 +405,8 @@ impl Desk {
         self.print = draft.sent();
         self.draft = Some(draft);
         self.updated = team.updated;
+        self.burn = loaded.burn;
+        self.burn_trouble.clear();
         self.phase = Phase::Clean;
         self.trouble.clear();
         self.open = None;
@@ -484,7 +498,7 @@ fn matching(groups: Vec<(String, Vec<Choice>)>, query: &str) -> Vec<(String, Vec
 }
 
 pub fn open(s: &mut Body) {
-    if s.team.reading || s.team.phase == Phase::Saving {
+    if s.team.reading || s.team.burning || s.team.phase == Phase::Saving {
         return;
     }
     s.team.reading = true;
@@ -507,6 +521,7 @@ pub fn open(s: &mut Body) {
                         return;
                     }
                     desk.catalog = loaded.models;
+                    desk.burn = loaded.burn;
                     if moved {
                         desk.phase = Phase::Conflict;
                     } else if desk.phase == Phase::Gone {
@@ -525,7 +540,7 @@ pub fn open(s: &mut Body) {
 }
 
 fn reread(s: &mut Body, then: impl FnOnce(&mut Body, Loaded) + Send + 'static) {
-    if s.team.phase == Phase::Saving {
+    if s.team.burning || s.team.phase == Phase::Saving {
         return;
     }
     s.team.saves += 1;
@@ -538,7 +553,10 @@ fn reread(s: &mut Body, then: impl FnOnce(&mut Body, Loaded) + Send + 'static) {
                 return;
             }
             match r {
-                Ok(loaded) => then(s, loaded),
+                Ok(loaded) => {
+                    s.team.burn = loaded.burn.clone();
+                    then(s, loaded);
+                }
                 Err(Failed::Said(why)) => s.team.phase = Phase::Refused(why),
                 Err(Failed::Away) => s.team.phase = Phase::Gone,
             }
@@ -572,7 +590,7 @@ fn hand_in(team: &Value) -> Result<Outcome, Failed> {
 
 fn send(s: &mut Body, updated: Option<String>) {
     let desk = &mut s.team;
-    if desk.phase == Phase::Saving || !desk.dirty() {
+    if desk.burning || desk.phase == Phase::Saving || !desk.dirty() {
         return;
     }
     let Some(print) = desk.draft.as_ref().map(Draft::sent) else { return };
@@ -593,6 +611,7 @@ fn send(s: &mut Body, updated: Option<String>) {
                     desk.print = print;
                     desk.updated = updated;
                     desk.phase = Phase::Saved(turn);
+                    open(s);
                     rest(s, turn);
                 }
                 Ok(Outcome::Conflict) => desk.phase = Phase::Conflict,
@@ -615,6 +634,53 @@ fn rest(s: &mut Body, turn: u64) {
         move |s, _| {
             if s.team.phase == Phase::Saved(turn) {
                 s.team.phase = Phase::Clean;
+            }
+        },
+    );
+}
+
+#[derive(Deserialize)]
+struct SavedBurn {
+    updated: String,
+    burn: Option<Burn>,
+}
+
+pub fn toggle_burn(s: &mut Body, provider: &str, model: &str) {
+    let stop = s.team.burn.as_ref().is_some_and(|b| b.provider == provider && b.model == model);
+    if stop {
+        stop_burn(s);
+    } else {
+        set_burn(s, provider, model);
+    }
+}
+
+pub fn stop_burn(s: &mut Body) {
+    set_burn(s, "", "off");
+}
+
+fn set_burn(s: &mut Body, provider: &str, model: &str) {
+    if s.team.burning || matches!(s.team.phase, Phase::Saving | Phase::Conflict) {
+        return;
+    }
+    let request = json!({ "ask": "burn", "id": model, "key": provider, "mark": s.team.updated.as_deref().unwrap_or_default() });
+    s.team.burn_trouble.clear();
+    s.team.burning = true;
+    s.team.saves += 1;
+    s.later(
+        move || line::ask::<SavedBurn>(request),
+        |s, r| {
+            s.away &= r.is_err();
+            s.team.burning = false;
+            match r {
+                Ok(saved) => {
+                    s.team.updated = Some(saved.updated);
+                    s.team.burn = saved.burn;
+                }
+                Err(Failed::Said(why)) => {
+                    s.team.burn_trouble = why;
+                    open(s);
+                }
+                Err(Failed::Away) => s.team.burn_trouble = "Body is not answering.".to_owned(),
             }
         },
     );

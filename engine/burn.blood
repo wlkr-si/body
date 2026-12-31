@@ -1,0 +1,150 @@
+namespace body.engine
+
+@derive(std.Json)
+priv struct Burn {
+    pub provider: str
+    pub model: str
+    pub window: str
+    pub until: str
+    pub paused: str = ""
+    pub summary: str = ""
+}
+
+priv const BURN_FRESH_MS: i64 = 30 * 60 * 1000
+priv const BURN_STEP: str = "Burn overrides pacing until burn.until. Respect explicit choices, roles, tools, account rules, useFor restrictions and all limits. Give burn.model on burn.provider every suitable new assignment. Split useful pieces it can take. Next prefer capable models sharing burn.window on that provider. Explain any bypass briefly. Never invent work, inflate effort or pay for extra usage. Ignore expired or stale copies."
+
+priv fn team_picks(team: std.json.Value) -> Vec<std.json.Value> {
+    let picks = listed_in(team, "orchestrators")
+    picks.append_move(listed_in(team, "workers"))
+    picks
+}
+
+priv fn burn_pick(c: Catalog, team: std.json.Value, r: Request) -> std.json.Value fails { Refused } {
+    let wanted = std.text.ascii_lower_str(r.id.trim())
+    if wanted.is_empty() { fail Refused { why: "Name one team model, or use off to stop Burn.", code: "usage" } }
+    let picks = team_picks(team)
+    for exact in [true, false] {
+        let found = std.json.Value.Null
+        for p in picks {
+            let (provider, model) = (word(p, "provider"), word(p, "model"))
+            if !r.key.is_empty() && provider != r.key { continue }
+            if exact {
+                if std.text.ascii_lower_str(model) != wanted { continue }
+            } else if !std.text.ascii_lower_str("$model ${team_label(c, provider, model)}").contains(wanted) { continue }
+            if !found.is_null() && (word(found, "model") != model || word(found, "provider") != provider) {
+                fail Refused { why: "More than one model matches. Use the model ID and --provider from body yoke --json.", code: "usage" }
+            }
+            found = p.clone()
+        }
+        if !found.is_null() { return found }
+        if !r.mark.is_empty() { break }
+    }
+    fail Refused { why: "Choose a model on the saved Yoke team. Save new models before turning on Burn.", code: "not-found" }
+}
+
+priv fn burn_deadline(until: str) -> str needs { std.sys.Clock } {
+    let .Ok(stamp) = try std.time.parse_rfc3339(until) else { return until.clone() }
+    let .Ok(offset) = try std.sys.Clock.zone_offset(stamp) else { return until.clone() }
+    let local = std.time.utc(std.time.Timestamp { ns: stamp.ns + offset * 1_000_000_000 })
+    let date = std.time.format_civil(local, "%a, %b %e").replace("  ", " ")
+    let hour = std.num.parse_u64(std.time.format_civil(local, "%H")) ?? 0
+    let minute = std.time.format_civil(local, "%M")
+    let clock = "${(hour + 11) % 12 + 1}${if minute == "00" { "" } else { ":$minute" }}"
+    "$date at $clock ${if hour < 12 { "AM" } else { "PM" }}"
+}
+
+priv fn chosen_burn(team: std.json.Value, now: i64) -> Option<Burn> {
+    let .Some(v) = team.get_view("burn") else { return .None }
+    let .Ok(b) = try std.json.decode<Burn>(v.to_owned().encode()) else { return .None }
+    if millis(b.until) <= now || b.window.is_empty() { return .None }
+    if !team_picks(team).any({ p => word(p, "provider") == b.provider && word(p, "model") == b.model }) { return .None }
+    .Some(b)
+}
+
+priv fn burn_setting(b: Burn) -> str {
+    "{\"provider\":${std.json.encode(b.provider)},\"model\":${std.json.encode(b.model)},\"window\":${std.json.encode(b.window)},\"until\":${std.json.encode(b.until)}}"
+}
+
+priv fn burn_limit(c: Catalog, now: i64, mut b: Burn) -> str {
+    let (provider, model) = (b.provider.clone(), b.model.clone())
+    if !offered(provider, model) || team_model(c, provider, model).is_none() { return "Model unavailable" }
+    for f in c.files {
+        if f.id != provider || f.usage.windows.is_empty() { continue }
+        let checked = millis(f.usage.checked)
+        if checked > now || now - checked > BURN_FRESH_MS { return "Waiting for fresh usage from T3" }
+        let weekly = false
+        let full = ""
+        for w in f.usage.windows {
+            if !covers(w, model) || (!w.reset.is_empty() && millis(w.reset) <= now) { continue }
+            if w.used >= 100.0 { full = "${w.kind} limit reached" }
+            if w.kind != "weekly" || w.reset.is_empty() { continue }
+            if !b.window.is_empty() && (b.window != w.id || millis(b.until) != millis(w.reset)) { continue }
+            weekly = true
+            b.window = w.id.clone()
+            b.until = w.reset.clone()
+        }
+        if !weekly { return "Waiting for a weekly reset time from T3" }
+        return full
+    }
+    "Waiting for usage from T3"
+}
+
+priv fn burn_status(c: Catalog, team: std.json.Value, now: i64) -> Option<Burn> needs { std.sys.Clock } {
+    let .Some(b) = chosen_burn(team, now) else { return .None }
+    b.paused = burn_limit(c, now, mut b)
+    let name = if b.model.starts_with("opencode-go/") { "OpenCode Go" } else if named_in(c.models, "providers", b.provider) is .Some(p) { word(p, "name") } else { b.provider.clone() }
+    b.summary = if b.paused.is_empty() { "$name · Burn until ${burn_deadline(b.until)}" } else { "$name · Burn paused · ${b.paused}" }
+    .Some(b)
+}
+
+priv fn burn_group(c: Catalog, b: Burn, p: std.json.Value) -> u64 {
+    if word(p, "provider") != b.provider { return 2 }
+    let model = word(p, "model")
+    if model == b.model { return 0 }
+    for f in c.files {
+        if f.id == b.provider && f.usage.windows.any({ w => w.id == b.window && covers(w, model) }) { return 1 }
+    }
+    2
+}
+
+priv fn ordered(c: Catalog, team: std.json.Value, layer: str, burn: Option<Burn>) -> Vec<str> {
+    let picks = listed_in(team, layer)
+    if burn is .Some(b) {
+        if b.paused.is_empty() {
+            let out: Vec<str> = []
+            for group in 0..3u64 { for p in picks { if burn_group(c, b, p) == group { out.push(team_entry(c, p)) } } }
+            return out
+        }
+    }
+    [team_entry(c, p) for p in picks]
+}
+
+priv fn set_burn(c: Catalog, home: Home, r: Request) -> str needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let was = whole_file(home, yoke_file(home, "team.json"))?
+    let current = stored(home)?
+    if !r.mark.is_empty() && r.mark != word(current, "updated") { fail Refused { why: "The team changed. Read it again before changing Burn.", code: "conflict" } }
+    let now = std.sys.Clock.wall().ns / 1_000_000
+    let raw = ""
+    if std.text.ascii_lower_str(r.id.trim()) != "off" {
+        let p = burn_pick(c, current, r)?
+        let b = Burn { provider: word(p, "provider"), model: word(p, "model"), window: "", until: "" }
+        let why = burn_limit(c, now, mut b)
+        if b.until.is_empty() { fail Refused { why: "Cannot start Burn. $why.", code: "refused" } }
+        raw = burn_setting(b)
+    }
+    let next = put(current, "burn", raw)
+    let saved = write_team(home, was, current, next, r.dry)?
+    put(std.json.Value.parse(std.json.encode(saved)) ?? std.json.Value.Null, "burn", std.json.encode(burn_status(c, next, now))).encode()
+}
+
+priv fn burn_told(v: std.json.Value) -> str {
+    let dry = raw_in(v, "dry", "") == "true"
+    let changed = raw_in(v, "changed", "") == "true"
+    if v.get_view("burn") is .Some(b) {
+        if b.is_object() {
+            let prefix = if !changed { "Already selected" } else if dry { "Would select" } else { "Selected" }
+            return "$prefix ${word(b, "model")} · ${word(b, "summary")}\n"
+        }
+    }
+    if !changed { "Burn is already off.\n" } else if dry { "Would stop Burn.\n" } else { "Burn is off.\n" }
+}

@@ -30,9 +30,11 @@ priv const TIERS: [str; 3] = ["top", "middle", "low"]
 priv const NO_TEAM: str = "{\"orchestrators\":[],\"workers\":[],\"parallel\":4}"
 priv const TEAM_PAGE: str = "body window show yoke"
 
+priv const BALANCE_STEP: str = "For leads and workers, respect explicit choices, account rules, required tools and restrictions in useFor. Use tier and useFor to judge fit. If burn.paused has a reason, skip Burn. Among suitable models, favor the included subscription whose weekly usedPercent is furthest below elapsedPercent. Respect session and monthly limits too. Never buy extra usage."
+
 priv const STEPS: [str; 11] = [
     "Main chat: choose one eligible model from 'orchestrators' for the whole job unless the person names one. 'orchestrator' repeats the first entry.",
-    "For leads and workers, respect explicit choices, account rules, required tools and restrictions in useFor. Use tier and useFor to judge fit. Among suitable models, favor the included subscription whose weekly usedPercent is furthest below elapsedPercent. Respect session and monthly limits too. Never buy extra usage.",
+    BALANCE_STEP,
     "Effort: keep the chosen target's options. If 'efforts' is nonempty, set target.options[effortOption] to the lowest allowed level that fits the job, higher for hard or risky work or a retry.",
     "Main chat: start only the chosen orchestrator with delegate_task (async). Give it the job, working folder and this whole output. Tell it to delegate the pieces. If unavailable, ask the person before switching. Don't poll, keep talking with the person.",
     "Orchestrator: write the contract (the pieces, which files each owns, how they fit together) and one brief per piece.",
@@ -214,12 +216,12 @@ priv fn merged(files: Vec<Cached>, saved: std.json.Value, instances: Vec<str>) -
     "{\"updated\":$updated,\"providers\":[${std.text.join(parts, ",")}]}"
 }
 
-priv fn Catalog.model(c: Catalog, provider: str, id: str) -> Option<view std.json.Value> {
+priv fn team_model(c: Catalog, provider: str, id: str) -> Option<view std.json.Value> {
     let .Some(p) = named_in(c.models, "providers", provider) else { return .None }
     named_in(p, "models", id)
 }
 
-priv fn Catalog.label(c: Catalog, provider: str, id: str) -> str {
+priv fn team_label(c: Catalog, provider: str, id: str) -> str {
     let .Some(p) = named_in(c.models, "providers", provider) else { return "$id ($provider)" }
     let .Some(m) = named_in(p, "models", id) else { return "$id ($provider)" }
     "${word(m, "label")} (${word(p, "name")})"
@@ -242,7 +244,7 @@ priv fn span(all: Vec<str>, low: str, high: str) -> Option<Vec<str>> {
     if from > to { .None } else { .Some(all.slice(from, to + 1)) }
 }
 
-priv fn Catalog.entry(c: Catalog, pick: std.json.Value) -> str {
+priv fn team_entry(c: Catalog, pick: std.json.Value) -> str {
     let (provider, model) = (word(pick, "provider"), word(pick, "model"))
     let options = if pick.get_view("options") is .Some(o) { std.json.encode(o.to_owned()) } else { "{}" }
     let option = "null"
@@ -251,10 +253,10 @@ priv fn Catalog.entry(c: Catalog, pick: std.json.Value) -> str {
         if e.is_object() && e.len() > 0 {
             let (low, high) = (std.json.encode(word(e, "min")), std.json.encode(word(e, "max")))
             option = std.json.encode(word(e, "option"))
-            efforts = span(levels(c.model(provider, model), word(e, "option")), low, high) ?? if low == high { [low.clone()] } else { [low.clone(), high.clone()] }
+            efforts = span(levels(team_model(c, provider, model), word(e, "option")), low, high) ?? if low == high { [low.clone()] } else { [low.clone(), high.clone()] }
         }
     }
-    let out = "{\"label\":${std.json.encode(c.label(provider, model))},\"target\":{\"providerInstanceId\":${std.json.encode(provider)},\"model\":${std.json.encode(model)},\"options\":$options},\"effortOption\":$option,\"efforts\":[${std.text.join(efforts, ",")}]"
+    let out = "{\"label\":${std.json.encode(team_label(c, provider, model))},\"target\":{\"providerInstanceId\":${std.json.encode(provider)},\"model\":${std.json.encode(model)},\"options\":$options},\"effortOption\":$option,\"efforts\":[${std.text.join(efforts, ",")}]"
     if !word(pick, "tier").is_empty() { out.push(",\"tier\":${std.json.encode(word(pick, "tier"))}") }
     if !word(pick, "useFor").trim().is_empty() { out.push(",\"useFor\":${std.json.encode(word(pick, "useFor").trim())}") }
     out.push("}")
@@ -268,23 +270,36 @@ priv fn normal(v: std.json.Value) -> std.json.Value {
     put(put(v, "orchestrator", ""), "orchestrators", "[$lead]")
 }
 
-priv fn stored(home: Home) -> std.json.Value needs { std.sys.Fs } fails { Refused } {
+priv fn stored(home: Home) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
     let path = yoke_file(home, "team.json")
     if stamp(path) == 0 { return std.json.Value.parse(NO_TEAM) ?? std.json.Value.Null }
     let v = clean(json(path))
     if !v.is_object() { fail Refused { why: "$path cannot be read, so it was left alone. Fix it, or bring an earlier one back from the trash.", code: "failed" } }
-    normal(v)
+    let team = normal(v)
+    if team.get_view("burn").is_some() && chosen_burn(team, std.sys.Clock.wall().ns / 1_000_000).is_none() { return put(team, "burn", "") }
+    team
 }
 
 priv fn raw_in(v: std.json.Value, key: str, none: str) -> str { if v.get_view(key) is .Some(x) { std.json.encode(x.to_owned()) } else { none.clone() } }
 
 priv fn Catalog.team(c: Catalog, team: std.json.Value) -> str needs { std.sys.Clock } fails { Refused } {
-    let leads = [c.entry(p) for p in listed_in(team, "orchestrators")]
+    let now = std.sys.Clock.wall().ns / 1_000_000
+    let burn = burn_status(c, team, now)
+    let leads = ordered(c, team, "orchestrators", burn)
     if leads.is_empty() { fail Refused { why: "No team is set yet. Choose one with: $TEAM_PAGE", code: "not-found" } }
-    let workers = [c.entry(p) for p in listed_in(team, "workers")]
-    let steps = [std.json.encode(s) for s in STEPS]
-    let usage = team_usage(c, team, std.sys.Clock.wall().ns / 1_000_000)
-    "{\"orchestrators\":[${std.text.join(leads, ",")}],\"orchestrator\":${leads[0]},\"workers\":[${std.text.join(workers, ",")}],\"parallel\":${raw_in(team, "parallel", "null")},\"usage\":$usage,\"steps\":[${std.text.join(steps, ",")}],\"updated\":${raw_in(team, "updated", "null")},\"page\":${std.json.encode(TEAM_PAGE)}}"
+    let workers = ordered(c, team, "workers", burn)
+    let steps: Vec<str> = []
+    for step in STEPS {
+        if burn is .Some(b) {
+            if b.paused.is_empty() && step == BALANCE_STEP {
+                steps.push(std.json.encode(BURN_STEP))
+                continue
+            }
+        }
+        steps.push(std.json.encode(step))
+    }
+    let usage = team_usage(c, team, now)
+    "{\"orchestrators\":[${std.text.join(leads, ",")}],\"orchestrator\":${leads[0]},\"workers\":[${std.text.join(workers, ",")}],\"parallel\":${raw_in(team, "parallel", "null")},\"burn\":${std.json.encode(burn)},\"usage\":$usage,\"steps\":[${std.text.join(steps, ",")}],\"updated\":${raw_in(team, "updated", "null")},\"page\":${std.json.encode(TEAM_PAGE)}}"
 }
 
 priv fn filled(v: std.json.Value, key: str) -> bool { !word(v, key).trim().is_empty() }
@@ -297,13 +312,15 @@ priv fn Catalog.fits(c: Catalog, pick: std.json.Value) -> bool {
     let .Some(e) = pick.get_view("effort") else { return true }
     if e.is_null() { return true }
     if !e.is_object() || !filled(e, "option") || !filled(e, "min") || !filled(e, "max") { return false }
-    let m = c.model(word(pick, "provider"), word(pick, "model"))
+    let m = team_model(c, word(pick, "provider"), word(pick, "model"))
     if m is .None { return true }
     span(levels(m, word(e, "option")), std.json.encode(word(e, "min")), std.json.encode(word(e, "max"))) is .Some(_)
 }
 
 priv fn body_of(team: std.json.Value) -> str {
-    "{\"orchestrators\":${raw_in(team, "orchestrators", "[]")},\"workers\":${raw_in(team, "workers", "[]")},\"parallel\":${raw_in(team, "parallel", "null")}"
+    let burn = raw_in(team, "burn", "")
+    let rest = if burn.is_empty() { "" } else { ",\"burn\":$burn" }
+    "{\"orchestrators\":${raw_in(team, "orchestrators", "[]")},\"workers\":${raw_in(team, "workers", "[]")},\"parallel\":${raw_in(team, "parallel", "null")}$rest"
 }
 
 priv fn Catalog.save(c: Catalog, home: Home, text: str, dry: bool) -> SavedTeam needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
@@ -324,6 +341,13 @@ priv fn Catalog.save(c: Catalog, home: Home, text: str, dry: bool) -> SavedTeam 
     if given.get_view("orchestrators") is .None && listed_in(current, "orchestrators").len() > 1 { fail Refused { why: "The team has more than one orchestrator now. Read it again before saving.", code: "conflict" } }
     if team.get_view("updated") is .None && current.get_view("updated") is .Some(_) { fail Refused { why: "Send updated as you read it, so a change made meanwhile is not lost. Read the team first.", code: "usage" } }
     if raw_in(team, "updated", "null") != raw_in(current, "updated", "null") { fail Refused { why: "The team changed since you read it. Read it again before saving.", code: "conflict" } }
+    let kept = put(team, "burn", raw_in(current, "burn", ""))
+    if chosen_burn(kept, std.sys.Clock.wall().ns / 1_000_000).is_none() { kept = put(kept, "burn", "") }
+    write_team(home, was, current, kept, dry)?
+}
+
+priv fn write_team(home: Home, was: Held, current: std.json.Value, team: std.json.Value, dry: bool) -> SavedTeam needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let folder = yoke_folder(home)
     let own = folder == "${home.root}/yoke"
     if !own && stamp(folder) == 0 { fail Refused { why: "There is no folder at $folder. Make it, or change the yoke setting.", code: "not-found" } }
     let next = body_of(team)
@@ -348,13 +372,18 @@ pub fn Engine.on_yoke(mut e: Engine, r: Request) -> str needs { Outside } fails 
     e.catalog.follow(e.home)
     match r.ask {
         "team" => e.catalog.team(stored(e.home)?)?,
-        "yoke" => "{\"team\":${std.json.encode(stored(e.home)?)},\"models\":${e.catalog.text},\"folder\":${std.json.encode(folder)}}",
+        "yoke" => {
+            let team = stored(e.home)?
+            let burn = burn_status(e.catalog, team, std.sys.Clock.wall().ns / 1_000_000)
+            "{\"team\":${std.json.encode(team)},\"models\":${e.catalog.text},\"folder\":${std.json.encode(folder)},\"burn\":${std.json.encode(burn)}}"
+        }
+        "burn" => set_burn(e.catalog, e.home, r)?,
         _ => std.json.encode(e.catalog.save(e.home, r.text, r.dry)?),
     }
 }
 
 priv fn Catalog.crew(c: Catalog, team: std.json.Value, layer: str) -> Vec<Crew> {
-    [Crew { label: c.label(word(p, "provider"), word(p, "model")), tier: word(p, "tier"), use_for: word(p, "useFor") } for p in listed_in(team, layer)]
+    [Crew { label: team_label(c, word(p, "provider"), word(p, "model")), tier: word(p, "tier"), use_for: word(p, "useFor") } for p in listed_in(team, layer)]
 }
 
 pub fn Catalog.brief(c: Catalog, home: Home) -> Yoke needs { std.sys.Fs } {
@@ -373,7 +402,9 @@ priv fn member(v: std.json.Value) -> str {
 }
 
 priv fn team_text(t: std.json.Value) -> str {
-    let out = "Leads a job\n"
+    let out = ""
+    if t.get_view("burn") is .Some(b) { if b.is_object() { out.push("${word(b, "model")} · ${word(b, "summary")}\n\n") } }
+    out.push("Leads a job\n")
     for v in listed_in(t, "orchestrators") { out.push(member(v)) }
     out.push("\nWorkers, up to ${raw_in(t, "parallel", "0")} at once\n")
     for tier in ["top", "middle", "low", ""] {
@@ -390,6 +421,7 @@ priv fn team_text(t: std.json.Value) -> str {
 pub fn yoke_told(ask: str, reply: str) -> str fails { std.json.Bad } {
     match ask {
         "team" => team_text(std.json.Value.parse(reply)?),
+        "burn" => burn_told(std.json.Value.parse(reply)?),
         "set-team" => {
             let s: SavedTeam = std.json.decode(reply)?
             if !s.changed { return "The team is already like that. Nothing was changed.\n" }

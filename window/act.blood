@@ -160,7 +160,7 @@ pub fn TeamDesk.member_keys(desk: TeamDesk) -> Vec<(u64, str)> {
     out
 }
 
-priv const PARTS: [str; 11] = ["-more", "-up", "-down", "-remove", "-note", "-effort", "-effort-min", "-effort-max", "-tier-top", "-tier-middle", "-tier-low"]
+priv const PARTS: [str; 12] = ["-burn", "-more", "-up", "-down", "-remove", "-note", "-effort", "-effort-min", "-effort-max", "-tier-top", "-tier-middle", "-tier-low"]
 
 pub fn State.member_part(s: State, key: str) -> Option<(u64, str)> {
     if s.tab != .Yoke || !s.team.loaded { return .None }
@@ -179,6 +179,7 @@ pub fn State.press_yoke(mut s: State, key: str, keys: bool) {
     if !s.team.loaded { return }
     match key {
         "start-team" => s.browse(.Start),
+        "burn-stop" => s.toggle_burn(.None),
         "add-orchestrators" => s.browse(.Add { layer: .Orchestrators, tier: .None }),
         "parallel-fewer" => s.count_workers(-1),
         "parallel-more" => s.count_workers(1),
@@ -210,6 +211,7 @@ pub fn State.press_member(mut s: State, key: str, keys: bool) {
     let .Some((id, part)) = s.member_part(key) else { return }
     match part {
         "" => s.browse(.Swap { id }),
+        "-burn" => s.toggle_burn(.Some(id)),
         "-more" => s.member_menu(id, keys),
         "-up" => s.shift(id, -1),
         "-down" => s.shift(id, 1),

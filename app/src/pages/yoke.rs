@@ -14,6 +14,8 @@ const GAP: f32 = 24.0;
 const STEP: f32 = 12.0;
 const PANEL: f32 = 296.0;
 
+static FLAME: rune::Icon = rune::Icon::svg("flame", include_str!("../../assets/flame.svg"));
+
 fn raised(k: Look) -> rune::Color {
     rune::hex(if k.dark { "#262626" } else { "#ebebeb" }).unwrap_or(k.fill)
 }
@@ -259,8 +261,6 @@ fn member(s: &Body, k: Look, draft: &Draft, entry: &Entry, layer: Layer, tight: 
         .focusable(true)
         .focus_ring(2.0, 0.0, k.live)
         .size(MORE, 28.0)
-        .mt(-4.0)
-        .mr(-6.0)
         .center()
         .radius(4.0)
         .fill(k.ink.alpha(if open { 0.06 } else { 0.0 }))
@@ -268,15 +268,35 @@ fn member(s: &Body, k: Look, draft: &Draft, entry: &Entry, layer: Layer, tight: 
         .press_scale(0.97)
         .on_press(move |s: &mut Body, tx: &mut Tx| team::menu(s, id, first.clone(), tx))
         .child(text("···").font(rune::tok::TextStyle { size: 16.0, tracking: 1.0, ..look::STRONG }).color(k.faint).a11y_hidden());
+    let on_burn = desk.burn.as_ref().is_some_and(|b| b.provider == entry.pick.provider && b.model == entry.pick.model);
+    let (provider, model) = (entry.pick.provider.clone(), entry.pick.model.clone());
+    let mut burn = row()
+        .key(format!("{key}-burn"))
+        .role("button")
+        .label(if on_burn { format!("Stop Burn for {name}") } else { format!("Burn with {name}") })
+        .focusable(true)
+        .focus_ring(2.0, 0.0, k.live)
+        .size(MORE, 28.0)
+        .center()
+        .radius(4.0)
+        .fill(k.ink.alpha(if on_burn { 0.06 } else { 0.0 }))
+        .hover(k.ink.alpha(0.06))
+        .press_scale(0.97)
+        .on_press(move |s: &mut Body, _: &mut Tx| team::toggle_burn(s, &provider, &model))
+        .child(rune::icon(&FLAME, 16.0).color(k.faint).a11y_hidden());
+    if !on_burn {
+        burn = burn.group_opacity(0.0, 1.0);
+    }
+    let actions = row().gap(2.0).center_y().mt(-4.0).mr(-6.0).child(burn).child(more);
     let effort = effort(s, k, entry, &key, &name, &levels);
     let line = row().w_full().items_start().gap(GAP);
-    let whole = |r: El| r.key(format!("{key}-row")).role("listitem").label(name.clone());
+    let whole = |r: El| r.key(format!("{key}-row")).role("listitem").label(name.clone()).hover_group();
     if tight {
         return whole(col().w_full().gap(8.0))
-            .child(line.child(col().grow(1.0).min_w(0.0).child(swap)).child(col().w(wide).child(effort)).child(more))
+            .child(line.child(col().grow(1.0).min_w(0.0).child(swap)).child(col().w(wide).child(effort)).child(actions))
             .child(col().w_full().child(note));
     }
-    whole(line).child(col().w(NAME).child(swap)).child(col().w(wide).child(effort)).child(col().grow(1.0).min_w(0.0).child(note)).child(more)
+    whole(line).child(col().w(NAME).child(swap)).child(col().w(wide).child(effort)).child(col().grow(1.0).min_w(0.0).child(note)).child(actions)
 }
 
 fn first_in_menu(desk: &Desk, entry: &Entry, layer: Layer, key: &str) -> String {
@@ -315,6 +335,23 @@ fn section(s: &Body, k: Look, draft: &Draft, layer: Layer, tier: Option<Tier>, w
     col().w_full().gap(12.0).child(row().w_full().center_y().justify_between().child(heading).child(add)).child(rows.grow(0.0).w_full())
 }
 
+fn stop_burn(k: Look) -> El {
+    row()
+        .key("burn-stop")
+        .role("button")
+        .label("Stop Burn")
+        .focusable(true)
+        .focus_ring(2.0, 0.0, k.live)
+        .h(28.0)
+        .px(8.0)
+        .center()
+        .radius(4.0)
+        .hover(k.ink.alpha(0.06))
+        .press_scale(0.97)
+        .on_press(|s: &mut Body, _: &mut Tx| team::stop_burn(s))
+        .child(text("Stop Burn").font(look::STRONG).color(k.soft).a11y_hidden())
+}
+
 fn start(k: Look) -> El {
     col()
         .gap(20.0)
@@ -344,16 +381,27 @@ pub fn view(s: &Body, k: Look, cx: &mut Cx<Body>) -> El {
         TIERS.iter().fold(col().w_full().gap(34.0).child(section(s, k, draft, Layer::Orchestrators, None, width, wide)), |c, (tier, _, _)| {
             c.child(section(s, k, draft, Layer::Workers, Some(*tier), width, wide))
         });
-    page.child(
-        row()
-            .w_full()
-            .center_y()
-            .justify_between()
-            .mb(22.0)
-            .child(text("Yoke").font(look::TITLE).color(k.ink).role("heading"))
-            .child(stepper(k, draft.parallel)),
-    )
-    .child(sections)
+    let head = row()
+        .w_full()
+        .center_y()
+        .justify_between()
+        .child(text("Yoke").font(look::TITLE).color(k.ink).role("heading"))
+        .child(stepper(k, draft.parallel));
+    let mut top = col().w_full().gap(10.0).mb(22.0).child(head);
+    if let Some(burn) = &s.team.burn {
+        top = top.child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(text(burn.summary.clone()).font(look::PLAIN).color(k.soft).wrap().grow(1.0).min_w(0.0))
+                .child(stop_burn(k)),
+        );
+    }
+    if !s.team.burn_trouble.is_empty() {
+        top = top.child(text(s.team.burn_trouble.clone()).font(look::PLAIN).color(k.alarm).wrap().w_full().role("alert"));
+    }
+    page.child(top).child(sections)
 }
 
 fn act(k: Look, key: String, label: &str, on: bool, act: impl Fn(&mut Body, &mut Tx) + 'static) -> El {
