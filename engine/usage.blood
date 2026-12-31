@@ -1,0 +1,120 @@
+namespace body.engine
+
+priv struct Limits {
+    checked: str = ""
+    windows: Vec<Allowance> = []
+}
+
+priv struct Allowance {
+    id: str
+    kind: str
+    used: f64
+    reset: str
+    minutes: u64
+    models: Vec<str>
+    providers: Vec<str>
+}
+
+priv fn millis(s: str) -> i64 {
+    try { std.time.parse_rfc3339(s)?.ns / 1_000_000 } catch { std.Malformed { .. } => 0 }
+}
+
+priv fn strings_in(v: std.json.Value, key: str) -> Vec<str> {
+    [x.as_str() ?? "" for x in listed_in(v, key)]
+}
+
+priv fn cached_limits(provider: std.json.Value) -> Limits {
+    let .Some(limits) = provider.get_view("usageLimits") else { return Limits {} }
+    let checked = word(limits, "checkedAt")
+    if millis(checked) <= 0 || limits.get_view("unavailable").is_some() { return Limits {} }
+    if raw_in(limits, "needsUsageAccess", "") == "true" || raw_in(limits, "usageAccessDenied", "") == "true" { return Limits {} }
+    let windows: Vec<Allowance> = []
+    for w in listed_in(limits, "windows") {
+        let (id, kind) = (word(w, "id"), word(w, "kind"))
+        if id.is_empty() || !["session", "weekly", "monthly", "other"].any({ k => k == kind }) { continue }
+        let bad = for i in 0..id.len() {
+            let c = id.byte(i)
+            if !std.text.is_ascii_alnum(c) && c != '-' && c != '_' && c != '.' { break true }
+        } else { false }
+        if bad { continue }
+        let .Some(value) = w.get_view("usedPercent") else { continue }
+        let .Some(used) = value.as_f64() else { continue }
+        if used < 0.0 || used > 100.0 { continue }
+        let minutes = if w.get_view("windowDurationMins") is .Some(n) { n.as_u64() ?? 0 } else { 0 }
+        windows.push(Allowance { id, kind, used, reset: word(w, "resetsAt"), minutes, models: strings_in(w, "modelIds"), providers: strings_in(w, "providerIds") })
+    }
+    Limits { checked, windows }
+}
+
+priv fn Allowance.covers(w: Allowance, model: str) -> bool {
+    if !w.models.is_empty() && !w.models.contains(model) { return false }
+    if !w.providers.is_empty() && !w.providers.any({ p => model == p || model.starts_with("$p/") }) { return false }
+    if w.id.starts_with("go_") { return model.starts_with("opencode-go/") }
+    if w.id.starts_with("gemini-") { return model.starts_with("gemini-") }
+    if w.id.starts_with("3p-") { return !model.starts_with("gemini-") }
+    if w.id.starts_with("seven_day_") { return body.slug(model).replace("-", "_").contains(w.id[10..w.id.len()]) }
+    true
+}
+
+priv fn Allowance.report(w: Allowance, picks: Vec<str>, now: i64) -> str {
+    let models = [m.clone() for m in picks if w.covers(m)]
+    if models.is_empty() { return "" }
+    let out = "{\"id\":${std.json.encode(w.id)},\"kind\":${std.json.encode(w.kind)},\"usedPercent\":${std.json.encode(w.used)}"
+    if models.len() < picks.len() { out.push(",\"models\":${std.json.encode(models)}") }
+    if w.minutes > 0 { out.push(",\"windowDurationMins\":${w.minutes}") }
+    if !w.reset.is_empty() {
+        let end = millis(w.reset)
+        if end <= now { return "" }
+        let left = (end - now).to_f64() / 60_000.0
+        out.push(",\"resetsAt\":${std.json.encode(w.reset)},\"resetsInMinutes\":${left.ceil().to_u64()}")
+        if w.minutes > 0 {
+            let remaining = (left / w.minutes.to_f64()).clamp(0.0, 1.0)
+            out.push(",\"elapsedPercent\":${100 - (100.0 * remaining).round().to_u64()}")
+        }
+    }
+    "$out}"
+}
+
+priv fn team_usage(c: Catalog, team: std.json.Value, now: i64) -> str {
+    let picks = listed_in(team, "orchestrators")
+    picks.append_move(listed_in(team, "workers"))
+    let reports: Vec<str> = []
+    for f in c.files {
+        if f.usage.windows.is_empty() || millis(f.usage.checked) > now { continue }
+        let models: Vec<str> = []
+        for p in picks {
+            if word(p, "provider") != f.id { continue }
+            let model = word(p, "model")
+            if !models.contains(model) { models.push(model) }
+        }
+        if models.is_empty() { continue }
+        let windows: Vec<str> = []
+        for w in f.usage.windows {
+            let report = w.report(models, now)
+            if !report.is_empty() { windows.push(report) }
+        }
+        if windows.is_empty() { continue }
+        reports.push("{\"providerInstanceId\":${std.json.encode(f.id)},\"checkedAt\":${std.json.encode(f.usage.checked)},\"windows\":[${std.text.join(windows, ",")}]}")
+    }
+    "[${std.text.join(reports, ",")}]"
+}
+
+priv fn usage_text(t: std.json.Value) -> str {
+    let out = ""
+    for p in listed_in(t, "usage") {
+        out.push("\n${word(p, "providerInstanceId")} usage, checked ${word(p, "checkedAt")}\n")
+        for w in listed_in(p, "windows") {
+            let models = strings_in(w, "models")
+            let scope = if models.is_empty() { "" } else { " (${std.text.join(models, ", ")})" }
+            let .Some(value) = w.get_view("usedPercent") else { continue }
+            let .Some(used) = value.as_f64() else { continue }
+            out.push("- ${word(w, "kind")} (${word(w, "id")})$scope  ")
+            out.push_f64(used, if used == used.round() { 0 } else { 2 })
+            out.push("% used")
+            if w.get_view("elapsedPercent").is_some() { out.push(", ${raw_in(w, "elapsedPercent", "")}% elapsed") }
+            if filled(w, "resetsAt") { out.push(", resets ${word(w, "resetsAt")}") }
+            out.push("\n")
+        }
+    }
+    out
+}

@@ -80,7 +80,9 @@ With `shared` set to a Git address, machines share rules, skills, scripts and se
 
 ## The Yoke team
 
-`body yoke` prints the team to follow. To change it, take `team` from `body yoke settings`, edit it, keep its `updated` and save it. Choose providers, models and effort values from `models` in the same reply.
+Read the full `body yoke --json` before choosing a lead and before each batch of workers, reviews or retries. Follow `steps`. Match `usage` to `target.providerInstanceId`. Each window covers the team's models for that provider unless it names a subset in `models`. Compare weekly `usedPercent` with `elapsedPercent` to balance useful work across suitable included subscriptions. Respect all limits and account restrictions. Missing or stale readings mean unknown. Never pay for extra usage.
+
+To change the team, take `team` from `body yoke settings`, edit it, keep its `updated` and save it. Choose providers, models and effort values from `models` in the same reply.
 
 ```sh
 body yoke settings

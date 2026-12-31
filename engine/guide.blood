@@ -48,7 +48,7 @@ pub fn abilities() -> Vec<Ability> {
         Ability { ask: "publish", about: "Write every agent's global file now, or those named in agent; on turns them on or off first", takes: ["agent", "on", "dry"], changes: true },
         Ability { ask: "start", about: "What a new chat gets on top of the global file", takes: ["agent", "folder", "session"] },
         Ability { ask: "message", about: "What a chat should hear with its next message; usually nothing", takes: ["agent", "folder", "session"] },
-        Ability { ask: "team", about: "The Yoke team as agents read it, with the steps to follow" },
+        Ability { ask: "team", about: "The Yoke team, T3 subscription usage, reset times and selection steps" },
         Ability { ask: "yoke", about: "The Yoke team as it is stored, and the models it can choose from" },
         Ability { ask: "set-team", about: "Save the Yoke team from a JSON object in text; updated refuses if it changed since it was read", takes: ["text", "dry"], changes: true },
         Ability { ask: "scripts", about: "Every script, when it runs and how it last went" },

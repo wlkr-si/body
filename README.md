@@ -145,7 +145,11 @@ If Claude Code or Codex can ask Body at home, a refresh connects it on the other
 
 ## Your Yoke team
 
-Yoke runs a job through a team of models. Body keeps the team in `~/.body/yoke` and shows it on its own page: who leads, who works and how many at once, chosen from the models T3 Code knows about. `body yoke` prints it for agents, with the steps to follow in `body yoke --json`, and `body window show yoke` opens the page.
+Yoke runs a job through a team of models. Body keeps the team in `~/.body/yoke`. Open `body window show yoke` to choose who leads, who works and how many workers can run at once.
+
+`body yoke` shows the team and the latest subscription readings T3 Code has on this machine. Before choosing a lead or assigning a batch of work, agents read `body yoke --json`. The `usage` list gives each provider's last check, the percentage used, when each limit resets and how much of its time has elapsed when T3 knows the duration. Models can share a limit. A missing reading means the usage is unknown.
+
+Body leaves the choice to the agent. The selection instructions are in `steps`, separate from the numbers. Readings stay out of the saved team, shared files and chat startup note.
 
 ## Scripts
 
@@ -214,7 +218,7 @@ Body reads your files where they are and notices when they change. It copies one
 | Other machines | `tailscale status`, if you use Tailscale |
 | Executor | Its local address and `executor apps list` |
 | What your machines share | The Git repository you name in `shared`, if you set one |
-| Yoke models | What T3 Code keeps about its models |
+| Yoke models and subscription usage | T3 Code's local provider cache, including model options, usage percentages, window lengths and reset times |
 | Codex hook approval | `~/.codex/config.toml` |
 
 Its own folder is `~/.body`, plain files you can edit by hand or by command. Body follows either:
