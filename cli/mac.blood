@@ -182,10 +182,10 @@ priv fn seen_of(v: std.json.Value) -> Screen {
 
 priv fn mac_screen(app: str, root: str, lead: Vec<str>) -> Screen needs { World } fails { body.engine.Refused } {
     let picture = mac_scratch("look")
+    defer std.sys.Fs.remove(picture) ?? ()
     let words: Vec<str> = ["shot", picture.clone(), "--json"]
     for word in lead { words.push(word.clone()) }
     let drawn = mac_say(app, root, words, DRAW_NS)?
-    std.sys.Fs.remove(picture) ?? ()
     let out = seen_of(mac_ok(drawn)?)
     let asked: Vec<str> = ["status", "--json"]
     for word in lead { asked.push(word.clone()) }
@@ -290,7 +290,8 @@ priv fn mac_hide() -> bool needs { World } fails { body.engine.Refused } {
     true
 }
 
-priv fn mac_move(from: str, to: str) needs { std.sys.Process } fails { body.engine.Refused } {
+priv fn mac_move(from: str, to: str) needs { std.sys.Fs, std.sys.Process } fails { body.engine.Refused } {
+    if (try std.path.parent(to)) is .Ok(folder) { std.sys.Fs.make_dir_all(folder) ?? () }
     let moved = try { launch("/bin/mv", ["-f", from.clone(), to.clone()])?.status is .Code { code: 0 } } catch { std.sys.IoError { .. } => false }
     if !moved { fail body.engine.Refused { why: "Could not write $to.", code: "failed" } }
 }
@@ -298,9 +299,9 @@ priv fn mac_move(from: str, to: str) needs { std.sys.Process } fails { body.engi
 priv fn mac_window_shot(path: str) -> Picture needs { World } fails { body.engine.Refused } {
     let app = mac_ready()?
     let drawn = mac_scratch("shot")
+    defer std.sys.Fs.remove(drawn) ?? ()
     let v = mac_ok(mac_say(app, home(), ["shot", drawn.clone(), "--live", "--json"], DRAW_NS)?)?
     if read(v, "note").contains("window is hidden") {
-        std.sys.Fs.remove(drawn) ?? ()
         fail body.engine.Refused { why: "Body's window is not shown. Open it with: body window show", code: "not-running" }
     }
     mac_move(drawn, path)?
@@ -311,8 +312,8 @@ priv fn mac_tree(full: bool) -> str needs { World } fails { body.engine.Refused 
     let app = mac_ready()?
     if !full { return mac_screen(app, home(), ["--live"])?.outline() }
     let drawn = mac_scratch("tree")
+    defer std.sys.Fs.remove(drawn) ?? ()
     let said = mac_say(app, home(), ["shot", drawn.clone(), "--live", "--json"], DRAW_NS)?
-    std.sys.Fs.remove(drawn) ?? ()
     let v = mac_ok(said)?
     "{\"page\":${std.json.encode(read(v, "tab"))},\"width\":${count(v, "width")},\"height\":${count(v, "height")},\"elements\":${if v.get_view("screen") is .Some(all) { all.to_owned().encode() } else { "[]" }},\"names\":${if v.get_view("names") is .Some(all) { all.to_owned().encode() } else { "[]" }}}\n"
 }
@@ -351,6 +352,7 @@ priv fn mac_open_quietly(app: str, root: str) needs { std.sys.Process } fails { 
 }
 
 priv fn mac_raw(words: Vec<str>) -> u8 needs { World } fails { body.engine.Refused, std.sys.IoError } {
+    if words.is_empty() || words[0].starts_with("-") { fail body.engine.Refused { why: "Give the window program a command, such as: body window raw status --live --json. With no command it would open the window.", code: "usage" } }
     if mac_older() { fail body.engine.Refused { why: OLDER, code: "refused" } }
     let done = mac_run(bundle()?, home(), here("."), words.clone(), DRAW_NS)?
     std.sys.Stdio.write_out(done.stdout)?
@@ -390,6 +392,7 @@ priv fn mac_offscreen(shot: Shoot) -> (Picture, str) needs { World } fails { bod
     let sides = size.split("x")
     if shot.path.is_empty() && sides.len() == 2 && (std.num.parse_u64(sides[1]) ?? 0) >= 520 { size = "${sides[0]}x4096" }
     let drawn = mac_scratch("shot")
+    defer std.sys.Fs.remove(drawn) ?? ()
     let tries: u64 = 0
     let v = loop {
         let ask: Vec<str> = ["shot", drawn.clone(), "--json", "--size", size.clone()]
@@ -426,7 +429,6 @@ priv fn mac_offscreen(shot: Shoot) -> (Picture, str) needs { World } fails { bod
         mac_move(drawn, shot.path)?
         picture = Picture { path: shot.path.clone(), width, height }
     }
-    std.sys.Fs.remove(drawn) ?? ()
     (picture, if shot.tree { seen.outline() } else { "" })
 }
 
