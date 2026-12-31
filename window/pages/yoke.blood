@@ -85,7 +85,7 @@ priv fn MemberMenu.over(menu: MemberMenu) -> wlkr_ui.Over {
 
 pub fn State.yoke_notice(s: State) -> Option<wlkr_ui.Notice> {
     let .Some(bar) = s.yoke_page().bar else { return .None }
-    .Some(wlkr_ui.Notice { text: bar.words.clone(), actions: [wlkr_ui.Item.new(b.key.clone(), b.label.clone()) for b in bar.buttons] })
+    .Some(wlkr_ui.Notice { text: bar.words.clone(), actions: [wlkr_ui.Item.new(b.key.clone(), b.label.clone()) for b in bar.buttons if b.enabled] })
 }
 
 pub fn State.yoke_took(mut s: State, c: wlkr_ui.Change) -> bool {
