@@ -1,16 +1,39 @@
 namespace body.window
 
-pub fn State.context_view(_s: State) -> wlkr_ui.Page { wlkr_ui.Page { parts: [], wide: true } }
+pub fn State.context_view(s: State) -> wlkr_ui.Page {
+    match s.context_page(s.at) {
+        .Listed { page } => listed_view(page),
+        .Reader { page } => reader_view(page),
+        .Editor { page } => editor_view(page),
+    }
+}
 
 pub fn State.context_over(_s: State) -> Option<wlkr_ui.Over> { .None }
 
-pub fn State.context_took(mut _s: State, _c: wlkr_ui.Change) -> bool { false }
+pub fn State.context_took(mut s: State, c: wlkr_ui.Change) -> bool {
+    if c.value is .Tab(word) && word != "context" { s.rules.sees = false }
+    false
+}
 
 pub fn State.draw_context(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
-    let said = match s.context_page(s.at) {
-        .Listed { page } => page.total.clone(),
-        .Reader { page } => page.title.clone(),
-        .Editor { page } => page.title.clone(),
+    match s.context_page(s.at) {
+        .Listed { page } => draw_listed(page, p, mut v),
+        .Reader { page } => draw_reader(page, p, mut v),
+        .Editor { page } => draw_editor(page, !s.starting, p, mut v),
     }
-    v.col("context", ui.Box {}) { mut v => wlkr_ui.paragraph(p, "title", said, mut v) }
+}
+
+priv fn pressable(b: Button) -> wlkr_ui.Part { wlkr_ui.Part.new(b.key.clone(), b.label.clone()) }
+
+priv fn press(b: Button, ready: bool, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    wlkr_ui.button(p, b.key, b.label, if b.strong { .Primary } else { .Secondary }, ready, mut v)
+}
+
+priv fn column_of(p: wlkr_ui.Pen) -> f32 { std.num.min(p.room.w, p.theme.native.column_w) }
+
+priv fn line_of(size: f32, p: wlkr_ui.Pen) -> f32 { std.f32.ceil(size * p.theme.native.line_box) }
+
+priv fn alert(name: str, words: str, size: f32, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    wrapped(p, name, words, size, p.theme.prism.content_primary, mut v)
+    v.describe_live_polite()
 }

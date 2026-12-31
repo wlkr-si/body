@@ -1,0 +1,248 @@
+namespace body.window
+
+priv fn choice_of(key: str, label: str, before: str, of: Vec<Segment>) -> wlkr_ui.Part {
+    let at = ""
+    let items: Vec<wlkr_ui.Item> = []
+    for one in of {
+        let word: str = one.key[before.len()..].clone()
+        if one.on { at = word.clone() }
+        items.push(wlkr_ui.Item.new(word, one.name.clone()))
+    }
+    wlkr_ui.Part.choice(key.clone(), label.clone(), at, items)
+}
+
+priv fn group_key(name: str) -> str { "group-${std.text.ascii_lower_str(name).replace(" ", "-")}" }
+
+priv fn in_order(page: ContextPage) -> Vec<Button> {
+    if page.sees is .None { return page.buttons.clone() }
+    let out: Vec<Button> = []
+    for i in 0..page.buttons.len() { out.push(page.buttons[page.buttons.len() - 1 - i].clone()) }
+    out
+}
+
+fn listed_view(page: ContextPage) -> wlkr_ui.Page {
+    let parts: Vec<wlkr_ui.Part> = [choice_of("view", "View", "view-", page.views)]
+    for b in in_order(page) { parts.push(pressable(b)) }
+    if page.loads is .Some(loads) {
+        if loads.keepers is .Some(block) { if block.mend is .Some(b) { parts.push(pressable(b)) } }
+        for group in loads.groups {
+            parts.push(wlkr_ui.Part.new(group_key(group.name), group.name.clone()))
+            for e in group.entries {
+                parts.push(wlkr_ui.Part.new(e.key.clone(), e.title.clone()).with_also(e.label.clone()))
+                parts.push(choice_of(e.options_key, "", "${e.options_key}-", e.options))
+            }
+        }
+    }
+    if page.sees is .Some(sees) { parts.push(wlkr_ui.Part.reader("brief", "What an agent is told", sees.text)) }
+    wlkr_ui.Page { parts, wide: true }
+}
+
+fn draw_listed(page: ContextPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    let narrow = p.room.w <= p.theme.native.column_w
+    v.col("context", ui.Box { gap: q.space_4 }) { mut v =>
+        toolbar(page, narrow, p, mut v)
+        if page.loads is .Some(loads) { draw_loads(loads, narrow, p, mut v) }
+        if page.sees is .Some(sees) { draw_sees(sees, p, mut v) }
+    }
+}
+
+priv fn toolbar(page: ContextPage, narrow: bool, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    let bar = ui.Box { h: .Fixed { pt: q.control_h_sm }, align: .Center, gap: q.space_2 }
+    if !narrow {
+        v.row("bar", bar) { mut v =>
+            wlkr_ui.one_of(p, "view", mut v)
+            v.spacer("push", .Fill, .Hug)
+            total(page.total, .Right, p, mut v)
+            buttons(page, p, mut v)
+        }
+        return
+    }
+    v.col("bar", ui.Box { gap: q.space_3 }) { mut v =>
+        wlkr_ui.one_of(p, "view", mut v)
+        v.row("acts", bar) { mut v =>
+            total(page.total, .Left, p, mut v)
+            v.spacer("push", .Fill, .Hug)
+            buttons(page, p, mut v)
+        }
+    }
+}
+
+priv fn total(words: str, side: ui.TextAlign, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    if words.is_empty() { return }
+    let q = p.theme.prism
+    let wide = text_wide(p, words, wlkr_ui.REGULAR, q.text_sm, mut v) + q.space_2
+    let ink = v.style(ui.Style { text_align: .Some(side), ..wlkr_ui.words(wlkr_ui.REGULAR, q.text_sm, p.theme.soft(p.under)) })
+    v.text_box("total", words, .Fixed { pt: wide }, .Fixed { pt: line_of(q.text_sm, p) }, ink)
+}
+
+priv fn buttons(page: ContextPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    for b in in_order(page) { press(b, true, p, mut v) }
+}
+
+@derive(Copy)
+priv struct Columns { tokens: f32, pick: f32 }
+
+priv fn columns(loads: LoadsPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) -> Columns {
+    let q = p.theme.prism
+    let out = Columns { tokens: 0.0, pick: 0.0 }
+    for group in loads.groups {
+        for e in group.entries {
+            out.tokens = std.num.max(out.tokens, text_wide(p, e.tokens, wlkr_ui.FIGURES, q.text_sm, mut v))
+            let pick = q.space_0_5
+            for o in e.options { pick += std.f32.ceil(v.measure_text(o.name, wlkr_ui.font(wlkr_ui.MEDIUM, q.control_text_sm))) + 2.0 * q.control_px_sm + q.space_0_5 }
+            out.pick = std.num.max(out.pick, pick)
+        }
+    }
+    out
+}
+
+priv fn draw_loads(loads: LoadsPage, narrow: bool, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    let across = columns(loads, p, mut v)
+    v.col("loads", ui.Box { gap: q.space_4 }) { mut v =>
+        if !loads.trouble.is_empty() { alert("trouble", loads.trouble, q.text_md, p, mut v) }
+        if loads.keepers is .Some(block) { kept(block, p, mut v) }
+        if !loads.empty.is_empty() { wlkr_ui.paragraph(p, "empty", loads.empty, mut v) }
+        for i in 0..loads.groups.len() {
+            let group = loads.groups[i]
+            v.col_at("group", i, ui.Box { gap: q.space_1 }) { mut v =>
+                wlkr_ui.heading(p, group_key(group.name), group.name, mut v)
+                v.col("entries", ui.Box { gap: if narrow { q.space_4 } else { 0.0 } }) { mut v =>
+                    for e in group.entries {
+                        if narrow { stacked(e, p, mut v) } else { abreast(e, across, p, mut v) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn abreast(e: EntryRow, across: Columns, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    v.row(e.label, ui.Box { align: .Center, gap: q.space_4 }) { mut v =>
+        named(e, p.within(p.room.w - across.tokens - across.pick - 2.0 * q.space_4), mut v)
+        tokens(e, across.tokens, p, mut v)
+        picks(e, .Fixed { pt: across.pick }, p.within(across.pick), mut v)
+    }
+}
+
+priv fn stacked(e: EntryRow, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    v.col(e.label, ui.Box { gap: q.space_1 }) { mut v =>
+        named(e, p, mut v)
+        v.row("low", ui.Box { align: .Center, gap: q.space_4 }) { mut v =>
+            picks(e, .Hug, p, mut v)
+            v.spacer("push", .Fill, .Hug)
+            tokens(e, text_wide(p, e.tokens, wlkr_ui.FIGURES, q.text_sm, mut v), p, mut v)
+        }
+    }
+}
+
+priv fn named(e: EntryRow, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    let n = p.theme.native
+    wlkr_ui.press_row(p, e.key, e.label, if e.about.is_empty() { n.row_h } else { n.row_detail_h }, true, mut v) { mut v =>
+        v.col("said", ui.Box { w: .Fill, gap: q.space_1 }) { mut v =>
+            v.row("name", ui.Box { align: .Center, gap: q.space_2 }) { mut v =>
+                let only = if e.only.is_empty() { 0.0 } else { std.num.min(text_wide(p, e.only, wlkr_ui.REGULAR, q.text_sm, mut v), n.label_min_w) }
+                let most = p.room.w - only - (if e.only.is_empty() { 0.0 } else { q.space_2 })
+                let wide = std.num.min(text_wide(p, e.title, wlkr_ui.MEDIUM, q.text_md, mut v), most)
+                let ink = v.style(wlkr_ui.words(wlkr_ui.MEDIUM, q.text_md, q.content_primary))
+                v.text_box("title", e.title, .Fixed { pt: wide }, .Fixed { pt: line_of(q.text_md, p) }, ink)
+                if !e.only.is_empty() { wlkr_ui.line(p, "only", e.only, wlkr_ui.words(wlkr_ui.REGULAR, q.text_sm, p.theme.soft(p.under)), mut v) }
+            }
+            if !e.about.is_empty() { wlkr_ui.line(p, "about", e.about, wlkr_ui.words(wlkr_ui.REGULAR, q.text_sm, p.theme.soft(p.under)), mut v) }
+        }
+        v.decorative()
+    }
+}
+
+priv fn tokens(e: EntryRow, wide: f32, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    let ink = v.style(ui.Style { text_align: .Some(.Right), ..wlkr_ui.words(wlkr_ui.FIGURES, q.text_sm, p.theme.soft(p.under)) })
+    v.text_box("tokens", e.tokens, .Fixed { pt: wide }, .Fixed { pt: line_of(q.text_sm, p) }, ink)
+    v.describe_label(e.tokens_label)
+}
+
+priv fn picks(e: EntryRow, wide: ui.Sizing, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    v.row("pick", ui.Box { w: wide, justify: .End }) { mut v => wlkr_ui.segmented(p, e.options_key, mut v) }
+    v.describe_label(e.options_label)
+}
+
+priv fn kept(block: KeeperBlock, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    v.col("agents", ui.Box { gap: q.space_2 }) { mut v =>
+        if !block.nobody.is_empty() {
+            wrapped(p, "nobody", block.nobody, q.text_sm, p.theme.soft(p.under), mut v)
+        }
+        if !block.current.is_empty() { current(block, p, mut v) }
+        if block.mend is .Some(b) {
+            let button = text_wide(p, b.label, wlkr_ui.MEDIUM, q.control_text_sm, mut v) + 2.0 * q.control_px_sm
+            v.row("mending", ui.Box { align: .Center, gap: q.space_4 }) { mut v =>
+                v.col("faults", ui.Box { w: .Fixed { pt: p.room.w - button - q.space_4 }, gap: q.space_2 }) { mut v =>
+                    for i in 0..block.mendable.len() { said(block.mendable[i], i, p, mut v) }
+                }
+                press(b, true, p, mut v)
+            }
+        }
+        v.col("waiting", ui.Box { gap: q.space_2 }) { mut v =>
+            for i in 0..block.waiting.len() { said(block.waiting[i], i, p, mut v) }
+        }
+    }
+}
+
+priv fn current(block: KeeperBlock, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    let soft = p.theme.soft(p.under)
+    let lead = text_wide(p, block.current_title, wlkr_ui.REGULAR, q.text_sm, mut v)
+    let widths = [text_wide(p, name, wlkr_ui.REGULAR, q.text_sm, mut v) for name in block.current]
+    let breaks: Vec<u64> = [0]
+    let used = lead
+    for i in 0..widths.len() {
+        let more = q.space_4 + 2.0 * q.space_2 + widths[i]
+        if used + more > p.room.w && used > 0.0 {
+            breaks.push(i)
+            used = 0.0
+        }
+        used += more
+    }
+    let tall = line_of(q.text_sm, p)
+    v.col("current", ui.Box { gap: q.space_1 }) { mut v =>
+        for row in 0..breaks.len() {
+            let past = if row + 1 < breaks.len() { breaks[row + 1] } else { widths.len() }
+            v.row_at("row", row, ui.Box { align: .Center, gap: q.space_4 }) { mut v =>
+                if row == 0 {
+                    let ink = v.style(wlkr_ui.words(wlkr_ui.REGULAR, q.text_sm, soft))
+                    v.text_box("lead", block.current_title, .Fixed { pt: lead }, .Fixed { pt: tall }, ink)
+                }
+                for i in breaks[row]..past {
+                    v.row_at("agent", i, ui.Box { w: .Hug, align: .Center, gap: q.space_2 }) { mut v =>
+                        wlkr_ui.dot(p.theme, .Calm, mut v)
+                        let ink = v.style(wlkr_ui.words(wlkr_ui.REGULAR, q.text_sm, soft))
+                        v.text_box("name", block.current[i], .Fixed { pt: widths[i] }, .Fixed { pt: tall }, ink)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn said(line: KeeperLine, i: u64, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    v.row_at("line", i, ui.Box { align: .Start, gap: q.space_2 }) { mut v =>
+        if line.faulty { marked(p, .Off, std.f32.round(q.text_sm * p.theme.native.leading), mut v) }
+        wrapped(p, "words", line.said, q.text_sm, q.content_primary, mut v)
+    }
+}
+
+priv fn draw_sees(sees: SeesPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
+    let q = p.theme.prism
+    let wide = column_of(p)
+    v.col("sees", ui.Box { gap: q.space_5 }) { mut v =>
+        wlkr_ui.line(p, "project", sees.title, wlkr_ui.words(wlkr_ui.SEMIBOLD, q.text_2xl, q.content_primary), mut v)
+        v.describe_heading()
+        v.col("note", ui.Box { w: .Fixed { pt: wide } }) { mut v => wlkr_ui.reader(p.within(wide), "brief", mut v) }
+    }
+}
