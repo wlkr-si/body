@@ -2,6 +2,6 @@ namespace body.window.knobs
 
 pub fn main() -> u8 {
     provide { ui.WindowHost, wlkr_ui.Mac, std.sys.Host } {
-        wlkr_knobs.run(body.window.State.here(body.window.drawn_once(std.os.args())), |s| s.describe(), |mut s, move c, mut out| s.change(move c, mut out), |s, p, mut v| s.draw(p, mut v))
+        wlkr_knobs.run(body.window.State.here(std.os.args()), |s| s.describe(), |mut s, move c, mut out| s.change(move c, mut out), |s, p, mut v| s.draw(p, mut v))
     }
 }

@@ -2,12 +2,14 @@ namespace body.window
 
 pub const VERSION: str = "0.3.0"
 
-pub fn State.here(once: bool) -> State needs { std.sys.Env, std.sys.Fs, std.sys.Process } { State { once, ..State.new(Setup.find()) } }
-
-pub fn drawn_once(args: Vec<str>) -> bool { !args.is_empty() && args[0] != "open" && !args[0].starts_with("--") }
+pub fn State.here(args: Vec<str>) -> State needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let setup = Setup.find()
+    let once = !args.is_empty() && args[0] != "open" && !args[0].starts_with("--")
+    State { once, keeps: setup.keeps(true), shown: !once && !args.contains("--quiet"), ..State.new(setup) }
+}
 
 pub fn main() -> u8 {
     provide { ui.WindowHost, wlkr_ui.Mac, std.sys.Host } {
-        wlkr_ui.run(State.here(drawn_once(std.os.args())), |s| s.describe(), |mut s, move c, mut out| s.change(move c, mut out), |s, p, mut v| s.draw(p, mut v))
+        wlkr_ui.run(State.here(std.os.args()), |s| s.describe(), |mut s, move c, mut out| s.change(move c, mut out), |s, p, mut v| s.draw(p, mut v))
     }
 }

@@ -1,8 +1,47 @@
 namespace body.window
 
-pub fn life_wish(wish: Wish) -> Option<wlkr_ui.Wish> {
-    match wish {
-        .Close | .Quit => .Some(.Close),
-        _ => .None,
+pub fn Setup.door(setup: Setup) -> str { std.path.join(setup.home, "run/window.sock") }
+
+pub fn Setup.keeps(setup: Setup, before: bool) -> bool needs { std.sys.Fs } {
+    let read: Option<str> = try std.sys.Fs.read_text(std.path.join(setup.home, "body.json"))
+    let .Some(text) = read else { return before }
+    let .Ok(settings) = try std.json.Value.parse(text) else { return before }
+    let .Some(menu_bar) = settings.get_view("menu_bar") else { return true }
+    menu_bar.as_bool() ?? true
+}
+
+pub fn State.settle_keeping(mut s: State) needs { std.sys.Fs } {
+    if !s.unsure { return }
+    s.unsure = false
+    s.keeps = s.setup.keeps(s.keeps)
+}
+
+pub fn State.glanced(mut s: State, news: News) {
+    s.heard = true
+    s.glance = match try answered<Glance>(news) {
+        .Ok(v) => .Some(v),
+        .Err(_) => .None,
     }
+    if s.glance is .Some(g) { s.keeps = g.keep } else { s.unsure = true }
+}
+
+pub fn State.lived(mut s: State, c: wlkr_ui.Change) -> bool {
+    match c.value {
+        .Life(life) => match life {
+            .Shown => s.visible(true),
+            .Hidden => s.visible(false),
+            .Focused => s.focused(),
+            .Left => {}
+        },
+        .Menu => {
+            s.ask(glance_line(), .MenuGlance)
+            if !s.once && !s.shown { s.ask(simple_line("now"), .FirstReading) }
+        }
+        .Pressed => {
+            if !menu_line(c.key) { return false }
+            s.choose_menu(c.key)
+        }
+        _ => return false,
+    }
+    true
 }

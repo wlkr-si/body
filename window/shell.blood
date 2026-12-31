@@ -1,7 +1,6 @@
 namespace body.window
 
 priv const SECOND: u64 = 1_000_000_000
-priv const PATIENCE: u64 = 60_000
 
 priv fn symbol(tab: Tab) -> str {
     match tab {
@@ -27,6 +26,7 @@ pub fn State.describe(s: State) -> wlkr_ui.Window {
         size: wlkr_ui.Size { w: 1080.0, h: 760.0, min_w: 720.0, min_h: 520.0 },
         tabs: [wlkr_ui.Tab.own(tab.word(), tab.name(), symbol(tab), s.view(tab)) for tab in every_tab()],
         aside: s.aside(), notice: s.told_notice(), over: s.over(), shortcuts: s.shortcuts(), waiting: s.waiting(),
+        lives_on: s.keeps, figure: .Some(s.figure()), door: s.setup.door(), env: ["BODY_HOME"],
     }
 }
 
@@ -59,7 +59,7 @@ priv fn State.aside(s: State) -> Option<wlkr_ui.Aside> {
 }
 
 priv fn State.told_notice(s: State) -> Option<wlkr_ui.Notice> {
-    let .Some(n) = s.notice_line() else { return .None }
+    let .Some(n) = s.notice_line() else { return if s.tab == .Yoke && !s.gone_from(.Yoke) { s.yoke_notice() } else { .None } }
     let actions: Vec<wlkr_ui.Item> = []
     if n.undo { actions.push(wlkr_ui.Item.new("undo", "Undo")) }
     actions.push(wlkr_ui.Item.new("dismiss", "Dismiss"))
@@ -85,14 +85,17 @@ pub fn State.draw(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
     }
 }
 
-pub fn State.change(mut s: State, move c: wlkr_ui.Change, mut out: Vec<wlkr_ui.Wish>) needs { std.sys.Clock } {
+pub fn State.change(mut s: State, move c: wlkr_ui.Change, mut out: Vec<wlkr_ui.Wish>) needs { std.sys.Clock, std.sys.Fs } {
     s.at = std.sys.Clock.wall().ns.to_u64() / SECOND
-    let taken = match s.tab {
-        .Context => s.context_took(c),
-        .Yoke => s.yoke_took(c),
-        _ => false,
+    if !s.lived(c) {
+        let taken = match s.tab {
+            .Context => s.context_took(c),
+            .Yoke => s.yoke_took(c),
+            _ => false,
+        }
+        if !taken { s.take(c) }
     }
-    if !taken { s.take(c) }
+    s.settle_keeping()
     s.grant(mut out)
 }
 
@@ -122,7 +125,7 @@ priv fn State.take(mut s: State, c: wlkr_ui.Change) {
 priv fn State.opened(mut s: State, word: str) {
     if !s.begun {
         s.begun = true
-        if s.once { s.fill() } else { s.open(true) }
+        if s.once { s.fill() } else { s.open() }
     }
     let .Some(tab) = tab_named(word) else { return }
     s.told = tab
@@ -163,7 +166,7 @@ priv fn State.grant(mut s: State, mut out: Vec<wlkr_ui.Wish>) {
     for e in s.take_errands() {
         out.push(match e {
             .Ask { tag, socket, line, limit_ms } => .Send { tag: "$tag", path: socket.clone(), line: line.clone(), within_ms: limit_ms },
-            .Run { tag, program, args } => .Run { tag: "$tag", program: program.clone(), args: args.clone(), within_ms: PATIENCE, stays: true },
+            .Run { tag, program, args, limit_ms } => .Run { tag: "$tag", program: program.clone(), args: args.clone(), within_ms: limit_ms, stays: true },
             .Wake { tag, after_ms } => .Wake { tag: "$tag", after_ms },
         })
     }
@@ -180,7 +183,8 @@ priv fn State.grant(mut s: State, mut out: Vec<wlkr_ui.Wish>) {
             }
             .OpenAddress { address } => out.push(.Open(address.clone())),
             .ChooseFolder { key } => out.push(.Folder { tag: key.clone() }),
-            .Show | .Close | .Quit => if life_wish(w) is .Some(wish) { out.push(wish.clone()) },
+            .Show => out.push(.Show),
+            .Quit => out.push(.Quit),
         }
     }
 }

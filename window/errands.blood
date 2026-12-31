@@ -1,11 +1,12 @@
 namespace body.window
 
 pub const ASK_LIMIT: u64 = 10_000
-pub const GLANCE_LIMIT: u64 = 300
+pub const START_LIMIT: u64 = 60_000
+pub const LEAVE_LIMIT: u64 = 5_000
 
 pub enum Errand {
     Ask { tag: u64, socket: str, line: str, limit_ms: u64 }
-    Run { tag: u64, program: str, args: Vec<str> }
+    Run { tag: u64, program: str, args: Vec<str>, limit_ms: u64 }
     Wake { tag: u64, after_ms: u64 }
 }
 
@@ -27,7 +28,6 @@ pub enum Wish {
     OpenAddress { address: str }
     ChooseFolder { key: str }
     Show
-    Close
     Quit
 }
 
@@ -47,6 +47,7 @@ pub enum DragPhase { Down, Move, Up }
 pub fn pressed() -> Value { .Press(false) }
 
 pub struct Setup {
+    pub home: str
     pub socket: str
     pub program: str
     pub user: str = ""
@@ -59,10 +60,10 @@ pub fn Setup.whole_path(setup: Setup, path: str) -> str {
 
 pub fn Setup.find() -> Setup needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let user = std.sys.Env.var("HOME") ?? "/"
-    let home = std.sys.Env.var("BODY_HOME") ?? std.path.join(user, ".body")
+    let home = std.sys.Env.var_non_empty("BODY_HOME") ?? std.path.join(user, ".body")
     let own = std.sys.Process.self_path() ?? ""
     let executable = std.sys.Fs.resolve(own) ?? own
-    Setup { socket: std.path.join(home, "run/body.sock"), program: command_path(executable, user), user }
+    Setup { home, socket: std.path.join(home, "run/body.sock"), program: command_path(executable, user), user }
 }
 
 pub fn command_path(executable: str, user: str) -> str needs { std.sys.Fs } {

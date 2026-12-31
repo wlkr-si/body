@@ -69,6 +69,7 @@ pub struct FetchJob {
 
 pub enum Want {
     FirstReading
+    MenuGlance
     PulseGlance
     PulseReading
     PulseTrend
@@ -135,8 +136,10 @@ pub struct State {
     pub rules: Desk = Desk {}
     pub team: TeamDesk = TeamDesk {}
     pub glance: Option<Glance> = .None
+    pub heard: bool = false
+    pub keeps: bool = true
+    pub unsure: bool = false
     pub shown: bool = false
-    pub closed: bool = true
     pub errands: Vec<Errand> = []
     pub wishes: Vec<Wish> = []
     pub waits: Vec<Waiting> = []
@@ -147,12 +150,10 @@ pub struct State {
 
 pub fn State.new(move setup: Setup) -> State { State { setup } }
 
-pub fn State.open(mut s: State, shown: bool) {
-    s.shown = shown
-    s.closed = !shown
-    if !shown { s.ask(simple_line("now"), .FirstReading) }
+pub fn State.open(mut s: State) {
+    if !s.shown { s.ask(simple_line("now"), .FirstReading) }
     s.round()
-    if shown { s.gather() }
+    if s.shown { s.gather() }
 }
 
 pub fn State.fill(mut s: State) {
@@ -179,7 +180,7 @@ pub fn State.waiting(s: State) -> bool {
     if s.shown && !s.pulse.heard { return true }
     for w in s.waits {
         match w.want {
-            .PulseGlance | .PulseReading | .PulseTrend | .PulseNap { .. } | .Rest { .. } | .Leave | .OpenFile => {}
+            .MenuGlance | .PulseGlance | .PulseReading | .PulseTrend | .PulseNap { .. } | .Rest { .. } | .Leave | .OpenFile => {}
             _ => return true,
         }
     }
@@ -200,10 +201,10 @@ pub fn State.nap(mut s: State, after_ms: u64, move want: Want) {
     s.errands.push(Errand.Wake { tag: s.tags, after_ms })
 }
 
-pub fn State.run(mut s: State, move args: Vec<str>, move want: Want) {
+pub fn State.run(mut s: State, move args: Vec<str>, limit_ms: u64, move want: Want) {
     s.tags += 1
     s.waits.push(Waiting { tag: s.tags, want })
-    s.errands.push(Errand.Run { tag: s.tags, program: s.setup.program.clone(), args })
+    s.errands.push(Errand.Run { tag: s.tags, program: s.setup.program.clone(), args, limit_ms })
 }
 
 pub fn State.wish(mut s: State, move w: Wish) { s.wishes.push(move w) }
@@ -217,7 +218,7 @@ pub fn State.round(mut s: State) {
     s.pulse.trend = .None
     s.pulse.read = s.shown
     s.pulse.left = 1
-    s.ask_within(glance_line(), GLANCE_LIMIT, .PulseGlance)
+    s.ask(glance_line(), .PulseGlance)
     if !s.shown { return }
     s.pulse.left = 3
     s.ask(simple_line("now"), .PulseReading)
@@ -255,21 +256,19 @@ pub fn State.pulsed(mut s: State) {
         s.now = move reading
         if std.mem.take(mut s.pulse.trend) is .Some(trend) { s.trend = trend.clone() }
         s.pulse.heard = !s.pulse.again
-        if was_away && !s.away && s.tab == .Yoke { s.open_team() }
+        if was_away && !s.away { s.gather() }
     }
     if s.pulse.again { return s.round() }
     s.nap(if s.shown { PULSE_SHOWN } else { PULSE_HIDDEN }, .PulseNap { turn: s.pulse.turn })
 }
 
 pub fn State.visible(mut s: State, shown: bool) {
+    if s.once || shown == s.shown { return }
     s.shown = shown
     if !shown { return }
-    s.closed = false
     s.wake()
     s.gather()
 }
-
-pub fn State.window_closed(mut s: State) { s.closed = true }
 
 pub fn State.focused(mut s: State) {
     if s.tab == .Yoke { s.open_team() }
@@ -328,10 +327,10 @@ pub fn State.brief(mut s: State) { s.ask(context_line(s.folder), .Brief) }
 pub fn State.start(mut s: State) {
     s.starting = true
     s.trouble = ""
-    if !s.once { s.run(["up"], .Start) }
+    if !s.once { s.run(["up"], START_LIMIT, .Start) }
 }
 
-fn answered<T: std.Json>(news: News) -> T fails { Failed } {
+pub fn answered<T: std.Json>(news: News) -> T fails { Failed } {
     match news {
         .Reply { text, .. } => read_answer<T>(text)?,
         _ => fail Failed.Away,
@@ -378,12 +377,9 @@ pub fn State.landed(mut s: State, move want: Want, news: News) {
             }
             s.away = s.now is .None
         }
+        .MenuGlance => s.glanced(news),
         .PulseGlance => {
-            s.glance = match try answered<Glance>(news) {
-                .Ok(v) => .Some(v),
-                .Err(_) => .None,
-            }
-            if s.glance is .Some(g) { if !g.keep && s.closed { s.wish(.Quit) } }
+            s.glanced(news)
             s.pulsed()
         }
         .PulseReading => {
@@ -468,7 +464,7 @@ pub fn State.landed(mut s: State, move want: Want, news: News) {
         .Reread { turn, mine } => s.reread_landed(turn, mine, news),
         .SetTeam { turn, print } => s.saved_landed(turn, print, news),
         .Rest { turn } => s.rested(turn),
-        .Leave => if news is .Ran { status, .. } { if status < 0 { s.wish(.Quit) } },
+        .Leave => s.wish(.Quit),
         .OpenFile => if news is .Unopened { .. } { s.say("That file could not be opened.") },
     }
 }

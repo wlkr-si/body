@@ -4,6 +4,8 @@ pub fn State.yoke_view(_s: State) -> wlkr_ui.Page { wlkr_ui.Page { parts: [], wi
 
 pub fn State.yoke_over(_s: State) -> Option<wlkr_ui.Over> { .None }
 
+pub fn State.yoke_notice(_s: State) -> Option<wlkr_ui.Notice> { .None }
+
 pub fn State.yoke_took(mut _s: State, _c: wlkr_ui.Change) -> bool { false }
 
 pub fn State.draw_yoke(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
