@@ -48,8 +48,7 @@ priv fn draw_sharing(shared: SharingBlock, p: wlkr_ui.Pen, mut v: ui.View<wlkr_u
             marked(p, shared.mood.shown(), q.control_h_sm, mut v)
             v.col("words", ui.Box { gap: q.space_1, pad: ui.Insets { left: 0.0, top: q.space_1, right: 0.0, bottom: 0.0 } }) { mut v =>
                 let ink = wlkr_ui.prose(p, q.text_md, q.content_primary)
-                let look = v.style(ui.Style { font: ui.Font { line_height: ink.font.line_height, ..wlkr_ui.font(wlkr_ui.MEDIUM, q.text_md) }, ..ink })
-                v.text_box("line", shared.line, .Fill, .Hug, look)
+                wlkr_ui.wraps(p, "line", shared.line, .Fill, ui.Style { font: ui.Font { face: wlkr_ui.MEDIUM, ..ink.font }, ..ink }, mut v)
                 v.describe_live_polite()
                 for i in 0..shared.said.len() { wrapped(p, "said.$i", shared.said[i], q.text_sm, p.theme.soft(p.under), mut v) }
             }

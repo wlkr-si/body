@@ -5,8 +5,7 @@ pub fn text_wide(p: wlkr_ui.Pen, text: str, face: u8, size: f32, mut v: ui.View<
 }
 
 pub fn wrapped(p: wlkr_ui.Pen, name: str, text: str, size: f32, ink: ui.Color, mut v: ui.View<wlkr_ui.Event>) {
-    let look = v.style(wlkr_ui.prose(p, size, ink))
-    v.text_box(name, text, .Fill, .Hug, look)
+    wlkr_ui.wraps(p, name, text, .Fill, wlkr_ui.prose(p, size, ink), mut v)
 }
 
 pub fn marked(p: wlkr_ui.Pen, mood: wlkr_ui.Mood, tall: f32, mut v: ui.View<wlkr_ui.Event>) {

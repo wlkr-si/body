@@ -156,7 +156,7 @@ pub fn State.draw_yoke(s: State, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) 
         .Loading => {}
         .Failed { quiet } => quiet.draw(p, mut v),
         .Start { quiet } => quiet.draw(p, mut v),
-        .Team { page: team } => team.draw(p, if page.bar is .Some(_) { p.theme.prism.space_12 } else { 0.0 }, mut v),
+        .Team { page: team } => team.draw(p, mut v),
     }
 }
 
@@ -217,10 +217,10 @@ priv fn TeamPage.columns(team: TeamPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.
     TeamColumns { side: false, tight: true, gap, name: p.room.w - effort - q.space_5 - 2.0 * gap, effort, note: p.room.w }
 }
 
-priv fn TeamPage.draw(team: TeamPage, p: wlkr_ui.Pen, foot: f32, mut v: ui.View<wlkr_ui.Event>) {
+priv fn TeamPage.draw(team: TeamPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) {
     let q = p.theme.prism
     let c = team.columns(p, mut v)
-    v.col("team", ui.Box { gap: q.space_6, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: foot } }) { mut v =>
+    v.col("team", ui.Box { gap: q.space_6 }) { mut v =>
         v.row("workers", ui.Box { align: .Center, gap: c.gap }) { mut v =>
             let ink = v.style(wlkr_ui.words(wlkr_ui.REGULAR, q.text_md, q.content_primary))
             v.text_box("label", team.workers.label, if c.side { .Fixed { pt: c.name } } else { .Fill }, .Hug, ink)
@@ -311,11 +311,9 @@ priv fn MemberRow.model(row: MemberRow, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.E
         v.col(row.key, ui.Box { w: .Fixed { pt: wide }, gap: q.space_0_5, pad: ui.Insets.xy(q.space_2, edge), style: tile }) { mut v =>
             v.on_click(wlkr_ui.say(row.key, .Pressed))
             v.describe_label(row.swap_label)
-            let strong = v.style(ui.Style { font: ui.Font { face: wlkr_ui.MEDIUM, ..name.font }, ..name })
-            v.text_box("name", row.name, .Fill, .Hug, strong)
+            wlkr_ui.wraps(p, "name", row.name, .Fill, ui.Style { font: ui.Font { face: wlkr_ui.MEDIUM, ..name.font }, ..name }, mut v)
             v.decorative()
-            let quiet = v.style(under)
-            v.text_box("under", row.under, .Fill, .Hug, quiet)
+            wlkr_ui.wraps(p, "under", row.under, .Fill, under, mut v)
             v.decorative()
         }
     }

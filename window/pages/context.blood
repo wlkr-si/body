@@ -4,7 +4,7 @@ pub fn State.context_view(s: State) -> wlkr_ui.Page {
     match s.context_page(s.at) {
         .Listed { page } => listed_view(page),
         .Reader { page } => reader_view(page),
-        .Editor { page } => editor_view(page),
+        .Editor { page } => editor_view(page, s.tab == .Context),
     }
 }
 

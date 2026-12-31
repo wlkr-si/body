@@ -15,8 +15,8 @@ fn draw_reader(page: ReaderPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) 
     let pen = p.within(wide)
     v.col("reading", ui.Box { w: .Fixed { pt: wide }, gap: q.space_4 }) { mut v =>
         v.col("head", ui.Box { gap: q.space_2 }) { mut v =>
-            let large = v.style(ui.Style { font: ui.Font { line_height: line_of(q.text_2xl, p), ..wlkr_ui.font(wlkr_ui.SEMIBOLD, q.text_2xl) }, color: .Some(q.content_primary) })
-            v.text_box("name", page.title, .Fill, .Hug, large)
+            let large = ui.Style { font: ui.Font { line_height: line_of(q.text_2xl, p), ..wlkr_ui.font(wlkr_ui.SEMIBOLD, q.text_2xl) }, color: .Some(q.content_primary) }
+            wlkr_ui.wraps(pen, "name", page.title, .Fill, large, mut v)
             v.describe_heading()
             if !page.facts.is_empty() {
                 wrapped(p, "facts", page.facts, q.text_sm, p.theme.soft(p.under), mut v)
@@ -32,12 +32,14 @@ fn draw_reader(page: ReaderPage, p: wlkr_ui.Pen, mut v: ui.View<wlkr_ui.Event>) 
     }
 }
 
-fn editor_view(page: EditorPage) -> wlkr_ui.Page {
+fn editor_view(page: EditorPage, seen: bool) -> wlkr_ui.Page {
     let parts: Vec<wlkr_ui.Part> = []
     if page.titled { parts.push(wlkr_ui.Part.new(page.title_key.clone(), "Title")) }
     parts.push(wlkr_ui.Part.editor(page.text_key.clone(), page.text_label.clone(), page.text).with_hint(page.hint.clone()).locked(page.locked))
-    for b in page.buttons { parts.push(pressable(b)) }
-    if page.trash is .Some(b) { parts.push(pressable(b)) }
+    if seen {
+        for b in page.buttons { parts.push(pressable(b)) }
+        if page.trash is .Some(b) { parts.push(pressable(b)) }
+    }
     wlkr_ui.Page { parts, wide: true, fills: true }
 }
 
