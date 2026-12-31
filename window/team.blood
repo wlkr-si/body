@@ -45,6 +45,7 @@ pub struct Pick {
 
 pub struct Entry {
     pub id: u64
+    pub nth: u64 = 0
     pub pick: Pick
     pub note: str
 }
@@ -205,7 +206,7 @@ pub fn Entry.tier(e: Entry) -> Tier { e.pick.tier ?? .Middle }
 
 pub fn Entry.is(e: Entry, provider: str, model: str) -> bool { e.pick.provider == provider && e.pick.model == model }
 
-pub fn Entry.copy_of(e: Entry) -> Entry { Entry { id: e.id, pick: e.pick.copy_pick(), note: e.note.clone() } }
+pub fn Entry.copy_of(e: Entry) -> Entry { Entry { id: e.id, nth: e.nth, pick: e.pick.copy_pick(), note: e.note.clone() } }
 
 pub fn Pick.copy_pick(p: Pick) -> Pick {
     let options: Vec<Field> = [Field { key: f.key.clone(), value: f.value.clone() } for f in p.options]
@@ -285,17 +286,13 @@ pub fn TeamDesk.key(desk: TeamDesk, id: u64) -> str {
     let all = desk.layer(layer)
     let same_model: u64 = 0
     let same_both: u64 = 0
-    let nth: u64 = 0
     for e in all {
         if e.pick.model == entry.pick.model { same_model += 1 }
-        if e.is(entry.pick.provider, entry.pick.model) {
-            if e.id == id { nth = same_both }
-            same_both += 1
-        }
+        if e.is(entry.pick.provider, entry.pick.model) { same_both += 1 }
     }
     let name = entry.pick.model.clone()
     if same_model > 1 { name = "${entry.pick.provider}-$name" }
-    if same_both > 1 { name = "$name-${nth + 1}" }
+    if same_both > 1 { name = "$name-${entry.nth + 1}" }
     "${if layer == .Workers { "worker" } else { "orchestrator" }}-${dashed(name)}"
 }
 
@@ -317,12 +314,18 @@ pub fn TeamDesk.enter(mut desk: TeamDesk, move pick: Pick) -> Entry {
     Entry { id: desk.made, note, pick }
 }
 
+priv fn TeamDesk.enlist(mut desk: TeamDesk, pick: Pick, mut into: Vec<Entry>) {
+    let entry = desk.enter(pick.copy_pick())
+    for e in into { if e.is(pick.provider, pick.model) { entry.nth += 1 } }
+    into.push(move entry)
+}
+
 pub fn State.adopt(mut s: State, move yoked: Yoked) {
     let team = std.mem.take(mut yoked.team) ?? TeamFile {}
     let orchestrators: Vec<Entry> = []
-    for pick in team.orchestrators { orchestrators.push(s.team.enter(pick.copy_pick())) }
+    for pick in team.orchestrators { s.team.enlist(pick, mut orchestrators) }
     let workers: Vec<Entry> = []
-    for pick in team.workers { workers.push(s.team.enter(pick.copy_pick())) }
+    for pick in team.workers { s.team.enlist(pick, mut workers) }
     s.team.orchestrators = orchestrators
     s.team.workers = workers
     s.team.parallel = team.parallel
