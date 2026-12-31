@@ -1,0 +1,17 @@
+namespace body.window
+
+pub fn text_wide(p: prism.Pen, text: str, face: u8, size: f32, mut v: ui.View<prism.Event>) -> f32 {
+    std.f32.ceil(v.measure_text(text, prism.font(face, size))) + p.theme.prism.control_border
+}
+
+pub fn wrapped(p: prism.Pen, name: str, text: str, size: f32, ink: ui.Color, mut v: ui.View<prism.Event>) {
+    prism.wraps(p, name, text, .Fill, prism.prose(p, size, ink), mut v)
+}
+
+pub fn marked(p: prism.Pen, mood: prism.Mood, tall: f32, mut v: ui.View<prism.Event>) {
+    v.row("mark", ui.Box { w: .Fixed { pt: p.theme.prism.space_2 }, h: .Fixed { pt: tall }, align: .Center }) { mut v => prism.dot(p.theme, mood, mut v) }
+}
+
+pub fn grid_across(p: prism.Pen, most: u64, least: u64) -> u64 { if p.room.w > p.theme.native.column_w { most } else { least } }
+
+pub fn grid_pen(p: prism.Pen, across: u64, gap: f32) -> prism.Pen { p.within((p.room.w - gap * (across - 1).to_f32()) / across.to_f32()) }

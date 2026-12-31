@@ -1,7 +1,7 @@
 namespace body.cli
 
 @derive(cli.Command)
-@cli.Command(name: "body", version: "0.2.1", about: "One understanding of you and your machines, for every agent")
+@cli.Command(name: "body", version: "0.3.0", about: "One understanding of you and your machines, for every agent")
 pub enum Command {
     @cli.Command(help: "Everything an agent should know before it starts")
     Context {
@@ -504,12 +504,10 @@ pub enum Act {
         @cli.Command(help: "Print JSON")
         json: bool = false,
     },
-    @cli.Command(help: "Send the window one raw rune-inspect request, such as: body window raw hello")
+    @cli.Command(help: "Send the window one raw request in its own words. On a Mac these are the words of Body's window program, as in: body window raw status --live --json. On Omarchy a rune-inspect method and its JSON, as in: body window raw hello")
     Raw {
-        @cli.Command(positional: true, help: "The method")
-        method: str,
-        @cli.Command(positional: true, help: "Its parameters as JSON", default: "{}")
-        params: str,
+        @cli.Command(positional: true, help: "The words", trailing_var_arg: true, allow_hyphen_values: true)
+        words: Vec<str>,
     },
 }
 
@@ -581,7 +579,7 @@ priv fn done(json: bool, changed: bool) needs { World } fails { std.sys.IoError 
 
 priv fn step(json: bool, one: Step) -> u8 needs { World } fails { std.sys.IoError } {
     try {
-        act(window_door(), one)?
+        act(one)?
         done(json, true)?
         0
     } catch {
@@ -590,37 +588,35 @@ priv fn step(json: bool, one: Step) -> u8 needs { World } fails { std.sys.IoErro
     }
 }
 
-priv fn Window.line(w: Window) -> str {
-    if w.open { "The window is open on ${w.page}, ${w.width}x${w.height}." } else if w.running { "The window is closed. The figure is in the bar." } else { "The window is closed, and the figure is not in the bar." }
+priv fn Window.line(w: Window) -> str needs { World } {
+    let older = if w.running && older_window() { " It is an older window, from before the last update. Replace it with: body window show" } else { "" }
+    if w.open { return "The window is open on ${w.page}, ${w.width}x${w.height}.$older" }
+    if w.running && !w.why.is_empty() { return "The window did not answer. ${w.why}" }
+    if w.running { return "The window is closed. The figure is in the bar.$older" }
+    "The window is closed, and the figure is not in the bar.${if w.why.is_empty() { "" } else { " ${w.why}" }}"
 }
 
 priv fn window(what: Act) -> u8 needs { World } fails { std.sys.IoError } {
     let json = match what { .Look { json } | .Show { json, .. } | .Hide { json } | .Shot { json, .. } | .Quit { json } => json, _ => false }
     try {
         match what {
-            .Look { .. } => done(json, false)?,
+            .Look { .. } => {
+                let w = look_at_window()
+                if w.running && !w.open && !w.why.is_empty() { return sorry(w.why, "failed", json) }
+                done(json, false)?
+            }
             .Show { page, front, .. } => {
                 let was = look_at_window()
                 let now = open_window(page.clone() ?? "", front)?
                 done(json, was.open != now.open || was.page != now.page || front)?
             }
-            .Hide { .. } => {
-                let was = look_at_window()
-                if was.open {
-                    act(window_door(), .Key { chord: "cmd+w" })?
-                    for _try in 0..40u64 {
-                        if !look_at_window().open { break }
-                        std.time.sleep(std.time.millis(50))
-                    }
-                }
-                done(json, was.open)?
-            }
+            .Hide { .. } => done(json, hide_window()?)?,
             .Shot { out, replace, .. } => {
                 clear_way(here(out), replace)?
-                let p = snap_open(window_door(), here(out))?
+                let p = window_shot(here(out))?
                 std.sys.Stdio.write_out(if json { "${std.json.encode(p)}\n" } else { "${p.path}, ${p.width}x${p.height}\n" })?
             }
-            .Tree { json: full } => std.sys.Stdio.write_out(if full { "${rune(window_door(), "tree", "{}")?.encode()}\n" } else { seen(window_door())? })?,
+            .Tree { json: full } => std.sys.Stdio.write_out(window_tree(full)?)?,
             .Press { target, json: j } => return step(j, .Press { target: target.clone() })?,
             .Type { text, json: j } => return step(j, .Type { text: text.clone() })?,
             .Key { chord: keys, json: j } => return step(j, .Key { chord: keys.clone() })?,
@@ -628,11 +624,10 @@ priv fn window(what: Act) -> u8 needs { World } fails { std.sys.IoError } {
             .Wait { text, json: j } => return step(j, .Wait { text: text.clone() })?,
             .Quit { .. } => {
                 leave_away(home(), true)
-                let was = (try rune(window_door(), "quit", "{\"confirm\":true}")).is_ok()
-                if was { gone_from(window_door()) }
+                let was = quit_window()?
                 std.sys.Stdio.write_out(if json { "{\"open\":false,\"running\":false,\"changed\":$was}\n" } else if was { "The app has quit.\n" } else { "The app was not running.\n" })?
             }
-            .Raw { method, params } => std.sys.Stdio.write_out("${rune(window_door(), method, params)?.encode()}\n")?,
+            .Raw { words } => return window_raw(words)?,
         }
         0
     } catch {

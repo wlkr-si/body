@@ -1,0 +1,190 @@
+namespace body.window
+
+priv const SECOND: u64 = 1_000_000_000
+
+priv fn symbol(tab: Tab) -> str {
+    match tab {
+        .Now => "waveform.path.ecg",
+        .Fleet => "desktopcomputer",
+        .Tools => "wrench.and.screwdriver",
+        .Context => "doc.text",
+        .Yoke => "person.2",
+    }
+}
+
+pub fn Mood.shown(mood: Mood) -> prism.Mood {
+    match mood {
+        .Calm => .Calm,
+        .Busy => .Busy,
+        .Overloaded => .Overloaded,
+    }
+}
+
+pub fn State.describe(s: State) -> prism.Window {
+    prism.Window {
+        name: "Body", version: VERSION, icon: "Body.png",
+        size: prism.Size { w: 1080.0, h: 760.0, min_w: 720.0, min_h: 520.0 },
+        tabs: [prism.Tab.own(tab.word(), tab.name(), symbol(tab), s.view(tab)) for tab in every_tab()],
+        aside: s.aside(), notice: s.told_notice(), over: s.over(), shortcuts: s.shortcuts(), waiting: s.waiting(),
+        lives_on: s.keeps, figure: .Some(s.figure()), door: s.setup.door(), env: ["BODY_HOME"],
+    }
+}
+
+priv fn State.view(s: State, tab: Tab) -> prism.Page {
+    if s.gone_from(tab) { return s.away_view(tab == s.tab) }
+    match tab {
+        .Now => s.now_view(),
+        .Fleet => s.fleet_view(),
+        .Tools => s.tools_view(),
+        .Context => s.context_view(),
+        .Yoke => s.yoke_view(),
+    }
+}
+
+priv fn State.over(s: State) -> Option<prism.Over> {
+    if s.gone_from(s.tab) { return .None }
+    match s.tab {
+        .Context => s.context_over(),
+        .Yoke => s.yoke_over(),
+        _ => .None,
+    }
+}
+
+priv fn State.aside(s: State) -> Option<prism.Aside> {
+    match s.header() {
+        .Machine { line } => .Some(prism.Aside { text: line.clone() }),
+        .Verdict { mood, line } => .Some(prism.Aside { text: line.clone(), mood: .Some(mood.shown()) }),
+        .Nothing => .None,
+    }
+}
+
+priv fn State.told_notice(s: State) -> Option<prism.Notice> {
+    let .Some(n) = s.notice_line() else { return if s.tab == .Yoke && !s.gone_from(.Yoke) { s.yoke_notice() } else { .None } }
+    let actions: Vec<prism.Item> = []
+    if n.undo { actions.push(prism.Item.new("undo", "Undo")) }
+    actions.push(prism.Item.new("dismiss", "Dismiss"))
+    .Some(prism.Notice { text: n.line.clone(), actions })
+}
+
+priv fn State.shortcuts(s: State) -> Vec<prism.Shortcut> {
+    let out: Vec<prism.Shortcut> = []
+    for c in s.chords() { out.push(prism.Shortcut.cmd(c.key.clone(), c.name.clone(), if c.chord == "cmd+n" { 'n' } else { 's' })) }
+    if s.notice is .Some(_) || (s.tab == .Context && s.rules.sheet.open) || (s.tab == .Yoke && s.team.hold is .Some(_)) { out.push(prism.Shortcut { key: "escape", label: "Dismiss", on: .Escape, mods: ui.Mods {} }) }
+    out
+}
+
+pub fn State.draw(s: State, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let tab = tab_named(p.at) ?? s.tab
+    if s.gone_from(tab) { return s.draw_away(p, mut v) }
+    match tab {
+        .Now => s.draw_now(p, mut v),
+        .Fleet => s.draw_fleet(p, mut v),
+        .Tools => s.draw_tools(p, mut v),
+        .Context => s.draw_context(p, mut v),
+        .Yoke => s.draw_yoke(p, mut v),
+    }
+}
+
+pub fn State.change(mut s: State, move c: prism.Change, mut out: Vec<prism.Wish>) needs { std.sys.Clock, std.sys.Fs } {
+    s.at = std.sys.Clock.wall().ns.to_u64() / SECOND
+    if !s.lived(c) {
+        let taken = match s.tab {
+            .Context => s.context_took(c),
+            .Yoke => s.yoke_took(c),
+            _ => false,
+        }
+        if !taken { s.take(c) }
+    }
+    s.settle_keeping()
+    s.grant(mut out)
+}
+
+priv fn address(text: str) -> bool { text.starts_with("https://") || text.starts_with("http://") || text.starts_with("mailto:") }
+
+priv fn State.take(mut s: State, c: prism.Change) {
+    match c.value {
+        .Tab(word) => s.opened(word),
+        .News(news) => s.hear_from(c.key, news),
+        .Pressed => s.act(c.key, pressed()),
+        .Closed => s.act("escape", pressed()),
+        .Text(text) => s.act(c.key, .Text(text.clone())),
+        .Pick(to) => if address(to) { s.wish(.OpenAddress { address: to.clone() }) } else { s.act("${c.key}-$to", pressed()) },
+        .Count(n) => if c.key == "parallel" { s.act(c.key, .Step(n - s.team.parallel.to_i64())) },
+        .Drag(d) => {
+            let phase: DragPhase = match d.phase {
+                .Start => .Down,
+                .Move => .Move,
+                .End | .Cancel => .Up,
+            }
+            s.act(c.key, .Drag { phase, x: if d.w > 0.0 { (d.x / d.w).to_f64() } else { 0.0 }, cancelled: d.phase is .Cancel })
+        }
+        _ => {}
+    }
+}
+
+priv fn State.opened(mut s: State, word: str) {
+    if !s.begun {
+        s.begun = true
+        if s.once { s.fill() } else { s.open() }
+    }
+    let .Some(tab) = tab_named(word) else { return }
+    s.told = tab
+    if tab != s.tab { s.go(tab) }
+}
+
+priv fn State.runs(s: State, tag: u64) -> bool {
+    for w in s.waits { if w.tag == tag { return w.want is .Start | .Leave } }
+    false
+}
+
+priv fn State.hear_from(mut s: State, from: str, news: prism.News) {
+    if news is .Chosen(folder) {
+        if folder is .Some(path) { s.act(from, .Text(path.clone())) }
+        return
+    }
+    let number: Option<u64> = try std.num.parse_u64(from)
+    let .Some(tag) = number else {
+        if from != s.opening { return }
+        for w in s.waits { if w.want is .OpenFile { return s.hear(.Unopened(w.tag)) } }
+        return
+    }
+    let runs = s.runs(tag)
+    s.hear(match news {
+        .Reply(text) => .Reply { tag, text: text.clone() },
+        .Ended { code, err, .. } => .Ran { tag, status: code, errors: err.clone() },
+        .Due => .Woke(tag),
+        .Late => if runs { .Ran { tag, status: -1, errors: "Body did not start within a minute." } } else { .Away(tag) },
+        _ => if runs { .Ran { tag, status: -1, errors: "Body’s command is not on this machine." } } else { .Away(tag) },
+    })
+}
+
+priv fn State.grant(mut s: State, mut out: Vec<prism.Wish>) {
+    if s.tab != s.told {
+        s.told = s.tab
+        out.push(.Tab(s.tab.word()))
+    }
+    for e in s.take_errands() {
+        out.push(match e {
+            .Ask { tag, socket, line, limit_ms } => .Send { tag: "$tag", path: socket.clone(), line: line.clone(), within_ms: limit_ms },
+            .Run { tag, program, args, limit_ms } => .Run { tag: "$tag", program: program.clone(), args: args.clone(), within_ms: limit_ms, stays: true },
+            .Wake { tag, after_ms } => .Wake { tag: "$tag", after_ms },
+        })
+    }
+    for w in s.take_wishes() {
+        match w {
+            .Focus { key, .. } => out.push(.Focus(key.clone())),
+            .Reveal { key } => out.push(.Reveal(key.clone())),
+            .ScrollTop => out.push(.Top),
+            .ScrollBack => out.push(.Back),
+            .Copy { text } => out.push(.Copy(text.clone())),
+            .OpenFile { path, .. } => {
+                s.opening = path.clone()
+                out.push(.Open(path.clone()))
+            }
+            .OpenAddress { address } => out.push(.Open(address.clone())),
+            .ChooseFolder { key } => out.push(.Folder { tag: key.clone() }),
+            .Show => out.push(.Show),
+            .Quit => out.push(.Quit),
+        }
+    }
+}

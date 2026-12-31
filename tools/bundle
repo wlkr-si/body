@@ -1,13 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PATH="$HOME/.cargo/bin:$PATH"
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
-jobs=${BODY_JOBS:-4}
+pin() { sed -n 's/.*toolchain: "\([0-9.]*\)".*/\1/p' "$1/workspace.blood"; }
 mkdir -p build
+export BLOOD_TOOLCHAIN=$(pin .)
 blood pkg fetch
 blood build body.cli.main --opt 3 -o build/body
 if [ "$(uname)" = Linux ]; then
+  export PATH="$HOME/.cargo/bin:$PATH"
+  version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
+  jobs=${BODY_JOBS:-4}
   app=build/Body
   if [ "${1:-}" != "--core" ] || [ ! -x "$app/bin/body-window" ]; then
     (cd app && nice -n 10 cargo build --release --locked -j "$jobs")
@@ -20,18 +22,27 @@ if [ "$(uname)" = Linux ]; then
   exit
 fi
 app=build/Body.app
-window=${CARGO_TARGET_DIR:-app/target}/release/Body
-if [ "${1:-}" = "--core" ] && [ -x "$app/Contents/MacOS/Body" ]; then
-  window=build/window
-  cp "$app/Contents/MacOS/Body" "$window"
+window=build/window
+version=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' window/main.blood)
+[ -n "$version" ]
+BLOOD_TOOLCHAIN=$(pin window)
+cd window
+blood pkg fetch
+fonts=$(blood pkg info "$(tr -d '\n' <package.blood | sed 's/.*deps: \[ *Dep { *name: "\([^"]*\)".*/\1/')" | sed -n 's/^  cached: //p')/fonts
+ls "$fonts"/*.ttf >/dev/null 2>&1 || { echo "The window's first package in window/package.blood has no fonts, so the app cannot be built." >&2; exit 1; }
+if [ "${1:-}" = "--core" ] && [ -x "../$app/Contents/MacOS/Body" ] && [ -f "../$app/Contents/Resources/Body.png" ]; then
+  cp "../$app/Contents/MacOS/Body" "../$window"
 else
-  (cd app && nice -n 10 cargo build --release --locked -j "$jobs")
+  nice -n 10 blood build body.window.main --opt 3 -o "../$window"
 fi
+cd ..
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$window" "$app/Contents/MacOS/Body"
 cp build/body "$app/Contents/Helpers/body"
 cp app/assets/Body.icns app/assets/Assets.car "$app/Contents/Resources/"
+install -m 644 "$fonts"/* "$app/Contents/Resources/"
+sips -s format png -Z 256 app/assets/Body.icns --out "$app/Contents/Resources/Body.png" >/dev/null
 cp LICENSE THIRD_PARTY_NOTICES.md skills/body/SKILL.md "$app/Contents/Resources/"
 sed "s/@VERSION@/$version/g" app/Info.plist > "$app/Contents/Info.plist"
 plutil -lint -s "$app/Contents/Info.plist"

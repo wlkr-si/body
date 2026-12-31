@@ -34,12 +34,12 @@ Measured on 23 December 2026 on an M1 Max with 64 GB, macOS 27.3, Body 0.1.0 as 
 
 ## Looking at the app without a window
 
-Three runs of each, including starting and ending a hidden copy of the app, with a load average near 29.
+The middle of seven runs of each on 30 December 2026, with Prism macOS as the window and a load average between 7 and 20. The home was the one in `examples/home` with a few more rules and a Yoke team. On Omarchy the figures are further down.
 
 | Command | Time |
 | --- | --- |
-| `body shot --tree` | 0.12 to 0.18 s |
-| `body shot out.png --page context` | 0.23 to 0.26 s |
+| `body shot --tree` | 0.33 s |
+| `body shot out.png --page context` | 0.23 s |
 
 ## At rest
 
@@ -50,7 +50,10 @@ One agent turned on and no scripts.
 | Resident memory footprint | 6 MB |
 | Resident processor time | 0.16 seconds in 2 minutes, 0.13% of one core |
 | `body` on disk | 6.0 MB |
-| Body.app on disk | 42 MB |
+| Body.app on disk, with Prism macOS | 13 MB |
+| The Mac window's memory, drawn without a screen | 38 MB |
+| The Mac window's processor time while shown, drawn without a screen | 0.1 seconds in 60 seconds |
+| The same with only the figure | Nothing measurable in 60 seconds |
 
 Memory is `phys_footprint` from `footprint`. Processor time is the difference between two readings of `ps -o time`.
 

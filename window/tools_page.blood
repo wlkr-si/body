@@ -1,0 +1,115 @@
+namespace body.window
+
+pub struct Helper {
+    pub name: str
+    pub line: str
+    pub live: bool
+    pub more: Vec<str>
+    pub button: Option<Button>
+}
+
+@derive(Copy, Eq)
+pub enum Linked { On, Off, Absent }
+
+pub struct Cell {
+    pub state: Linked
+    pub label: str
+}
+
+pub struct ServerRow {
+    pub key: str
+    pub name: str
+    pub cells: Vec<Cell>
+}
+
+pub struct ToolRow {
+    pub name: str
+    pub version: str
+}
+
+pub struct ToolGroup {
+    pub name: str
+    pub tools: Vec<ToolRow>
+}
+
+pub struct ToolsPage {
+    pub executor: Helper
+    pub yoke: Helper
+    pub agents: Vec<str>
+    pub servers: Vec<ServerRow>
+    pub no_servers: str
+    pub groups: Vec<ToolGroup>
+    pub no_tools: str
+}
+
+priv fn untold(s: State, topic: Topic) -> str { if s.misses(topic) { TRYING.clone() } else { "" } }
+
+priv fn unknown_helper(name: str, line: str) -> Helper { Helper { name: name.clone(), line: line.clone(), live: false, more: [], button: .None } }
+
+priv fn executor_helper(executor: Executor) -> Helper {
+    let said = if executor.running {
+        if executor.apps.is_empty() { "Running at ${executor.endpoint}. No apps yet." } else { "Running with ${std.text.join(executor.apps, ", ")}." }
+    } else if executor.installed { "Installed, but not running." } else { "Not installed on this machine." }
+    let button: Option<Button> = if executor.installed || executor.running { .None } else { .Some(Button { key: "executor", label: "Get Executor" }) }
+    Helper { name: "Executor", line: said, live: executor.running, more: [], button }
+}
+
+priv fn yoke_helper(yoke: Lineup) -> Helper {
+    let crew: Vec<str> = []
+    for tier in every_tier() {
+        let names: Vec<str> = [w.label.clone() for w in yoke.workers if w.tier == tier.id()]
+        if !names.is_empty() { crew.push("${tier.id()}: ${std.text.join(names, ", ")}") }
+    }
+    let line = "No team yet."
+    if yoke.installed {
+        let leads: Vec<str> = [o.label.clone() for o in yoke.orchestrators]
+        line = "${yoke.parallel} workers at once, led by ${std.text.join(leads, ", ")}."
+    }
+    Helper { name: "Yoke", line, live: yoke.installed, more: crew, button: .None }
+}
+
+pub fn State.tools_page(s: State) -> ToolsPage {
+    let agents: Vec<str> = []
+    let names: Vec<str> = []
+    for a in s.links.agents {
+        if a.links.is_empty() { continue }
+        agents.push(a.name.clone())
+        for l in a.links { if !names.contains(l.name) { names.push(l.name.clone()) } }
+    }
+    names.sort_by() { a, b => std.text.cmp(a, b) }
+    let servers: Vec<ServerRow> = []
+    for name in names {
+        let cells: Vec<Cell> = []
+        for a in s.links.agents {
+            if a.links.is_empty() { continue }
+            let state = Linked.Absent
+            for l in a.links {
+                if l.name != name { continue }
+                state = if l.on { .On } else { .Off }
+                break
+            }
+            let said = match state {
+                .On => "on",
+                .Off => "off",
+                .Absent => "not set up",
+            }
+            cells.push(Cell { state, label: "$name in ${a.name}: $said" })
+        }
+        servers.push(ServerRow { key: "server-$name", name: name.clone(), cells })
+    }
+    let groups: Vec<ToolGroup> = []
+    let every: [(str, str); 4] = [("languages", "Languages"), ("build", "Build"), ("services", "Services"), ("agents", "Agents")]
+    for group in every {
+        let tools: Vec<ToolRow> = [ToolRow { name: t.name.clone(), version: t.version.clone() } for t in s.stack.tools if t.group == group.0]
+        groups.push(ToolGroup { name: group.1.clone(), tools })
+    }
+    let no_tools = if s.stack.tools.is_empty() { untold(s, .Stack) } else { "" }
+    if !s.linked {
+        let line = untold(s, .Links)
+        return ToolsPage { executor: unknown_helper("Executor", line), yoke: unknown_helper("Yoke", line), agents, servers, no_servers: line, groups, no_tools }
+    }
+    ToolsPage {
+        executor: executor_helper(s.links.executor), yoke: yoke_helper(s.links.yoke), agents, servers,
+        no_servers: "No agent on this machine has an MCP server.", groups, no_tools,
+    }
+}

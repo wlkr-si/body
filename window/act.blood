@@ -1,0 +1,293 @@
+namespace body.window
+
+priv const EXECUTOR: str = "https://executor.sh"
+
+pub struct Chord {
+    pub chord: str
+    pub key: str
+    pub name: str
+}
+
+pub fn State.chords(s: State) -> Vec<Chord> {
+    let out: Vec<Chord> = []
+    if s.tab == .Context && !s.rules.sheet.open { out.push(Chord { chord: "cmd+n", key: "new-rule", name: "New rule" }) }
+    if (s.tab == .Context && s.rules.sheet.open && s.rules.sheet.item.editable) || (s.tab == .Yoke && s.team.loaded) { out.push(Chord { chord: "cmd+s", key: "save", name: "Save" }) }
+    out
+}
+
+pub fn State.act(mut s: State, key: str, value: Value) {
+    match value {
+        .Press { keys } => s.press(key, keys),
+        .Text { text } => s.typed(key, text),
+        .Step { by } => s.stepped(key, by),
+        .Limit { top } => s.limited(key, top),
+        .Set { to } => s.set_to(key, to),
+        .Drag { phase, x, cancelled } => {
+            if phase == .Up {
+                if s.team.hold is .Some(hold) { s.drag_effort(hold.id, phase, x, cancelled) }
+            } else if s.member_part(key) is .Some((id, part)) { if part == "-effort" { s.drag_effort(id, phase, x, cancelled) } }
+        }
+        .Point { x } => s.hovered(key, x),
+    }
+}
+
+pub fn State.press(mut s: State, key: str, keys: bool) {
+    if key == "escape" { return s.escape(keys) }
+    for tab in every_tab() { if tab.key() == key { return s.go(tab) } }
+    let every = spans()
+    for i in 0..every.len() {
+        if every[i].key != key { continue }
+        s.span = i
+        return s.wake()
+    }
+    match key {
+        "start" => if !s.starting { s.start() },
+        "undo" => s.undo(),
+        "dismiss" => s.notice = .None,
+        _ => match s.tab {
+            .Now => {}
+            .Fleet => s.press_fleet(key),
+            .Tools => if key == "executor" { s.wish(.OpenAddress { address: EXECUTOR.clone() }) },
+            .Context => s.press_context(key, keys),
+            .Yoke => s.press_yoke(key, keys),
+        },
+    }
+}
+
+pub fn State.escape(mut s: State, keys: bool) {
+    if s.tab == .Yoke && s.team.hold is .Some(hold) { return s.drag_effort(hold.id, .Up, 0.0, true) }
+    if s.tab == .Yoke && s.team.search.open {
+        let anchor = s.team.anchor()
+        s.team.search = Search {}
+        return s.focus(anchor, true)
+    }
+    if s.tab == .Yoke && s.team.menu is .Some(id) {
+        s.team.menu = .None
+        let back = s.team.key(id)
+        return s.focus("$back-more", keys)
+    }
+    if s.tab == .Context && s.rules.sheet.open { return s.leave(keys) }
+    s.notice = .None
+}
+
+pub fn State.press_fleet(mut s: State, key: str) {
+    if key == "refresh" { return s.refresh() }
+    for m in s.sharing.machines {
+        if m.asking && key == "accept-${m.name}" {
+            let name = m.name.clone()
+            return s.accept(name)
+        }
+    }
+}
+
+pub fn State.press_context(mut s: State, key: str, keys: bool) {
+    if s.rules.sheet.open { return s.press_sheet(key, keys) }
+    match key {
+        "view-loads" => {
+            s.copied = false
+            s.rules.sees = false
+        }
+        "view-sees" => {
+            s.copied = false
+            s.rules.sees = true
+            s.brief()
+        }
+        "new-rule" => s.compose(),
+        "mend" => s.mend(),
+        "folder" => s.wish(.ChooseFolder { key: "folder" }),
+        "copy" => {
+            if !s.rules.sees { return }
+            let .Some(briefing) = s.briefing else { return }
+            let text = briefing.text.clone()
+            s.copy_words(text)
+        }
+        _ => s.press_entry(key, keys),
+    }
+}
+
+pub fn State.press_entry(mut s: State, key: str, keys: bool) {
+    if s.rules.sees || !s.rules.listed { return }
+    for item in s.rules.shelf.items {
+        if item.id == key {
+            let id = item.id.clone()
+            return s.show_entry(id, keys)
+        }
+    }
+    for item in s.rules.shelf.items {
+        for option in load_options(item) {
+            if key != "load-${item.id}-${option.id}" { continue }
+            let id = item.id.clone()
+            return s.choose_load(id, option.id)
+        }
+    }
+}
+
+pub fn State.copy_words(mut s: State, text: str) {
+    s.wish(.Copy { text: text.clone() })
+    s.copied = true
+}
+
+pub fn State.press_sheet(mut s: State, key: str, keys: bool) {
+    match key {
+        "save" => s.save_words(keys),
+        "cancel" | "close" => s.leave(keys),
+        "stay" => s.stay(),
+        "discard" => s.discard_words(keys),
+        "mine" => s.keep_words(keys),
+        "theirs" => s.take_words(),
+        "trash" => if s.rules.sheet.item.editable && s.rules.sheet.titled() && !s.rules.sheet.fresh() && s.rules.sheet.asking == .Nothing { s.drop_rule(keys) },
+        "copy" => {
+            if s.rules.sheet.item.editable { return }
+            let text = s.rules.sheet.text.clone()
+            s.copy_words(text)
+        }
+        "open" => {
+            if s.rules.sheet.item.path.is_empty() || s.rules.sheet.item.kind == "part" { return }
+            s.tags += 1
+            s.waits.retain { w => !(w.want is .OpenFile) }
+            s.waits.push(Waiting { tag: s.tags, want: .OpenFile })
+            let path = s.setup.whole_path(s.rules.sheet.item.path)
+            s.wish(.OpenFile { tag: s.tags, path })
+        }
+        _ => {}
+    }
+}
+
+pub fn TeamDesk.member_keys(desk: TeamDesk) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    for e in desk.orchestrators { out.push((e.id, desk.key(e.id))) }
+    for e in desk.workers { out.push((e.id, desk.key(e.id))) }
+    out
+}
+
+priv const PARTS: [str; 11] = ["-more", "-up", "-down", "-remove", "-note", "-effort", "-effort-min", "-effort-max", "-tier-top", "-tier-middle", "-tier-low"]
+
+pub fn State.member_part(s: State, key: str) -> Option<(u64, str)> {
+    if s.tab != .Yoke || !s.team.loaded { return .None }
+    let all = s.team.member_keys()
+    for member in all { if member.1 == key { return .Some((member.0, "")) } }
+    for member in all {
+        for part in PARTS { if key == "${member.1}$part" { return .Some((member.0, part.clone())) } }
+        let speed = "${member.1}-speed-"
+        if key.starts_with(speed) { return .Some((member.0, "-speed-${key[speed.len()..]}")) }
+    }
+    .None
+}
+
+pub fn State.press_yoke(mut s: State, key: str, keys: bool) {
+    if key == "again" { return s.open_team() }
+    if !s.team.loaded { return }
+    match key {
+        "start-team" => s.browse(.Start),
+        "add-orchestrators" => s.browse(.Add { layer: .Orchestrators, tier: .None }),
+        "parallel-fewer" => s.count_workers(-1),
+        "parallel-more" => s.count_workers(1),
+        "discard" | "use-theirs" => s.reread(false),
+        "keep-mine" => if s.team.phase is .Conflict { s.reread(true) },
+        "save" => s.save_team(),
+        _ => s.press_member(key, keys),
+    }
+}
+
+pub fn State.press_member(mut s: State, key: str, keys: bool) {
+    for tier in every_tier() { if key == "add-${tier.id()}" { return s.browse(.Add { layer: .Workers, tier: .Some(tier) }) } }
+    if s.team.search.open {
+        for c in s.team.flat_choices() {
+            if key == "models-option-${choice_slug(c.provider, c.model)}" {
+                let provider = c.provider.clone()
+                let model = c.model.clone()
+                return s.choose_model(provider, model, keys)
+            }
+        }
+        if key == "model-search" {
+            let flat = s.team.flat_choices()
+            let .Some(at) = s.team.pointed(flat) else { return }
+            let provider = flat[at].provider.clone()
+            let model = flat[at].model.clone()
+            return s.choose_model(provider, model, keys)
+        }
+    }
+    let .Some((id, part)) = s.member_part(key) else { return }
+    match part {
+        "" => s.browse(.Swap { id }),
+        "-more" => s.member_menu(id, keys),
+        "-up" => s.shift(id, -1),
+        "-down" => s.shift(id, 1),
+        "-remove" => s.remove_member(id, keys),
+        _ => {
+            for tier in every_tier() { if part == "-tier-${tier.id()}" { return s.retier(id, tier, keys) } }
+            if part.starts_with("-speed-") { s.set_speed(id, part[7..]) }
+        }
+    }
+}
+
+pub fn State.set_speed(mut s: State, id: u64, word: str) {
+    let .Some(entry) = s.team.entry(id) else { return }
+    let .Some(model) = s.team.catalog.find(entry.pick.provider, entry.pick.model) else { return }
+    let .Some(speed) = model.speed_knob() else { return }
+    for v in speed.values {
+        if value_word(v) != word { continue }
+        entry.pick.set_option(speed.id, v)
+        s.team.keep(move entry)
+        s.team.touched()
+        return
+    }
+}
+
+pub fn State.typed(mut s: State, key: str, text: str) {
+    match key {
+        "needs" => {
+            s.needs = one_line(text)
+            s.place()
+        }
+        "folder" => {
+            s.folder = text.clone()
+            s.brief()
+        }
+        "rule-title" => if s.rules.sheet.open && !s.rules.sheet.locked() { s.rules.sheet.title = one_line(text) },
+        "rule-text" => if s.rules.sheet.open && !s.rules.sheet.locked() && s.rules.sheet.item.editable { s.rules.sheet.text = text.clone() },
+        "model-search" => s.seek(text),
+        _ => if s.member_part(key) is .Some((id, part)) { if part == "-note" { s.set_note(id, text) } },
+    }
+}
+
+pub fn State.stepped(mut s: State, key: str, by: i64) {
+    if key == "parallel" { return s.count_workers(by) }
+    if key == "model-search" { return s.step_choice(by) }
+    let .Some((id, part)) = s.member_part(key) else { return }
+    if part == "-effort-min" { s.move_end(id, .Min, .Step { by }) }
+    if part == "-effort-max" { s.move_end(id, .Max, .Step { by }) }
+}
+
+pub fn State.limited(mut s: State, key: str, top: bool) {
+    if key == "model-search" { return s.edge_choice(top) }
+    let .Some((id, part)) = s.member_part(key) else { return }
+    if part == "-effort-min" { s.move_end(id, .Min, .Limit { top }) }
+    if part == "-effort-max" { s.move_end(id, .Max, .Limit { top }) }
+}
+
+pub fn State.set_to(mut s: State, key: str, to: f64) {
+    let .Some((id, part)) = s.member_part(key) else { return }
+    if part == "-effort-min" { s.move_end(id, .Min, .Set { to }) }
+    if part == "-effort-max" { s.move_end(id, .Max, .Set { to }) }
+}
+
+pub fn State.hovered(mut s: State, key: str, x: Option<f64>) {
+    let option = "models-option-"
+    if key.starts_with(option) {
+        if x is .Some(_) { s.point_at(key[option.len()..]) }
+        return
+    }
+    if s.member_part(key) is .Some((id, part)) { if part == "-effort" { s.aim_at(id, x) } }
+}
+
+pub fn TeamDesk.anchor(desk: TeamDesk) -> str {
+    match desk.search.spot {
+        .Start => "start-team",
+        .Add { tier, .. } => match tier {
+            .None => "add-orchestrators",
+            .Some(t) => "add-${t.id()}",
+        },
+        .Swap { id } => desk.key(id),
+    }
+}

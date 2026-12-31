@@ -1,0 +1,68 @@
+namespace body.window
+
+fn reader_view(page: ReaderPage) -> prism.Page {
+    let parts: Vec<prism.Part> = []
+    if page.open is .Some(b) { parts.push(pressable(b)) }
+    parts.push(pressable(page.close))
+    parts.push(pressable(page.copy))
+    parts.push(prism.Part.reader("words", page.title.clone(), page.text))
+    prism.Page { parts, wide: true }
+}
+
+fn draw_reader(page: ReaderPage, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    let wide = column_of(p)
+    let pen = p.within(wide)
+    v.col("reading", ui.Box { w: .Fixed { pt: wide }, gap: q.space_4 }) { mut v =>
+        v.col("head", ui.Box { gap: q.space_2 }) { mut v =>
+            let large = ui.Style { font: ui.Font { line_height: line_of(q.text_2xl, p), ..prism.font(prism.SEMIBOLD, q.text_2xl) }, color: .Some(q.content_primary) }
+            prism.wraps(pen, "name", page.title, .Fill, large, mut v)
+            v.describe_heading()
+            if !page.facts.is_empty() {
+                wrapped(p, "facts", page.facts, q.text_sm, p.theme.soft(p.under), mut v)
+            }
+        }
+        v.row("acts", ui.Box { gap: q.space_2 }) { mut v =>
+            if page.open is .Some(b) { press(b, true, pen, mut v) }
+            press(page.close, true, pen, mut v)
+            press(page.copy, true, pen, mut v)
+        }
+        if !page.trouble.is_empty() { alert("trouble", page.trouble, q.text_md, pen, mut v) }
+        prism.reader(pen, "words", mut v)
+    }
+}
+
+fn editor_view(page: EditorPage, seen: bool) -> prism.Page {
+    let parts: Vec<prism.Part> = []
+    if page.titled { parts.push(prism.Part.new(page.title_key.clone(), "Title")) }
+    parts.push(prism.Part.editor(page.text_key.clone(), page.text_label.clone(), page.text).with_hint(page.hint.clone()).locked(page.locked))
+    if seen {
+        for b in page.buttons { parts.push(pressable(b)) }
+        if page.trash is .Some(b) { parts.push(pressable(b)) }
+    }
+    prism.Page { parts, wide: true, fills: true }
+}
+
+fn draw_editor(page: EditorPage, may_start: bool, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    let wide = column_of(p)
+    let pen = p.within(wide)
+    v.col("writing", ui.Box { w: .Fixed { pt: wide }, h: .Fill, gap: q.space_3 }) { mut v =>
+        if page.titled {
+            prism.field(pen, prism.Entry { key: page.title_key.clone(), label: "Title", text: page.title.clone(), hint: page.title_hint.clone() }, mut v)
+        } else {
+            v.row("who", ui.Box { h: .Fixed { pt: q.control_h_lg }, align: .Center }) { mut v =>
+                prism.line(pen, "name", page.heading, prism.words(prism.SEMIBOLD, q.text_lg, q.content_primary), mut v)
+                v.describe_heading()
+            }
+        }
+        v.col("paper", ui.Box { w: .Fill, h: .Fill }) { mut v => prism.editor(pen, page.text_key, mut v) }
+        v.row("foot", ui.Box { align: .Center, gap: q.space_2 }) { mut v =>
+            for b in page.buttons { press(b, b.key != "start" || may_start, pen, mut v) }
+            v.col("saying", ui.Box { w: .Fill, pad: ui.Insets.xy(q.space_2, 0.0) }) { mut v =>
+                if !page.say.is_empty() { alert("say", page.say, q.text_sm, pen, mut v) }
+            }
+            if page.trash is .Some(b) { press(b, true, pen, mut v) }
+        }
+    }
+}

@@ -1,0 +1,373 @@
+namespace body.window
+
+pub const ME: str = "me"
+priv const HIDDEN: str = "[hidden]"
+priv const HIDDEN_WHY: str = "Part of this is hidden here, so change it in the file itself."
+
+@derive(Copy, Eq)
+pub enum Asking { Nothing, Leave, Drop, Clash }
+
+pub struct Version {
+    pub title: str = ""
+    pub text: str = ""
+    pub mark: str = ""
+}
+
+pub struct Sheet {
+    pub open: bool = false
+    pub item: Item = Item {}
+    pub title: str = ""
+    pub text: str = ""
+    pub rev: u64 = 0
+    pub ready: bool = false
+    pub saving: bool = false
+    pub asking: Asking = .Nothing
+    pub trouble: str = ""
+    pub first: Version = Version {}
+    pub theirs: Version = Version {}
+}
+
+pub struct Desk {
+    pub sees: bool = false
+    pub listed: bool = false
+    pub shelf: ShelfList = ShelfList {}
+    pub keepers: Option<Vec<Keeper>> = .None
+    pub trouble: str = ""
+    pub sheet: Sheet = Sheet {}
+    pub mending: bool = false
+    pub held: Map<str, str> = Map.new()
+    pub turn: u64 = 0
+    pub next: Option<str> = .None
+    pub revs: u64 = 0
+}
+
+pub fn Sheet.fresh(sheet: Sheet) -> bool { sheet.item.id.is_empty() }
+
+pub fn Sheet.titled(sheet: Sheet) -> bool { sheet.item.kind == "rule" }
+
+pub fn Sheet.locked(sheet: Sheet) -> bool { !sheet.ready || sheet.saving || sheet.asking != .Nothing }
+
+pub fn Sheet.renamed(sheet: Sheet) -> bool { sheet.titled() && sheet.title != sheet.first.title }
+
+pub fn Sheet.changed(sheet: Sheet) -> bool { sheet.item.editable && sheet.ready && (sheet.renamed() || sheet.text != sheet.first.text) }
+
+pub fn Desk.place_of(rules: Desk, id: str) -> Option<u64> {
+    if !rules.listed { return .None }
+    for i in 0..rules.shelf.items.len() { if rules.shelf.items[i].id == id { return .Some(i) } }
+    .None
+}
+
+pub fn State.show_version(mut s: State) {
+    s.rules.revs += 1
+    s.rules.sheet.rev = s.rules.revs
+    s.rules.sheet.title = s.rules.sheet.first.title.clone()
+    s.rules.sheet.text = s.rules.sheet.first.text.clone()
+}
+
+pub fn State.fill_sheet(mut s: State, move version: Version) {
+    if s.rules.sheet.item.editable && version.text.contains(HIDDEN) {
+        s.rules.sheet.item.editable = false
+        s.rules.sheet.trouble = HIDDEN_WHY.clone()
+    }
+    s.rules.sheet.first = version
+    s.show_version()
+    s.rules.sheet.ready = true
+}
+
+pub fn State.take_shelf(mut s: State, move shelf: ShelfList) {
+    for item in mut shelf.items {
+        if !s.rules.held.contains(item.id) { continue }
+        if s.rules.place_of(item.id) is .Some(at) { item.load = s.rules.shelf.items[at].load.clone() }
+    }
+    s.rules.trouble = ""
+    s.rules.shelf = shelf
+    s.rules.listed = true
+}
+
+pub fn State.open_rules(mut s: State) {
+    s.rules.turn += 1
+    s.ask_about(.Rules)
+    s.ask_about(.Keepers)
+    if s.rules.sheet.open && !s.rules.sheet.ready { s.load_sheet() }
+}
+
+pub fn State.rules_landed(mut s: State, turn: u64, news: News) {
+    if s.rules.turn != turn { return }
+    match try s.told<ShelfList>(news, .Rules) {
+        .Ok(shelf) => {
+            s.take_shelf(shelf.clone())
+            if std.mem.take(mut s.rules.next) is .Some(id) { s.back_to(id, false) }
+        }
+        .Err(e) => s.rules.trouble = if e is .Said { why } { why.clone() } else { TRYING.clone() },
+    }
+}
+
+pub fn State.choose_load(mut s: State, id: str, load: str) {
+    let .Some(at) = s.rules.place_of(id) else { return }
+    if s.rules.shelf.items[at].load == load { return }
+    let was = std.mem.replace(mut s.rules.shelf.items[at].load, load.clone())
+    if !s.rules.held.contains(id) {
+        s.rules.held.insert(id.clone(), was)
+        s.send_load(id)
+    }
+}
+
+pub fn State.send_load(mut s: State, id: str) {
+    let .Some(at) = s.rules.place_of(id) else {
+        let _ = s.rules.held.remove(id)
+        return
+    }
+    let sent = s.rules.shelf.items[at].load.clone()
+    let line = load_line(id, sent, s.rules.shelf.items[at].projects)
+    s.ask(line, .Load { id: id.clone(), sent })
+}
+
+pub fn State.load_landed(mut s: State, id: str, sent: str, news: News) {
+    match try answered<std.json.Value>(news) {
+        .Ok(_) => {
+            if s.rules.place_of(id) is .Some(at) {
+                if s.rules.shelf.items[at].load != sent {
+                    s.rules.held.insert(id.clone(), sent.clone())
+                    return s.send_load(id)
+                }
+            }
+            let _ = s.rules.held.remove(id)
+            s.open_rules()
+        }
+        .Err(e) => {
+            let was = s.rules.held.remove(id)
+            if s.rules.place_of(id) is .Some(at) { if was is .Some(load) { s.rules.shelf.items[at].load = load.clone() } }
+            s.say(e.words())
+            if e is .Away { s.open_rules() }
+        }
+    }
+}
+
+pub fn State.mend(mut s: State) {
+    if s.rules.mending { return }
+    s.rules.mending = true
+    s.ask(simple_line("publish"), .Publish)
+}
+
+pub fn State.fetch(mut s: State, move job: FetchJob) {
+    if job.editable { s.ask(simple_line("rules"), .FetchMark { job }) } else { s.fetch_text(move job, "") }
+}
+
+pub fn State.fetch_text(mut s: State, move job: FetchJob, mark: str) {
+    let line = if job.id == ME { simple_line("me") } else { id_line("read", job.id) }
+    s.ask(line, .FetchText { job, mark: mark.clone() })
+}
+
+pub fn State.mark_landed(mut s: State, move job: FetchJob, news: News) {
+    match try answered<ShelfList>(news) {
+        .Ok(shelf) => {
+            let mark = ""
+            for item in shelf.items {
+                if item.id == job.id {
+                    mark = item.mark.clone()
+                    break
+                }
+            }
+            s.fetch_text(move job, mark)
+        }
+        .Err(e) => s.fetch_failed(job, e.clone()),
+    }
+}
+
+pub fn State.text_landed(mut s: State, job: FetchJob, mark: str, news: News) {
+    if job.id == ME {
+        match try answered<Me>(news) {
+            .Ok(me) => s.fetched(job, Version { title: job.title.clone(), text: trimmed_end(me.text), mark: mark.clone() })
+            .Err(e) => s.fetch_failed(job, e.clone()),
+        }
+        return
+    }
+    match try answered<PageText>(news) {
+        .Ok(page) => s.fetched(job, Version { title: page.title.clone(), text: trimmed_end(page.text), mark: mark.clone() })
+        .Err(e) => s.fetch_failed(job, e.clone()),
+    }
+}
+
+pub fn State.fetched(mut s: State, job: FetchJob, move version: Version) {
+    if job.clash {
+        if !s.rules.sheet.open { return }
+        s.rules.sheet.saving = false
+        s.rules.sheet.theirs = version
+        s.rules.sheet.asking = .Clash
+        return
+    }
+    if !s.rules.sheet.open || s.rules.sheet.item.id != job.id || s.rules.sheet.ready { return }
+    s.found(.Sheet)
+    s.rules.sheet.trouble = ""
+    s.fill_sheet(move version)
+}
+
+pub fn State.fetch_failed(mut s: State, job: FetchJob, why: Failed) {
+    if job.clash { return s.stuck(why) }
+    if !s.rules.sheet.open || s.rules.sheet.item.id != job.id || s.rules.sheet.ready { return }
+    s.rules.sheet.trouble = if why is .Said { why: said } { said.clone() } else { TRYING.clone() }
+    if why is .Away { s.miss(.Sheet) } else { s.found(.Sheet) }
+}
+
+pub fn State.load_sheet(mut s: State) {
+    s.trying(.Sheet)
+    if !s.rules.sheet.open || s.rules.sheet.ready { return s.found(.Sheet) }
+    let item = s.rules.sheet.item
+    s.fetch(FetchJob { id: item.id.clone(), title: item.title.clone(), editable: item.editable, clash: false })
+}
+
+pub fn State.begin(mut s: State, id: str) {
+    let item = if s.rules.place_of(id) is .Some(at) { s.rules.shelf.items[at].clone() } else {
+        Item { id: id.clone(), kind: ME.clone(), title: "Who you are", editable: id == ME }
+    }
+    s.notice = .None
+    s.copied = false
+    s.rules.sheet = Sheet { open: true, item }
+    s.load_sheet()
+}
+
+pub fn State.back_to(mut s: State, id: str, ring: bool) {
+    let key = if id.is_empty() { "new-rule" } else { id.clone() }
+    s.wish(.ScrollBack)
+    s.focus(key, ring)
+}
+
+pub fn State.show_entry(mut s: State, id: str, keys: bool) {
+    s.begin(id)
+    s.wish(.ScrollTop)
+    let editable = s.rules.sheet.open && s.rules.sheet.item.editable
+    s.focus(if editable { "rule-text" } else { "close" }, !editable && keys)
+}
+
+pub fn State.compose(mut s: State) {
+    s.notice = .None
+    s.rules.revs += 1
+    s.rules.sheet = Sheet { open: true, item: Item { kind: "rule", editable: true }, ready: true, rev: s.rules.revs }
+    s.wish(.ScrollTop)
+    s.focus("rule-title", false)
+}
+
+pub fn State.close_sheet(mut s: State, keys: bool) {
+    if !s.rules.sheet.open { return }
+    let id = s.rules.sheet.item.id.clone()
+    s.rules.sheet = Sheet {}
+    s.back_to(id, keys)
+}
+
+pub fn State.sheet_closed(mut s: State, id: str) {
+    s.rules.sheet = Sheet {}
+    s.rules.next = .Some(id.clone())
+    s.open_rules()
+}
+
+pub fn State.leave(mut s: State, keys: bool) {
+    if !s.rules.sheet.open || s.rules.sheet.saving { return }
+    if s.rules.sheet.asking != .Nothing { return s.stay() }
+    if s.rules.sheet.changed() {
+        s.rules.sheet.asking = .Leave
+        return s.focus("stay", keys)
+    }
+    s.close_sheet(keys)
+}
+
+pub fn State.stay(mut s: State) {
+    if !s.rules.sheet.open { return }
+    s.rules.sheet.asking = .Nothing
+    s.focus("rule-text", false)
+}
+
+pub fn State.discard_words(mut s: State, keys: bool) {
+    if !s.rules.sheet.open { return }
+    match s.rules.sheet.asking {
+        .Drop => s.bin(),
+        .Leave => s.close_sheet(keys),
+        _ => {}
+    }
+}
+
+pub fn State.drop_rule(mut s: State, keys: bool) {
+    if !s.rules.sheet.open { return }
+    if s.rules.sheet.changed() {
+        s.rules.sheet.asking = .Drop
+        return s.focus("stay", keys)
+    }
+    s.bin()
+}
+
+pub fn State.bin(mut s: State) {
+    if !s.rules.sheet.open || s.rules.sheet.saving { return }
+    s.rules.sheet.saving = true
+    s.rules.sheet.asking = .Nothing
+    s.ask(id_line("drop-rule", s.rules.sheet.item.id), .Drop { title: s.rules.sheet.item.title.clone() })
+}
+
+pub fn State.drop_landed(mut s: State, title: str, news: News) {
+    match try answered<Kept>(news) {
+        .Ok(kept) => {
+            s.notice = .Some(Notice { line: "Moved $title to the trash", undo: kept.old.clone() })
+            s.sheet_closed("")
+        }
+        .Err(e) => s.stuck(e.clone()),
+    }
+}
+
+pub fn State.stuck(mut s: State, why: Failed) {
+    if !s.rules.sheet.open { return }
+    s.rules.sheet.saving = false
+    s.rules.sheet.trouble = why.words()
+}
+
+pub fn State.save_words(mut s: State, keys: bool) {
+    if !s.rules.sheet.open || !s.rules.sheet.item.editable || s.rules.sheet.locked() { return }
+    if !s.rules.sheet.fresh() && !s.rules.sheet.changed() { return s.close_sheet(keys) }
+    if s.rules.sheet.titled() && trimmed(s.rules.sheet.title).is_empty() {
+        s.rules.sheet.trouble = "Give it a title first."
+        return s.focus("rule-title", false)
+    }
+    if trimmed(s.rules.sheet.text).is_empty() {
+        s.rules.sheet.trouble = "Write something first."
+        return s.focus("rule-text", false)
+    }
+    let fields: Vec<Field> = [field("ask", text_value("write-rule")), field("text", text_value(s.rules.sheet.text))]
+    if !s.rules.sheet.fresh() { fields.push(field("id", text_value(s.rules.sheet.item.id))) }
+    if s.rules.sheet.renamed() { fields.push(field("title", text_value(trimmed(s.rules.sheet.title)))) }
+    if !s.rules.sheet.first.mark.is_empty() { fields.push(field("mark", text_value(s.rules.sheet.first.mark))) }
+    s.rules.sheet.trouble = ""
+    s.rules.sheet.saving = true
+    let item = s.rules.sheet.item
+    let job = FetchJob { id: item.id.clone(), title: item.title.clone(), editable: item.editable, clash: true }
+    s.ask(object_value(move fields).encode(), .Write { job })
+}
+
+priv fn written(news: News) -> Option<Kept> fails { Failed } {
+    let .Reply { text, .. } = news else { fail Failed.Away }
+    let .Ok(reply) = try std.json.Value.parse(text) else { fail Failed.Away }
+    let .Some(why) = string_at(reply, "error") else { return .Some(read_answer<Kept>(text)?) }
+    if (string_at(reply, "code") ?? "") == "conflict" { return .None }
+    fail Failed.Said { why }
+}
+
+pub fn State.write_landed(mut s: State, move job: FetchJob, news: News) {
+    match try written(news) {
+        .Ok(found) => {
+            if found is .Some(kept) { s.sheet_closed(kept.id) } else { s.fetch(move job) }
+        }
+        .Err(e) => {
+            s.stuck(e.clone())
+        }
+    }
+}
+
+pub fn State.keep_words(mut s: State, keys: bool) {
+    if !s.rules.sheet.open || s.rules.sheet.asking != .Clash { return }
+    s.rules.sheet.first = std.mem.replace(mut s.rules.sheet.theirs, Version {})
+    s.rules.sheet.asking = .Nothing
+    s.save_words(keys)
+}
+
+pub fn State.take_words(mut s: State) {
+    if !s.rules.sheet.open || s.rules.sheet.asking != .Clash { return }
+    s.rules.sheet.first = std.mem.replace(mut s.rules.sheet.theirs, Version {})
+    s.show_version()
+    s.stay()
+}

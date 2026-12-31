@@ -1,0 +1,39 @@
+namespace body.window
+
+pub fn State.context_view(s: State) -> prism.Page {
+    match s.context_page(s.at) {
+        .Listed { page } => listed_view(page),
+        .Reader { page } => reader_view(page),
+        .Editor { page } => editor_view(page, s.tab == .Context),
+    }
+}
+
+pub fn State.context_over(_s: State) -> Option<prism.Over> { .None }
+
+pub fn State.context_took(mut s: State, c: prism.Change) -> bool {
+    if c.value is .Tab(word) && word != "context" { s.rules.sees = false }
+    false
+}
+
+pub fn State.draw_context(s: State, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    match s.context_page(s.at) {
+        .Listed { page } => draw_listed(page, p, mut v),
+        .Reader { page } => draw_reader(page, p, mut v),
+        .Editor { page } => draw_editor(page, !s.starting, p, mut v),
+    }
+}
+
+priv fn pressable(b: Button) -> prism.Part { prism.Part.new(b.key.clone(), b.label.clone()) }
+
+priv fn press(b: Button, ready: bool, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    prism.button(p, b.key, b.label, if b.strong { .Primary } else { .Secondary }, ready, mut v)
+}
+
+priv fn column_of(p: prism.Pen) -> f32 { std.num.min(p.room.w, p.theme.native.column_w) }
+
+priv fn line_of(size: f32, p: prism.Pen) -> f32 { std.f32.ceil(size * p.theme.native.line_box) }
+
+priv fn alert(name: str, words: str, size: f32, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    wrapped(p, name, words, size, p.theme.prism.content_primary, mut v)
+    v.describe_live_polite()
+}

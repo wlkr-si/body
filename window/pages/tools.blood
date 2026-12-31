@@ -1,0 +1,149 @@
+namespace body.window
+
+pub fn State.tools_view(s: State) -> prism.Page {
+    let page = s.tools_page()
+    let parts: Vec<prism.Part> = []
+    parts.push(prism.Part.new(page.executor.part_key(), page.executor.name.clone()))
+    if page.executor.button is .Some(b) { parts.push(prism.Part.new(b.key.clone(), b.label.clone())) }
+    parts.push(prism.Part.new("servers", "MCP servers").with_also("agents"))
+    for row in page.servers { parts.push(prism.Part.new(row.key.clone(), row.name.clone()).with_also("mcp server ${linked(page.agents, row, .On)}")) }
+    parts.push(prism.Part.new("installed", "Installed here").with_also("versions"))
+    for group in page.groups { for tool in group.tools { parts.push(prism.Part.new("tool-${tool.name}", tool.name.clone()).with_also("${group.name} ${tool.version}")) } }
+    prism.Page { parts, wide: true }
+}
+
+priv fn Helper.part_key(h: Helper) -> str { "about-${std.text.ascii_lower_str(h.name)}" }
+
+priv fn linked(agents: Vec<str>, row: ServerRow, state: Linked) -> str {
+    let named: Vec<str> = []
+    for i in 0..std.num.min(agents.len(), row.cells.len()) { if row.cells[i].state == state { named.push(agents[i].clone()) } }
+    std.text.join(named, ", ")
+}
+
+pub fn State.draw_tools(s: State, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    let page = s.tools_page()
+    v.col("tools", ui.Box { gap: q.space_8 }) { mut v =>
+        if grid_across(p, 2, 1) == 2 {
+            let half = grid_pen(p, 2, q.space_8)
+            v.row("helpers", ui.Box { align: .Start, gap: q.space_8 }) { mut v =>
+                draw_helper(page.executor, half, mut v)
+                draw_helper(page.yoke, half, mut v)
+            }
+        } else {
+            v.col("helpers", ui.Box { gap: q.space_4 }) { mut v =>
+                draw_helper(page.executor, p, mut v)
+                draw_helper(page.yoke, p, mut v)
+            }
+        }
+        v.col("linked", ui.Box { gap: q.space_1 }) { mut v =>
+            prism.heading(p, "servers", "MCP servers", mut v)
+            if page.servers.is_empty() { prism.paragraph(p, "none", page.no_servers, mut v) } else { v.col("table", ui.Box {}) { mut v => draw_servers(page, p, mut v) } }
+        }
+        v.col("kept", ui.Box { gap: q.space_2 }) { mut v =>
+            prism.heading(p, "installed", "Installed here", mut v)
+            if page.no_tools.is_empty() { draw_groups(page.groups, p, mut v) } else { prism.paragraph(p, "untold", page.no_tools, mut v) }
+        }
+    }
+}
+
+priv fn draw_helper(h: Helper, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    v.col("${h.part_key()}.box", ui.Box { w: .Fixed { pt: p.room.w }, gap: q.space_1 }) { mut v =>
+        v.row("name", ui.Box { align: .Center, gap: q.space_3 }) { mut v =>
+            marked(p, if h.live { .On } else { .Off }, q.control_h_sm, mut v)
+            prism.heading(p, h.part_key(), h.name, mut v)
+        }
+        prism.paragraph(p, "line", h.line, mut v)
+        for i in 0..h.more.len() { wrapped(p, "more.$i", h.more[i], q.text_sm, p.theme.soft(p.under), mut v) }
+        if h.button is .Some(b) {
+            v.spacer("gap", .Fill, .Fixed { pt: q.space_1 })
+            prism.button(p, b.key, b.label, .Secondary, true, mut v)
+        }
+    }
+}
+
+priv fn draw_servers(page: ToolsPage, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    let wide: Vec<f32> = [text_wide(p, a, prism.MEDIUM, q.text_sm, mut v) for a in page.agents]
+    let longest: f32 = 0.0
+    for row in page.servers { longest = std.num.max(longest, text_wide(p, row.name, prism.REGULAR, q.text_md, mut v)) }
+    let most: f32 = 0.0
+    let taken: f32 = 0.0
+    for w in wide {
+        most = std.num.max(most, w)
+        taken += w + q.space_4
+    }
+    let even = wide.len().to_f32() * (most + q.space_4)
+    if longest + even <= p.room.w {
+        for i in 0..wide.len() { wide[i] = most }
+        taken = even
+    }
+    let names = p.room.w - taken
+    if longest > names { return draw_server_words(page, p, mut v) }
+    v.row("heads", ui.Box { h: .Fixed { pt: q.control_h_md }, align: .Center, gap: q.space_4 }) { mut v =>
+        v.spacer("corner", .Fixed { pt: names }, .Hug)
+        for i in 0..page.agents.len() { prism.head(p, "agent.$i", page.agents[i], .Fixed { pt: wide[i] }, false, mut v) }
+    }
+    for row in page.servers {
+        v.row(row.key, ui.Box { h: .Fixed { pt: q.control_h_md }, align: .Center, gap: q.space_4 }) { mut v =>
+            prism.cell(p, "name", row.name, .Fixed { pt: names }, false, mut v)
+            for i in 0..row.cells.len() {
+                v.row_at("cell", i, ui.Box { w: .Fixed { pt: wide[i] }, align: .Center }) { mut v =>
+                    match row.cells[i].state {
+                        .On => prism.dot(p.theme, .On, mut v),
+                        .Off => prism.dot(p.theme, .Off, mut v),
+                        .Absent => {
+                            prism.cell(p, "none", "", .Fill, false, mut v)
+                            v.decorative()
+                        }
+                    }
+                }
+                v.describe_label(row.cells[i].label)
+            }
+        }
+    }
+}
+
+priv fn draw_server_words(page: ToolsPage, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    v.col("rows", ui.Box { gap: q.space_3 }) { mut v =>
+        for row in page.servers {
+            let on = linked(page.agents, row, .On)
+            let off = linked(page.agents, row, .Off)
+            let said: Vec<str> = []
+            if !on.is_empty() { said.push("On in $on.") }
+            if !off.is_empty() { said.push("Off in $off.") }
+            v.col(row.key, ui.Box { gap: q.space_0_5 }) { mut v =>
+                wrapped(p, "name", row.name, q.text_md, q.content_primary, mut v)
+                wrapped(p, "said", std.text.join(said, " "), q.text_sm, p.theme.soft(p.under), mut v)
+            }
+        }
+    }
+}
+
+priv fn draw_groups(groups: Vec<ToolGroup>, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let gap = p.theme.prism.space_6
+    let across = grid_across(p, groups.len(), 2)
+    let one = grid_pen(p, across, gap)
+    v.col("groups", ui.Box { gap }) { mut v =>
+        for from in 0..groups.len() / across {
+            v.row_at("row", from, ui.Box { align: .Start, gap }) { mut v => for i in from * across..(from + 1) * across { draw_group(groups[i], one, mut v) } }
+        }
+    }
+}
+
+priv fn draw_group(group: ToolGroup, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    v.col(group.name, ui.Box { w: .Fixed { pt: p.room.w }, gap: q.space_1 }) { mut v =>
+        prism.head(p, "head", group.name, .Fill, false, mut v)
+        v.spacer("gap", .Fill, .Hug)
+        for tool in group.tools {
+            let own = std.num.min(text_wide(p, tool.name, prism.REGULAR, q.text_md, mut v), p.room.w)
+            v.row("tool-${tool.name}", ui.Box { align: .Baseline, gap: q.space_2 }) { mut v =>
+                v.col("name", ui.Box { w: .Fixed { pt: own } }) { mut v => prism.line(p, "text", tool.name, prism.words(prism.REGULAR, q.text_md, q.content_primary), mut v) }
+                prism.line(p, "version", tool.version, prism.words(prism.FIGURES, q.text_sm, p.theme.soft(p.under)), mut v)
+            }
+        }
+    }
+}

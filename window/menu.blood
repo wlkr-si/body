@@ -1,0 +1,65 @@
+namespace body.window
+
+priv const AWAY_WORDS: str = "Body is not running"
+priv const REFRESH: str = "ask.refresh"
+
+priv fn lit_bars(state: str) -> u64 {
+    match state {
+        "strained" => 3,
+        "busy" => 2,
+        _ => 1,
+    }
+}
+
+priv fn bar(shape: str, lit: bool) -> str {
+    let fade = if lit { "" } else { " opacity='.35'" }
+    "<rect $shape height='7' rx='3.5'$fade/>"
+}
+
+pub fn figure_picture(lit: u64) -> str {
+    let top = bar("x='3' y='15' width='38'", lit > 2)
+    let middle = bar("x='7.5' y='25' width='29'", lit > 1)
+    let foot = bar("x='12' y='35' width='20'", lit > 0)
+    "<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'><circle cx='22' cy='7' r='5.5'/>$top$middle$foot</svg>"
+}
+
+priv fn figure_line(row: GlanceRow) -> prism.MenuLine {
+    if !row.ask.is_empty() { return prism.MenuLine.new("ask.${row.ask}", row.text) }
+    if !row.page.is_empty() { return prism.MenuLine.new("${row.page}.${row.key}", row.text) }
+    prism.MenuLine.words(row.key, row.text)
+}
+
+pub fn State.figure(s: State) -> prism.MenuFigure {
+    let menu: Vec<prism.MenuLine> = []
+    let lit: u64 = 0
+    let tip: str = "Body"
+    if s.away {
+        tip = AWAY_WORDS.clone()
+        menu.push(prism.MenuLine.new("now.away", AWAY_WORDS))
+        menu.push(prism.MenuLine.gap("gap.1"))
+    } else if s.glance is .Some(g) {
+        lit = lit_bars(g.state)
+        tip = g.line.clone()
+        for group in g.groups {
+            for row in group { menu.push(figure_line(row)) }
+            menu.push(prism.MenuLine.gap("gap.${menu.len()}"))
+        }
+    }
+    menu.push(prism.MenuLine.new("show", "Open Body"))
+    menu.push(prism.MenuLine.new("quit", "Quit"))
+    prism.MenuFigure { picture: figure_picture(lit), tip, menu }
+}
+
+priv fn page_of(key: str) -> Option<Tab> {
+    for tab in every_tab() { if key.starts_with("${tab.word()}.") { return .Some(tab) } }
+    .None
+}
+
+pub fn menu_line(key: str) -> bool { key == "show" || key == "quit" || key == REFRESH || page_of(key) is .Some(_) }
+
+pub fn State.choose_menu(mut s: State, key: str) {
+    if key == "quit" { return if s.once { s.wish(.Quit) } else { s.run(["window", "quit"], LEAVE_LIMIT, .Leave) } }
+    if key == REFRESH { return s.refresh() }
+    if page_of(key) is .Some(tab) { s.go(tab) }
+    s.wish(.Show)
+}

@@ -1,0 +1,242 @@
+namespace body.window
+
+pub struct LoadOption {
+    pub id: str
+    pub name: str
+}
+
+pub fn load_options(item: Item) -> Vec<LoadOption> {
+    if item.kind == "part" { return [LoadOption { id: "always", name: "Always" }, LoadOption { id: "off", name: "Off" }] }
+    [LoadOption { id: "always", name: "Always" }, LoadOption { id: "needed", name: "When needed" }, LoadOption { id: "off", name: "Off" }]
+}
+
+pub struct EntryRow {
+    pub key: str
+    pub title: str
+    pub about: str
+    pub only: str
+    pub label: str
+    pub options_key: str
+    pub options_label: str
+    pub options: Vec<Segment>
+    pub tokens: str
+    pub tokens_label: str
+}
+
+pub struct EntryGroup {
+    pub name: str
+    pub entries: Vec<EntryRow>
+}
+
+pub struct KeeperLine {
+    pub said: str
+    pub faulty: bool
+}
+
+pub struct KeeperBlock {
+    pub nobody: str
+    pub current_title: str
+    pub current: Vec<str>
+    pub mend: Option<Button>
+    pub mendable: Vec<KeeperLine>
+    pub waiting: Vec<KeeperLine>
+}
+
+pub struct LoadsPage {
+    pub trouble: str
+    pub keepers: Option<KeeperBlock>
+    pub groups: Vec<EntryGroup>
+    pub empty: str
+}
+
+pub struct SeesPage {
+    pub title: str
+    pub text: str
+}
+
+pub struct ContextPage {
+    pub views: Vec<Segment>
+    pub total: str
+    pub buttons: Vec<Button>
+    pub loads: Option<LoadsPage>
+    pub sees: Option<SeesPage>
+}
+
+pub struct ReaderPage {
+    pub title: str
+    pub facts: str
+    pub open: Option<Button>
+    pub copy: Button
+    pub close: Button
+    pub trouble: str
+    pub text: str
+}
+
+pub struct EditorPage {
+    pub titled: bool
+    pub heading: str
+    pub title_key: str
+    pub title: str
+    pub title_hint: str
+    pub text_key: str
+    pub text_label: str
+    pub text: str
+    pub hint: str
+    pub rev: u64
+    pub locked: bool
+    pub ready: bool
+    pub buttons: Vec<Button>
+    pub say: str
+    pub trash: Option<Button>
+}
+
+pub enum Context {
+    Listed { page: ContextPage }
+    Reader { page: ReaderPage }
+    Editor { page: EditorPage }
+}
+
+priv const GROUPS: [(str, str); 4] = [("me", "You"), ("rule", "Rules"), ("skill", "Skills"), ("part", "Added when a chat starts")]
+
+priv fn entry_row(item: Item) -> EntryRow {
+    let about = flattened(item.about)
+    let only = std.text.join(item.projects, ", ")
+    let said: Vec<str> = [item.title.clone()]
+    if !about.is_empty() { said.push(about.clone()) }
+    if !only.is_empty() { said.push("Only in $only") }
+    let options: Vec<Segment> = []
+    for o in load_options(item) { options.push(Segment { key: "load-${item.id}-${o.id}", name: o.name.clone(), on: o.id == item.load }) }
+    EntryRow {
+        key: item.id.clone(), title: item.title.clone(), about, only, label: std.text.join(said, ". "), options_key: "load-${item.id}",
+        options_label: "When ${item.title} loads", options, tokens: if item.tokens == 0 { "" } else { grouped(item.tokens) }, tokens_label: "${item.tokens} tokens",
+    }
+}
+
+priv fn fault(keeper: Keeper) -> Option<str> {
+    let known = match keeper.state {
+        "current" => if keeper.hook == "waiting" { "Needs your approval once." } else { return .None },
+        "behind" => "Not up to date.",
+        "edited" => "Someone changed the part Body writes.",
+        "broken" => "Half of the part Body writes is missing.",
+        "absent" => "Not on this machine.",
+        _ => "Not kept current.",
+    }
+    let why = if keeper.why.is_empty() { known } else { keeper.why.clone() }
+    .Some(if why.starts_with(keeper.name) { why } else { "${keeper.name}: $why" })
+}
+
+priv fn keeper_block(all: Vec<Keeper>) -> KeeperBlock {
+    let block = KeeperBlock { nobody: "", current_title: "Kept current for", current: [], mend: .None, mendable: [], waiting: [] }
+    let on: u64 = 0
+    for a in all {
+        if !a.on { continue }
+        on += 1
+        if a.state == "current" { block.current.push(a.name.clone()) }
+        let mendable = a.state == "behind" || a.state == "edited" || a.state == "broken"
+        let .Some(said) = fault(a) else { continue }
+        let line = KeeperLine { said, faulty: a.state != "current" }
+        if mendable { block.mendable.push(line) } else { block.waiting.push(line) }
+    }
+    if on == 0 { block.nobody = "No agent is turned on, so nothing here reaches them yet." }
+    if !block.mendable.is_empty() { block.mend = .Some(Button { key: "mend", label: "Bring up to date" }) }
+    block
+}
+
+priv fn loads_page(rules: Desk) -> LoadsPage {
+    let page = LoadsPage { trouble: rules.trouble.clone(), keepers: .None, groups: [], empty: "" }
+    if rules.keepers is .Some(all) { page.keepers = .Some(keeper_block(all)) }
+    if !rules.listed { return page }
+    if rules.shelf.items.is_empty() {
+        page.empty = "Nothing loads yet."
+        return page
+    }
+    for group in GROUPS {
+        let entries: Vec<EntryRow> = []
+        for item in rules.shelf.items { if item.kind == group.0 { entries.push(entry_row(item)) } }
+        if !entries.is_empty() { page.groups.push(EntryGroup { name: group.1.clone(), entries }) }
+    }
+    page
+}
+
+priv fn copy_button(copied: bool) -> Button { Button { key: "copy", label: if copied { "Copied" } else { "Copy" } } }
+
+priv fn listed_page(s: State) -> ContextPage {
+    let views: Vec<Segment> = [
+        Segment { key: "view-loads", name: "What loads", on: !s.rules.sees },
+        Segment { key: "view-sees", name: "What an agent sees", on: s.rules.sees },
+    ]
+    let page = ContextPage { views, total: "", buttons: [], loads: .None, sees: .None }
+    if !s.rules.sees {
+        if s.rules.listed { page.total = "About ${grouped(s.rules.shelf.tokens)} tokens in every chat" }
+        page.buttons.push(Button { key: "new-rule", label: "New rule", strong: true })
+        page.loads = .Some(loads_page(s.rules))
+        return page
+    }
+    if s.briefing is .Some(c) {
+        page.total = "About ${grouped(c.tokens)} tokens"
+        page.buttons.push(Button { key: "folder", label: "Choose a project" })
+        page.buttons.push(copy_button(s.copied))
+        let title = if s.folder.is_empty() || c.project.is_empty() { "Any project" } else { c.project.clone() }
+        page.sees = .Some(SeesPage { title, text: c.text.clone() })
+    }
+    if s.misses(.Brief) { page.total = TRYING.clone() }
+    page
+}
+
+priv fn reader_page(s: State, at: u64) -> ReaderPage {
+    let item = s.rules.sheet.item
+    let facts: Vec<str> = []
+    if !item.from.is_empty() { facts.push(item.from.clone()) }
+    if item.changed > 0 && item.kind != "part" { facts.push(ago(item.changed, at)) }
+    let open: Option<Button> = if !item.path.is_empty() && item.kind != "part" { .Some(Button { key: "open", label: "Open file" }) } else { .None }
+    ReaderPage {
+        title: item.title.clone(), facts: std.text.join(facts, " · "), open, copy: copy_button(s.copied), close: Button { key: "close", label: "Close" },
+        trouble: s.rules.sheet.trouble.clone(), text: s.rules.sheet.text.clone(),
+    }
+}
+
+priv fn editor_page(s: State) -> EditorPage {
+    let titled = s.rules.sheet.titled()
+    let item_title = s.rules.sheet.item.title.clone()
+    let buttons: Vec<Button> = []
+    let say = ""
+    let trash: Option<Button> = .None
+    match s.rules.sheet.asking {
+        .Leave | .Drop => {
+            buttons.push(Button { key: "stay", label: "Keep editing", strong: true })
+            buttons.push(Button { key: "discard", label: if s.rules.sheet.asking == .Drop { "Move to trash" } else { "Discard" } })
+            say = "Your changes are not saved."
+        }
+        .Clash => {
+            buttons.push(Button { key: "mine", label: "Keep mine", strong: true })
+            buttons.push(Button { key: "theirs", label: "Use theirs" })
+            say = "This changed since you opened it."
+        }
+        .Nothing => {
+            if s.away {
+                buttons.push(s.start_button())
+                buttons.push(Button { key: "cancel", label: "Cancel" })
+                say = if s.trouble.is_empty() { "Body is not running. Your words are still here." } else { s.trouble.clone() }
+            } else {
+                buttons.push(Button { key: "save", label: "Save", strong: true })
+                buttons.push(Button { key: "cancel", label: "Cancel" })
+                say = s.rules.sheet.trouble.clone()
+                if titled && !s.rules.sheet.fresh() { trash = .Some(Button { key: "trash", label: "Move to trash" }) }
+            }
+        }
+    }
+    let hint = if titled { "What agents should do, and when" } else { "Your name, what you do and how to work with you" }
+    EditorPage {
+        titled, heading: if titled { "" } else { item_title.clone() }, title_key: "rule-title", title: s.rules.sheet.title.clone(), title_hint: "A short title",
+        text_key: "rule-text", text_label: if titled { "Rule" } else { item_title }, text: s.rules.sheet.text.clone(), hint: if s.rules.sheet.ready { hint } else { "" },
+        rev: s.rules.sheet.rev, locked: s.rules.sheet.locked(), ready: s.rules.sheet.ready, buttons, say, trash,
+    }
+}
+
+pub fn State.context_page(s: State, at: u64) -> Context {
+    if s.rules.sheet.open {
+        if s.rules.sheet.item.editable { return .Editor(editor_page(s)) }
+        return .Reader(reader_page(s, at))
+    }
+    .Listed(listed_page(s))
+}

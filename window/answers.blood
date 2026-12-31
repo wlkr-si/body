@@ -1,0 +1,233 @@
+namespace body.window
+
+@derive(Copy, std.Json)
+pub struct Vitals {
+    pub cores: u32
+    pub cpu: f64
+    pub load: f64
+    pub memory_total: u64
+    pub memory_used: u64
+    pub disk_total: u64
+    pub disk_free: u64
+}
+
+@derive(std.Json)
+pub struct Verdict {
+    pub state: str
+    pub line: str
+    pub reasons: Vec<str>
+}
+
+@derive(std.Json)
+pub struct Job {
+    pub name: str
+    pub project: str
+    pub via: str
+    pub cores: f64
+    pub memory: u64
+}
+
+@derive(std.Json)
+pub struct Reading {
+    pub machine: str
+    pub about: str
+    pub vitals: Vitals
+    pub verdict: Verdict
+    pub advice: str
+    pub jobs: Vec<Job>
+}
+
+@derive(std.Json)
+pub struct GlanceRow {
+    pub key: str
+    pub text: str
+    pub page: str
+    pub ask: str = ""
+}
+
+@derive(std.Json)
+pub struct Glance {
+    pub state: str
+    pub line: str
+    pub keep: bool
+    pub groups: Vec<Vec<GlanceRow>>
+}
+
+@derive(std.Json)
+pub struct Trend {
+    pub cpu: Vec<Option<f64>>
+    pub load: Vec<Option<f64>>
+    pub memory: Vec<Option<f64>>
+    pub disk: Vec<Option<f64>> = []
+}
+
+@derive(std.Json)
+pub struct PageText {
+    pub title: str
+    pub text: str
+}
+
+@derive(std.Json)
+pub struct Machine {
+    pub name: str
+    pub system: str
+    pub role: str
+    pub can: Vec<str>
+    pub reach: str
+    pub cores: u32
+    pub memory_gb: u32
+    pub here: bool
+    pub online: Option<bool> = .None
+    pub seen: str
+}
+
+@derive(std.Json)
+pub struct Fleet {
+    pub machines: Vec<Machine>
+}
+
+@derive(std.Json)
+pub struct Stay {
+    pub what: str
+    pub why: str
+}
+
+@derive(std.Json)
+pub struct Peer {
+    pub name: str
+    pub asking: bool
+}
+
+@derive(std.Json)
+pub struct Sharing {
+    pub state: str = ""
+    pub line: str = ""
+    pub why: str = ""
+    pub moved: u64 = 0
+    pub came: Vec<str> = []
+    pub went: Vec<str> = []
+    pub old: Vec<str> = []
+    pub stays: Vec<Stay> = []
+    pub lacks: Vec<str> = []
+    pub machines: Vec<Peer> = []
+    pub running: bool = false
+}
+
+@derive(std.Json)
+pub struct Fit {
+    pub why: str
+}
+
+@derive(std.Json)
+pub struct Placement {
+    pub pick: Option<str> = .None
+    pub line: str
+    pub choices: Vec<Fit>
+}
+
+@derive(std.Json)
+pub struct Link {
+    pub name: str
+    pub on: bool
+}
+
+@derive(std.Json)
+pub struct Agent {
+    pub name: str
+    pub links: Vec<Link>
+}
+
+@derive(std.Json)
+pub struct Executor {
+    pub installed: bool
+    pub running: bool
+    pub endpoint: str
+    pub apps: Vec<str>
+}
+
+@derive(std.Json)
+pub struct Crew {
+    pub label: str
+    pub tier: str
+}
+
+@derive(std.Json)
+pub struct Lineup {
+    pub installed: bool
+    pub parallel: u64
+    pub orchestrators: Vec<Crew>
+    pub workers: Vec<Crew>
+}
+
+@derive(std.Json)
+pub struct Links {
+    pub agents: Vec<Agent>
+    pub executor: Executor
+    pub yoke: Lineup
+}
+
+@derive(std.Json)
+pub struct Tool {
+    pub name: str
+    pub version: str
+    pub group: str
+}
+
+@derive(std.Json)
+pub struct Stack {
+    pub tools: Vec<Tool>
+}
+
+@derive(std.Json)
+pub struct Briefing {
+    pub text: str
+    pub project: str
+    pub tokens: u64
+}
+
+@derive(std.Json)
+pub struct Kept {
+    pub id: str
+    pub old: str = ""
+}
+
+@derive(std.Json)
+pub struct Me {
+    pub text: str
+}
+
+@derive(std.Json)
+pub struct Item {
+    pub id: str = ""
+    pub kind: str = ""
+    pub title: str = ""
+    pub about: str = ""
+    pub from: str = ""
+    pub path: str = ""
+    pub load: str = ""
+    pub projects: Vec<str> = []
+    pub tokens: u64 = 0
+    pub changed: u64 = 0
+    pub editable: bool = false
+    pub mark: str = ""
+}
+
+@derive(std.Json)
+pub struct ShelfList {
+    pub items: Vec<Item> = []
+    pub tokens: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Keeper {
+    pub name: str = ""
+    pub on: bool = false
+    pub state: str = ""
+    pub hook: str = ""
+    pub why: str = ""
+}
+
+@derive(std.Json)
+pub struct Keepers {
+    pub agents: Vec<Keeper>
+}

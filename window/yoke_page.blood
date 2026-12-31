@@ -1,0 +1,319 @@
+namespace body.window
+
+pub struct EffortRange {
+    pub key: str
+    pub label: str
+    pub levels: Vec<str>
+    pub low: u64
+    pub high: u64
+    pub next_low: u64
+    pub next_high: u64
+    pub said: str
+    pub min_key: str
+    pub min_label: str
+    pub max_key: str
+    pub max_label: str
+}
+
+pub enum EffortCell {
+    Range { range: EffortRange }
+    Words { words: str }
+}
+
+pub struct MemberRow {
+    pub key: str
+    pub row_key: str
+    pub name: str
+    pub under: str
+    pub unavailable: bool
+    pub swap_label: str
+    pub effort: EffortCell
+    pub note_key: str
+    pub note_label: str
+    pub note_hint: str
+    pub note: str
+    pub more_key: str
+    pub more_label: str
+    pub open: bool
+}
+
+pub struct Section {
+    pub id: str
+    pub title: str
+    pub add: Button
+    pub add_label: str
+    pub list_key: str
+    pub rows: Vec<MemberRow>
+    pub empty: str
+}
+
+pub struct Stepper {
+    pub key: str
+    pub label: str
+    pub count: u64
+    pub fewer: Button
+    pub fewer_label: str
+    pub more: Button
+    pub more_label: str
+}
+
+pub struct TeamPage {
+    pub title: str
+    pub workers: Stepper
+    pub sections: Vec<Section>
+}
+
+pub struct Quiet {
+    pub title: str
+    pub line: str
+    pub button: Button
+}
+
+pub enum YokeBody {
+    Loading
+    Failed { quiet: Quiet }
+    Start { quiet: Quiet }
+    Team { page: TeamPage }
+}
+
+pub struct Setting {
+    pub key: str
+    pub title: str
+    pub options: Vec<Segment>
+}
+
+pub struct MemberMenu {
+    pub anchor: str
+    pub label: str
+    pub plain: bool
+    pub tier: Option<Setting>
+    pub speed: Option<Setting>
+    pub actions: Vec<Button>
+}
+
+pub struct ModelRow {
+    pub key: str
+    pub name: str
+    pub current: bool
+    pub active: bool
+}
+
+pub struct ModelGroup {
+    pub key: str
+    pub source: str
+    pub rows: Vec<ModelRow>
+}
+
+pub struct ModelMenu {
+    pub anchor: str
+    pub label: str
+    pub search_key: str
+    pub search_label: str
+    pub query: str
+    pub groups: Vec<ModelGroup>
+    pub lines: u64
+    pub empty: str
+}
+
+pub struct SaveBar {
+    pub words: str
+    pub buttons: Vec<Button>
+}
+
+pub struct YokePage {
+    pub body: YokeBody
+    pub menu: Option<MemberMenu>
+    pub models: Option<ModelMenu>
+    pub bar: Option<SaveBar>
+}
+
+priv fn effort_cell(desk: TeamDesk, entry: Entry, key: str, name: str, levels: Vec<str>) -> EffortCell {
+    let .Some(now) = effort_span(entry.pick, levels) else {
+        let words = if entry.pick.effort is .Some(e) { levels_said(e.min, e.max) } else { "No effort levels" }
+        return .Words(words)
+    }
+    let next = now
+    if desk.aim is .Some(aim) { if aim.id == entry.id { next = aim.next } }
+    .Range(EffortRange {
+        key: "$key-effort", label: "$name effort, ${levels_said(levels[now.min], levels[now.max])}", levels: [l.clone() for l in levels],
+        low: now.min, high: now.max, next_low: next.min, next_high: next.max, said: levels_said(levels[next.min], levels[next.max]),
+        min_key: "$key-effort-min", min_label: "$name, lowest effort", max_key: "$key-effort-max", max_label: "$name, highest effort",
+    })
+}
+
+priv fn member_row(desk: TeamDesk, entry: Entry) -> MemberRow {
+    let key = desk.key(entry.id)
+    let model = desk.catalog.find(entry.pick.provider, entry.pick.model)
+    let label = if model is .Some(m) { m.label.clone() } else { entry.pick.model.clone() }
+    let name = model_title(label)
+    let source = desk.catalog.source(entry.pick.provider, entry.pick.model)
+    let under = "Unavailable"
+    let levels: Vec<str> = []
+    if model is .Some(m) {
+        under = source.clone()
+        if m.speed_knob() is .Some(speed) {
+            if entry.pick.option(speed.id) is .Some(v) {
+                let pace = pace_name(value_word(v))
+                if pace != "Standard" { under = "$source · $pace" }
+            }
+        }
+        levels = m.levels()
+    }
+    MemberRow {
+        key: key.clone(), row_key: "$key-row", name: name.clone(), under: under.clone(), unavailable: model is .None, swap_label: "Replace $name, $under",
+        effort: effort_cell(desk, entry, key, name, levels), note_key: "$key-note", note_label: "What $name is good for", note_hint: "Good for anything",
+        note: entry.note.clone(), more_key: "$key-more", more_label: "$name options", open: if desk.menu is .Some(id) { id == entry.id } else { false },
+    }
+}
+
+priv fn section(desk: TeamDesk, layer: Layer, tier: Option<Tier>) -> Section {
+    let id = "orchestrators"
+    let title = "Orchestrators"
+    if tier is .Some(t) {
+        id = t.id()
+        title = "${t.label()} workers"
+    }
+    let rows: Vec<MemberRow> = []
+    for entry in desk.layer(layer) {
+        if tier is .Some(t) { if entry.tier() != t { continue } }
+        rows.push(member_row(desk, entry))
+    }
+    Section {
+        id: id.clone(), title: title.clone(), add: Button { key: "add-$id", label: "+ Add" }, add_label: "Add to $title", list_key: "list-$id",
+        empty: if rows.is_empty() { "No models" } else { "" }, rows,
+    }
+}
+
+priv fn team_page(desk: TeamDesk) -> TeamPage {
+    let sections: Vec<Section> = [section(desk, .Orchestrators, .None)]
+    for tier in every_tier() { sections.push(section(desk, .Workers, .Some(tier))) }
+    TeamPage {
+        title: "Yoke",
+        workers: Stepper {
+            key: "parallel", label: "Workers at once", count: desk.parallel,
+            fewer: Button { key: "parallel-fewer", label: "−", enabled: desk.parallel > 1 }, fewer_label: "Fewer workers at once",
+            more: Button { key: "parallel-more", label: "+", enabled: desk.parallel < MOST_WORKERS }, more_label: "More workers at once",
+        },
+        sections,
+    }
+}
+
+priv fn member_menu_of(desk: TeamDesk, id: u64) -> Option<MemberMenu> {
+    let .Some((group, _)) = desk.home(id) else { return .None }
+    let .Some(entry) = desk.entry(id) else { return .None }
+    let key = desk.key(id)
+    let model = desk.catalog.find(entry.pick.provider, entry.pick.model)
+    let name = model_title(if model is .Some(m) { m.label.clone() } else { entry.pick.model.clone() })
+    let tier: Option<Setting> = .None
+    if group == .Workers {
+        let options: Vec<Segment> = []
+        for t in every_tier() { options.push(Segment { key: "$key-tier-${t.id()}", name: t.label(), on: t == entry.tier() }) }
+        tier = .Some(Setting { key: "$key-tier", title: "Tier", options })
+    }
+    let speed: Option<Setting> = .None
+    let fast = false
+    if model is .Some(m) {
+        if m.speed_knob() is .Some(knob) {
+            fast = true
+            let current = entry.pick.option(knob.id) ?? usual_value(knob) ?? std.json.Value.Null
+            let options: Vec<Segment> = []
+            for v in knob.values { options.push(Segment { key: "$key-speed-${value_word(v)}", name: pace_name(value_word(v)), on: v == current }) }
+            speed = .Some(Setting { key: "$key-speed", title: "Speed", options })
+        }
+    }
+    let peers: Vec<u64> = []
+    let all = desk.layer(group)
+    for e in all { if group == .Orchestrators || e.tier() == entry.tier() { peers.push(e.id) } }
+    let first = !peers.is_empty() && peers[0] == id
+    let last = !peers.is_empty() && peers[peers.len() - 1] == id
+    .Some(MemberMenu {
+        anchor: "$key-more", label: "$name options", plain: group == .Orchestrators && !fast, tier, speed,
+        actions: [
+            Button { key: "$key-up", label: "Move up", enabled: !first },
+            Button { key: "$key-down", label: "Move down", enabled: !last },
+            Button { key: "$key-remove", label: "Remove", enabled: all.len() >= 2 },
+        ],
+    })
+}
+
+priv fn model_menu(desk: TeamDesk) -> ModelMenu {
+    let label = match desk.search.spot {
+        .Start => "Choose a model",
+        .Add { tier, .. } => match tier {
+            .None => "Add to Orchestrators",
+            .Some(t) => "Add to ${t.label()} workers",
+        },
+        .Swap { .. } => "Replace this model",
+    }
+    let current: Option<ModelRef> = .None
+    if desk.search.spot is .Swap(id) {
+        if desk.entry(id) is .Some(entry) { current = .Some(ModelRef { provider: entry.pick.provider.clone(), model: entry.pick.model.clone() }) }
+    }
+    let choices = desk.choices()
+    let flat: Vec<ModelRef> = []
+    for group in choices { for c in group.choices { flat.push(ModelRef { provider: c.provider.clone(), model: c.model.clone() }) } }
+    let active = desk.pointed(flat)
+    let groups: Vec<ModelGroup> = []
+    let at: u64 = 0
+    for group in choices {
+        let rows: Vec<ModelRow> = []
+        for c in group.choices {
+            let own = if current is .Some(own) { own.provider == c.provider && own.model == c.model } else { false }
+            let pointed = if active is .Some(here) { here == at } else { false }
+            rows.push(ModelRow { key: "models-option-${choice_slug(c.provider, c.model)}", name: c.name.clone(), current: own, active: pointed })
+            at += 1
+        }
+        groups.push(ModelGroup { key: std.text.lower(group.source).replace(" ", "-"), source: group.source.clone(), rows })
+    }
+    let lines: u64 = 0
+    for group in desk.offers() { lines += 1 + group.choices.len() }
+    ModelMenu {
+        lines, anchor: desk.anchor(), label, search_key: "model-search", search_label: "Search models", query: desk.search.query.clone(),
+        empty: if groups.is_empty() { "No models match" } else { "" }, groups,
+    }
+}
+
+priv fn save_bar(desk: TeamDesk) -> Option<SaveBar> {
+    let dirty = desk.dirty()
+    let discard = Button { key: "discard", label: "Discard" }
+    let save = Button { key: "save", label: "Save", strong: true }
+    match desk.phase {
+        .Saving => return .Some(SaveBar {
+            words: "Unsaved changes",
+            buttons: [Button { key: "discard", label: "Discard", enabled: false }, Button { key: "save", label: "Save", strong: true, enabled: false }],
+        }),
+        _ => {}
+    }
+    if !dirty {
+        if desk.phase is .Saved(_) { return .Some(SaveBar { words: "Saved", buttons: [] }) }
+        return .None
+    }
+    .Some(match desk.phase {
+        .Gone => SaveBar { words: "Body is not answering. Your changes are still here.", buttons: [discard, Button { key: "save", label: "Try again", strong: true }] },
+        .Refused { why } => SaveBar { words: why.clone(), buttons: [discard, Button { key: "save", label: "Try again", strong: true }] },
+        .Conflict => SaveBar { words: "The team changed elsewhere", buttons: [Button { key: "use-theirs", label: "Use theirs" }, Button { key: "keep-mine", label: "Keep mine", strong: true }] },
+        _ => SaveBar { words: "Unsaved changes", buttons: [discard, save] },
+    })
+}
+
+pub fn State.yoke_page(s: State) -> YokePage {
+    let page = YokePage { body: .Loading, menu: .None, models: .None, bar: .None }
+    if !s.team.loaded {
+        if !s.team.trouble.is_empty() {
+            page.body = .Failed(Quiet { title: "Couldn’t load the team", line: s.team.trouble.clone(), button: Button { key: "again", label: "Try again" } })
+        }
+        return page
+    }
+    if s.team.orchestrators.is_empty() && s.team.workers.is_empty() {
+        page.body = .Start(Quiet {
+            title: "No team yet", line: "Choose a model to start with. It leads and does the work until you add others.",
+            button: Button { key: "start-team", label: "Choose a model", strong: true },
+        })
+    } else {
+        page.body = .Team(team_page(s.team))
+    }
+    page.bar = save_bar(s.team)
+    if s.team.menu is .Some(id) { page.menu = member_menu_of(s.team, id) }
+    if s.team.search.open { page.models = .Some(model_menu(s.team)) }
+    page
+}

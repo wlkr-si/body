@@ -1,0 +1,70 @@
+namespace body.window
+
+@derive(Copy, Eq)
+pub enum Mood { Calm, Busy, Overloaded }
+
+pub fn mood_of(state: str) -> Mood {
+    match state {
+        "strained" => .Overloaded,
+        "busy" => .Busy,
+        _ => .Calm,
+    }
+}
+
+pub struct Button {
+    pub key: str
+    pub label: str
+    pub strong: bool = false
+    pub enabled: bool = true
+}
+
+pub struct Segment {
+    pub key: str
+    pub name: str
+    pub on: bool
+}
+
+pub enum HeaderRight {
+    Nothing
+    Machine { line: str }
+    Verdict { mood: Mood, line: str }
+}
+
+pub struct AwayPage {
+    pub title: str
+    pub line: str
+    pub trouble: str
+    pub start: Button
+}
+
+pub struct NoticeLine {
+    pub line: str
+    pub undo: bool
+}
+
+pub fn State.header(s: State) -> HeaderRight {
+    if s.away { return .Nothing }
+    let .Some(now) = s.now else { return .Nothing }
+    if s.tab == .Now { return .Machine("${now.machine}, ${now.about}") }
+    .Verdict { mood: mood_of(now.verdict.state), line: now.verdict.line.clone() }
+}
+
+pub fn State.gone_from(s: State, tab: Tab) -> bool {
+    let kept = match tab {
+        .Context => s.rules.sheet.open,
+        .Yoke => s.team.dirty(),
+        _ => false,
+    }
+    s.away && !kept
+}
+
+pub fn State.start_button(s: State) -> Button { Button { key: "start", label: if s.starting { "Starting…" } else { "Start Body" }, strong: true } }
+
+pub fn State.away_page(s: State) -> AwayPage {
+    AwayPage { title: "One body for every agent.", line: "Body runs quietly in the background and starts when you log in.", trouble: s.trouble.clone(), start: s.start_button() }
+}
+
+pub fn State.notice_line(s: State) -> Option<NoticeLine> {
+    let .Some(notice) = s.notice else { return .None }
+    .Some(NoticeLine { line: notice.line.clone(), undo: !notice.undo.is_empty() })
+}

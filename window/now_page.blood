@@ -1,0 +1,97 @@
+namespace body.window
+
+priv const MOST_JOBS: u64 = 12
+priv const DISK_SPREAD: u64 = 5
+priv const DISK_ROOM: u64 = 2
+
+pub struct Stat {
+    pub key: str
+    pub name: str
+    pub value: str
+    pub note: str
+    pub points: Vec<Option<f64>>
+    pub floor: f64
+    pub top: f64
+}
+
+pub struct JobRow {
+    pub key: str
+    pub name: str
+    pub place: str
+    pub cores: str
+    pub memory: str
+    pub share: f64
+    pub label: str
+}
+
+pub struct NowPage {
+    pub title: str
+    pub mood: Mood
+    pub said: str
+    pub spans: Vec<Segment>
+    pub stats: Vec<Stat>
+    pub jobs: Vec<JobRow>
+}
+
+priv fn share(part: u64, whole: u64) -> f64 { if whole == 0 { 0.0 } else { part.to_f64() / whole.to_f64() } }
+
+priv fn job_row(i: u64, job: Job, most: f64) -> JobRow {
+    let place: Vec<str> = []
+    if !job.project.is_empty() { place.push(job.project.clone()) }
+    if !job.via.is_empty() { place.push("started by ${job.via}") }
+    let cores = if job.cores >= 0.05 { std.text.fmt_f64_fixed_ties_even(job.cores, 1) } else { "–" }
+    let memory = if job.memory > 0 { size(job.memory) } else { "–" }
+    let said: Vec<str> = [job.name.clone()]
+    for p in place { said.push(p.clone()) }
+    said.push("$cores cores")
+    said.push(memory.clone())
+    JobRow {
+        key: "job-$i", name: job.name.clone(), place: std.text.join(place, ", "), cores, memory,
+        share: std.num.clamp(job.cores / std.num.max(most, 1.0), 0.0, 1.0), label: std.text.join(said, ", "),
+    }
+}
+
+pub fn State.now_page(s: State) -> Option<NowPage> {
+    let .Some(now) = s.now else { return .None }
+    let v = now.vitals
+    let cores = std.num.max(v.cores, 1).to_u64().to_f64()
+    let peak = cores
+    for p in s.trend.load { if p is .Some(load) { if load > peak { peak = load } } }
+    let low = std.f64.MAX
+    let high = 0.0
+    for p in s.trend.disk {
+        if p is .Some(gb) {
+            if gb < low { low = gb }
+            if gb > high { high = gb }
+        }
+    }
+    if low > high { low = high }
+    let room = std.num.max((high - low) / DISK_SPREAD.to_f64(), DISK_ROOM.to_f64())
+    let stats: Vec<Stat> = [
+        Stat {
+            key: "cpu", name: "Processor", value: percent(v.cpu), note: "${v.cores} cores",
+            points: [p for p in s.trend.cpu], floor: 0.0, top: 1.0,
+        },
+        Stat {
+            key: "load", name: "Load", value: std.text.fmt_f64_fixed_ties_even(v.load, 1), note: "peak ${std.text.fmt_f64_fixed_ties_even(peak, 0)}",
+            points: [p for p in s.trend.load], floor: 0.0, top: peak,
+        },
+        Stat {
+            key: "memory", name: "Memory", value: percent(share(v.memory_used, v.memory_total)), note: "${size(v.memory_used)} of ${size(v.memory_total)}",
+            points: [p for p in s.trend.memory], floor: 0.0, top: 1.0,
+        },
+        Stat {
+            key: "disk", name: "Disk free", value: size(v.disk_free), note: "${percent(share(v.disk_free, v.disk_total))}${drift(s.trend.disk)}",
+            points: [p for p in s.trend.disk], floor: std.num.max(low - room, 0.0), top: high + room,
+        },
+    ]
+    let spanned: Vec<Segment> = []
+    let every = spans()
+    for i in 0..every.len() { spanned.push(Segment { key: every[i].key.clone(), name: every[i].name.clone(), on: s.span == i }) }
+    let jobs: Vec<JobRow> = []
+    for i in 0..std.num.min(now.jobs.len(), MOST_JOBS) { jobs.push(job_row(i, now.jobs[i], cores)) }
+    .Some(NowPage {
+        title: now.verdict.line.clone(), mood: mood_of(now.verdict.state),
+        said: lead_line(std.text.join(now.verdict.reasons, ", "), now.advice), spans: spanned, stats, jobs,
+    })
+}

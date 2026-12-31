@@ -1,0 +1,23 @@
+namespace body.window
+
+pub fn State.away_view(s: State, seen: bool) -> prism.Page {
+    let start = s.start_button()
+    prism.Page { parts: if seen { [prism.Part.new(start.key.clone(), start.label.clone())] } else { [] }, wide: true }
+}
+
+pub fn State.draw_away(s: State, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    let page = s.away_page()
+    v.col("away", ui.Box { gap: q.space_5 }) { mut v =>
+        v.col("words", ui.Box { gap: q.space_2 }) { mut v =>
+            prism.line(p, "title", page.title, prism.words(prism.SEMIBOLD, q.text_2xl, q.content_primary), mut v)
+            v.describe_heading()
+            prism.paragraph(p, "line", page.line, mut v)
+            if !page.trouble.is_empty() {
+                wrapped(p, "trouble", page.trouble, q.text_md, q.danger, mut v)
+                v.describe_live_polite()
+            }
+        }
+        prism.button(p, "start", page.start.label, .Primary, !s.starting, mut v)
+    }
+}

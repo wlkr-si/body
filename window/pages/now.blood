@@ -1,0 +1,110 @@
+namespace body.window
+
+pub fn State.now_view(s: State) -> prism.Page {
+    let parts: Vec<prism.Part> = []
+    if s.now_page() is .Some(page) {
+        let at = ""
+        let of: Vec<prism.Item> = []
+        for one in page.spans {
+            let word: str = one.key["span-".len()..].clone()
+            if one.on { at = word.clone() }
+            of.push(prism.Item.new(word, one.name.clone()))
+        }
+        parts.push(prism.Part.choice("span", "Time span", at, of))
+        for stat in page.stats { parts.push(prism.Part.new(stat.key.clone(), stat.name.clone()).with_also(stat.note.clone())) }
+        parts.push(prism.Part.new("most", "Using the most").with_also("apps programs cores memory processes"))
+    }
+    prism.Page { parts, wide: true }
+}
+
+priv fn near(x: Option<f64>) -> Option<f32> { if x is .Some(n) { .Some(n.to_f32()) } else { .None } }
+
+pub fn State.draw_now(s: State, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    let .Some(page) = s.now_page() else { return }
+    v.col("now", ui.Box { gap: q.space_6 }) { mut v =>
+        v.col("top", ui.Box { gap: q.space_1 }) { mut v =>
+            v.row("verdict", ui.Box { align: .Center, gap: q.space_3 }) { mut v =>
+                prism.dot(p.theme, page.mood.shown(), mut v)
+                prism.line(p, "title", page.title, prism.words(prism.SEMIBOLD, q.text_2xl, q.content_primary), mut v)
+                v.describe_heading()
+                prism.one_of(p, "span", mut v)
+            }
+            prism.paragraph(p, "said", page.said, mut v)
+        }
+        draw_stats(page.stats, p, mut v)
+        draw_jobs(page.jobs, p, mut v)
+    }
+}
+
+priv fn draw_stats(stats: Vec<Stat>, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let gap = p.theme.prism.space_6
+    let across = grid_across(p, stats.len(), 2)
+    let one = grid_pen(p, across, gap)
+    for from in 0..stats.len() / across {
+        v.row_at("stats", from, ui.Box { gap }) { mut v =>
+            for i in from * across..(from + 1) * across {
+                let stat = stats[i]
+                let points: Vec<Option<f32>> = [near(x) for x in stat.points]
+                let trend = prism.Trend { label: "${stat.name} over time", points, floor: stat.floor.to_f32(), top: stat.top.to_f32() }
+                prism.figure(one, prism.Figure { key: stat.key.clone(), label: stat.name.clone(), value: stat.value.clone(), note: stat.note.clone(), trend: .Some(trend) }, mut v)
+            }
+        }
+    }
+}
+
+@derive(Copy)
+priv struct JobCells {
+    name: f32
+    bar: f32
+    cores: f32
+    memory: f32
+    wide: bool
+}
+
+priv fn job_cells(p: prism.Pen) -> JobCells {
+    let q = p.theme.prism
+    let cores = q.space_12
+    let memory = q.space_16
+    let wide = p.room.w > p.theme.native.column_w
+    let bar = if wide { p.theme.native.label_min_w } else { 0.0 }
+    let taken = cores + memory + 2.0 * q.space_4 + (if wide { bar + q.space_4 } else { 0.0 })
+    JobCells { name: p.room.w - taken, bar, cores, memory, wide }
+}
+
+priv fn draw_jobs(jobs: Vec<JobRow>, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    let at = job_cells(p)
+    v.col("jobs", ui.Box {}) { mut v =>
+        v.row("heads", ui.Box { align: .Center, gap: q.space_4 }) { mut v =>
+            prism.heading(p, "most", "Using the most", mut v)
+            prism.head(p, "cores", "Cores", .Fixed { pt: at.cores }, true, mut v)
+            prism.head(p, "memory", "Memory", .Fixed { pt: at.memory }, true, mut v)
+        }
+        for job in jobs { draw_job(job, at, p, mut v) }
+    }
+}
+
+priv fn draw_job(job: JobRow, at: JobCells, p: prism.Pen, mut v: ui.View<prism.Event>) {
+    let q = p.theme.prism
+    v.row(job.key, ui.Box { h: .Fixed { pt: if at.wide { q.control_h_md } else { p.theme.native.row_h } }, align: .Center, gap: q.space_4 }) { mut v =>
+        v.col("what", ui.Box { w: .Fixed { pt: at.name }, gap: q.space_1 }) { mut v =>
+            v.row("words", ui.Box { align: .Baseline, gap: q.space_2 }) { mut v =>
+                let own = std.num.min(text_wide(p, job.name, prism.MEDIUM, q.text_md, mut v), at.name)
+                v.col("name", ui.Box { w: .Fixed { pt: own } }) { mut v => prism.line(p, "text", job.name, prism.words(prism.MEDIUM, q.text_md, q.content_primary), mut v) }
+                v.decorative()
+                if !job.place.is_empty() && at.name - own > q.space_12 {
+                    prism.line(p, "place", job.place, prism.words(prism.REGULAR, q.text_sm, p.theme.soft(p.under)), mut v)
+                    v.decorative()
+                }
+            }
+            if !at.wide { prism.meter(p.within(at.name), "share", "Share of the cores", job.share.to_f32(), mut v) }
+        }
+        if at.wide { prism.meter(p.within(at.bar), "share", "Share of the cores", job.share.to_f32(), mut v) }
+        prism.cell(p, "cores", job.cores, .Fixed { pt: at.cores }, true, mut v)
+        v.decorative()
+        prism.cell(p, "memory", job.memory, .Fixed { pt: at.memory }, true, mut v)
+        v.decorative()
+    }
+    v.describe_label(job.label)
+}

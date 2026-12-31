@@ -45,18 +45,430 @@ priv fn mac_apps(me: str, user: str) -> Vec<str> { [me.replace("/Contents/Helper
 
 priv fn mac_app_program(app: str) -> str { "$app/Contents/MacOS/Body" }
 
-priv fn mac_open_behind(app: str) needs { World } fails { std.sys.IoError } {
-    let args: Vec<str> = ["-g", "--env", "RUNE_OPEN_INACTIVE=1"]
-    if std.sys.Env.var_non_empty("BODY_HOME") is .Some(root) { args.append_move(["--env", "BODY_HOME=$root"]) }
-    args.append_move(["-a", app.clone()])
-    let _ = launch("/usr/bin/open", args)?
+priv const ANSWER_NS: u64 = 40_000_000_000
+priv const DRAW_NS: u64 = 120_000_000_000
+priv const WAIT_NS: u64 = 21_000_000_000
+priv const LOOKING_NS: u64 = 31_000_000_000
+priv const STEP_ROOM: u64 = 1_000_000_000
+priv const LOOK_EVERY: u64 = 100_000_000
+priv const MOST_QUIET: u64 = 65_536
+priv const OLDER: str = "An older Body window is still running, from before the last update. Replace it with: body window show"
+priv const UNSEEN: [str; 7] = ["group", "heading", "picture", "text", "list", "dialog", "scroll area"]
+
+priv struct Said { code: u8, v: std.json.Value, late: bool }
+
+priv fn mac_run(app: str, root: str, folder: str, move words: Vec<str>, limit_ns: u64) -> std.sys.Output needs { std.sys.Process } fails { body.engine.Refused } {
+    let args: Vec<str> = ["BODY_HOME=$root", mac_app_program(app)]
+    args.append_move(move words)
+    try { std.sys.Process.run_status(std.sys.Command { program: "/usr/bin/env", args, cwd: folder.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: limit_ns })? } catch {
+        std.sys.IoError { kind, .. } => {
+            if !(kind is .TimedOut) { fail body.engine.Refused { why: "Body's window program could not be run.", code: "failed" } }
+            std.sys.Output { status: .Unknown, stdout: "", stderr: "", timed_out: true }
+        }
+    }
 }
 
-priv fn mac_open_quietly(app: str, root: str) needs { std.sys.Process } fails { std.sys.IoError } {
-    let _ = launch("/usr/bin/open", ["-g", "--env", "BODY_HOME=$root", "-a", app.clone(), "--args", "--quiet"])?
+priv fn mac_say(app: str, root: str, move words: Vec<str>, limit_ns: u64) -> Said needs { std.sys.Process } fails { body.engine.Refused } {
+    let done = mac_run(app, root, "/", move words, limit_ns)?
+    let code = if done.status is .Code { code } { code } else { 1 }
+    Said { code, v: std.json.Value.parse(done.stdout.trim()) ?? std.json.Value.Null, late: done.timed_out }
 }
 
-priv fn mac_bring_forward(door: str) needs { World } fails { body.engine.Refused } { let _ = rune(door, "window.foreground", "{\"confirm\":true}")? }
+priv fn quoted_in(message: str) -> str {
+    let parts = message.split("\"")
+    if parts.len() < 3 { return "" }
+    std.text.join(parts[1..parts.len() - 1].to_vec(), "\"")
+}
+
+priv fn mac_refusal(said: Said) -> body.engine.Refused {
+    let word = read(said.v, "code")
+    if word == "not_running" { return body.engine.Refused { why: "Body's window is not running. Open it with: body window show", code: "not-running" } }
+    let why = read(said.v, "message")
+    let names = ["  [${n.as_str() ?? ""}]" for n in listed(said.v, "names")]
+    if word == "several" { return body.engine.Refused { why: "'${quoted_in(why)}' could be several things. Use the name in brackets:\n${std.text.join(names, "\n")}", code: "usage" } }
+    if word == "no_such_name" && !names.is_empty() {
+        return body.engine.Refused { why: "Nothing on this page is called '${quoted_in(why)}'. It has:\n${std.text.join(names.slice(0, std.num.min(names.len(), 14)), "\n")}", code: "not-found" }
+    }
+    let code = match word {
+        "bad_command" | "bad_step" | "bad_value" | "bad_call" => "usage",
+        "no_such_name" | "no_such_setting" | "no_such_option" | "not_seen" => "not-found",
+        "covered" | "not_pressable" | "read_only" | "no_field" | "busy" | "already_open" | "outdated" | "not_asked" => "refused",
+        _ => "failed",
+    }
+    body.engine.Refused { why: if why.is_empty() { "Body's window gave no answer that could be read." } else { why }, code }
+}
+
+priv fn unfocused(said: Said, text: str) -> bool { read(said.v, "code") == "no_field" && read(said.v, "message").contains("\"$text\"") }
+
+priv fn mac_ok(said: Said) -> std.json.Value fails { body.engine.Refused } {
+    if said.code == 0 && flag(said.v, "ok") { return said.v.clone() }
+    let no = mac_refusal(said)
+    fail body.engine.Refused { why: no.why.clone(), code: no.code.clone() }
+}
+
+priv fn listening(door: str) -> bool needs { std.sys.Unix, std.sys.Net } {
+    try {
+        std.sys.Net.close_quiet(std.sys.Unix.connect(door)?)
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn locked(path: str) -> bool needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow) catch { std.sys.IoError { .. } => return false }
+    let held = (try std.sys.Fs.lock(fd, .SharedNonBlocking)).is_err()
+    std.sys.Fs.close_quiet(move fd)
+    held
+}
+
+priv fn mac_older() -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Unix, std.sys.Net } { listening(window_door()) && !locked("${window_door()}.lock") }
+
+priv fn served() -> bool needs { std.sys.Fs, std.sys.Env } { std.sys.Fs.exists("${home()}/run") ?? false }
+
+priv fn mac_ready() -> str needs { World } fails { body.engine.Refused } {
+    if mac_older() { fail body.engine.Refused { why: OLDER, code: "refused" } }
+    if !served() { fail body.engine.Refused { why: "Body's window is not running. Open it with: body window show", code: "not-running" } }
+    bundle()?
+}
+
+priv fn mac_live(app: str, step: str) -> std.json.Value needs { World } fails { body.engine.Refused } {
+    let words: Vec<str> = ["status", "--live", "--json"]
+    if !step.is_empty() { words.push(step.clone()) }
+    mac_ok(mac_say(app, home(), words, ANSWER_NS)?)?
+}
+
+priv fn mac_look() -> Window needs { World } {
+    let door = window_door()
+    let app = bundle_of()
+    let w = Window { open: false, door: door.clone(), app: app.clone() }
+    if !served() { return w }
+    if mac_older() { return rune_look() }
+    let stopped = why_not(home())
+    if !stopped.is_empty() && !listening(door) {
+        w.why = stopped
+        return w
+    }
+    if app.is_empty() {
+        w.running = listening(door)
+        return w
+    }
+    let said = mac_say(app, home(), ["status", "--live", "--json"], ANSWER_NS) catch {
+        body.engine.Refused { why, .. } => {
+            w.why = why
+            return w
+        }
+    }
+    if said.code == 0 && flag(said.v, "ok") {
+        w.running = flag(said.v, "running")
+        w.open = flag(said.v, "open")
+        if w.open {
+            w.page = read(said.v, "tab")
+            w.width = count(said.v, "width")
+            w.height = count(said.v, "height")
+        }
+        return w
+    }
+    let word = read(said.v, "code")
+    let message = read(said.v, "message")
+    if word == "not_running" {
+        let parts = message.split("it stopped: ")
+        if parts.len() > 1 { w.why = "It stopped when it last started: ${parts[1]}" }
+        return w
+    }
+    w.running = listening(door)
+    w.why = if message.is_empty() { "Body's window gave no answer that could be read." } else { message }
+    w
+}
+
+priv fn mac_scratch(word: str) -> str needs { std.sys.Env, std.sys.Process } { std.path.join(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp", "body-$word-${std.sys.Process.pid()}.png") }
+
+priv fn listed(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let .Some(all) = v.get_view(key) else { return out }
+    for i in 0..all.len() { if all.at_view(i) is .Some(one) { out.push(one.to_owned()) } }
+    out
+}
+
+priv fn has_state(v: std.json.Value, word: str) -> bool { listed(v, "state").any({ s => (s.as_str() ?? "") == word }) }
+
+priv fn mac_part(one: std.json.Value, key: str, name: str) -> Part {
+    let role = read(one, "role")
+    let can = !key.is_empty() && !UNSEEN.any({ r => r == role })
+    Part { path: "", key: key.clone(), name: name.clone(), words: read(one, "value"), focused: has_state(one, "focused"), can, role }
+}
+
+priv fn seen_of(v: std.json.Value) -> Screen {
+    let out = Screen { page: read(v, "tab"), width: count(v, "width"), height: count(v, "height"), revision: 0, parts: [] }
+    for one in listed(v, "screen") { out.parts.push(mac_part(one, read(one, "name"), read(one, "text"))) }
+    out
+}
+
+priv fn mac_screen(app: str, root: str, lead: Vec<str>) -> Screen needs { World } fails { body.engine.Refused } {
+    let picture = mac_scratch("look")
+    defer std.sys.Fs.remove(picture) ?? ()
+    let words: Vec<str> = ["shot", picture.clone(), "--json"]
+    for word in lead { words.push(word.clone()) }
+    let drawn = mac_say(app, root, words, DRAW_NS)?
+    let out = seen_of(mac_ok(drawn)?)
+    let asked: Vec<str> = ["status", "--json"]
+    for word in lead { asked.push(word.clone()) }
+    for one in listed(mac_ok(mac_say(app, root, asked, DRAW_NS)?)?, "parts") {
+        let key = read(one, "key")
+        if !flag(one, "drawn") || read(one, "role").is_empty() || out.parts.any({ p => p.key == key }) { continue }
+        let label = read(one, "label")
+        out.parts.push(mac_part(one, key, if label.is_empty() { key } else { label }))
+    }
+    out
+}
+
+priv fn ends_in(word: str, ends: [str]) -> bool {
+    for one in ends { if word.ends_with(one) { return true } }
+    false
+}
+
+priv fn dotted(word: str) -> str {
+    let parts = word.split("-")
+    let head = parts[..parts.len() - 1].to_vec()
+    "${std.text.join(head, "-")}.${parts[parts.len() - 1]}"
+}
+
+priv fn mac_named(target: str) -> str fails { body.engine.Refused } {
+    let word = target.trim()
+    if word.is_empty() { fail body.engine.Refused { why: "Name what to press.", code: "usage" } }
+    if word.contains(" ") { return word.clone() }
+    if word == "parallel-fewer" { return "parallel.less" }
+    if word == "parallel-more" { return "parallel.more" }
+    if word.starts_with("tab-") || word.starts_with("span-") || word.starts_with("view-") { return dotted(word) }
+    if word.starts_with("load-") && ends_in(word, ["-always", "-needed", "-off"]) { return dotted(word) }
+    if word.contains("-tier-") && ends_in(word, ["-top", "-middle", "-low"]) { return dotted(word) }
+    if word.contains("-speed-") { return dotted(word) }
+    word.clone()
+}
+
+priv fn mac_chord(text: str) -> str fails { body.engine.Refused } {
+    let words = text.split("+")
+    let out: Vec<str> = []
+    for i in 0..words.len() {
+        let word = std.text.ascii_lower_str(words[i].trim())
+        if i + 1 < words.len() {
+            out.push(match word { "cmd" | "command" => "cmd", "shift" => "shift", "alt" | "option" => "opt", "ctrl" | "control" => "ctrl", _ => fail body.engine.Refused { why: "'${words[i]}' is not a key to hold. Use cmd, shift, alt or ctrl.", code: "usage" } })
+        } else {
+            let _ = key_named(word)?
+            out.push(word)
+        }
+    }
+    std.text.join(out, "+")
+}
+
+priv fn mac_step(step: Step) -> str fails { body.engine.Refused } {
+    match step {
+        .Show { page } => "press:tab.${page_named(page)?}",
+        .Press { target } => "press:${mac_named(target)?}",
+        .Type { text } => if text.is_empty() { "" } else { "type:$text" },
+        .Key { chord } => "key:${mac_chord(chord)?}",
+        .Scroll { by } => "wheel:${std.json.encode(by)}",
+        .Wait { text } => if text.is_empty() { "" } else { "waitfor:$text" },
+    }
+}
+
+priv fn mac_press(app: str, target: str) needs { World } fails { body.engine.Refused } { let _ = mac_live(app, "press:${mac_named(target)?}")? }
+
+priv fn mac_act(step: Step) needs { World } fails { body.engine.Refused } {
+    let app = mac_ready()?
+    match step {
+        .Show { page } => mac_press(app, "tab.${page_named(page)?}")?,
+        .Press { target } => mac_press(app, target)?,
+        .Type { text } => {
+            let said = mac_say(app, home(), ["status", "--live", "--json", "type:$text"], ANSWER_NS)?
+            if unfocused(said, text) || text.is_empty() && !mac_live(app, "")?.encode().contains("\"focused\"") { fail body.engine.Refused { why: "Nothing is ready to type into. Press a text field first." } }
+            if !text.is_empty() { let _ = mac_ok(said)? }
+        }
+        .Wait { text } => {
+            let word = mac_step(.Wait { text: text.clone() })?
+            let words: Vec<str> = ["status", "--live", "--json"]
+            if !word.is_empty() { words.push(word) }
+            let said = mac_say(app, home(), words, WAIT_NS)?
+            if said.late { fail body.engine.Refused { why: "'$text' did not appear within 20 seconds.", code: "not-found" } }
+            let _ = mac_ok(said)?
+        }
+        other => { let _ = mac_live(app, mac_step(other)?)? }
+    }
+}
+
+priv fn mac_hide() -> bool needs { World } fails { body.engine.Refused } {
+    if mac_older() { fail body.engine.Refused { why: OLDER, code: "refused" } }
+    if !mac_look().open { return false }
+    let _ = mac_ok(mac_say(mac_ready()?, home(), ["close", "--json"], ANSWER_NS)?)?
+    for _try in 0..40u64 {
+        if !mac_look().open { break }
+        std.time.sleep(std.time.millis(50))
+    }
+    true
+}
+
+priv fn mac_move(from: str, to: str) needs { std.sys.Fs, std.sys.Process } fails { body.engine.Refused } {
+    if (try std.path.parent(to)) is .Ok(folder) { std.sys.Fs.make_dir_all(folder) ?? () }
+    let moved = try { launch("/bin/mv", ["-f", from.clone(), to.clone()])?.status is .Code { code: 0 } } catch { std.sys.IoError { .. } => false }
+    if !moved { fail body.engine.Refused { why: "Could not write $to.", code: "failed" } }
+}
+
+priv fn mac_window_shot(path: str) -> Picture needs { World } fails { body.engine.Refused } {
+    let app = mac_ready()?
+    let drawn = mac_scratch("shot")
+    defer std.sys.Fs.remove(drawn) ?? ()
+    let v = mac_ok(mac_say(app, home(), ["shot", drawn.clone(), "--live", "--json"], DRAW_NS)?)?
+    if read(v, "note").contains("window is hidden") {
+        fail body.engine.Refused { why: "Body's window is not shown. Open it with: body window show", code: "not-running" }
+    }
+    mac_move(drawn, path)?
+    Picture { path: path.clone(), width: count(v, "width") * 2, height: count(v, "height") * 2 }
+}
+
+priv fn mac_tree(full: bool) -> str needs { World } fails { body.engine.Refused } {
+    let app = mac_ready()?
+    if !full { return mac_screen(app, home(), ["--live"])?.outline() }
+    let drawn = mac_scratch("tree")
+    defer std.sys.Fs.remove(drawn) ?? ()
+    let said = mac_say(app, home(), ["shot", drawn.clone(), "--live", "--json"], DRAW_NS)?
+    let v = mac_ok(said)?
+    "{\"page\":${std.json.encode(read(v, "tab"))},\"width\":${count(v, "width")},\"height\":${count(v, "height")},\"elements\":${if v.get_view("screen") is .Some(all) { all.to_owned().encode() } else { "[]" }},\"names\":${if v.get_view("names") is .Some(all) { all.to_owned().encode() } else { "[]" }}}\n"
+}
+
+priv fn mac_quit() -> bool needs { World } fails { body.engine.Refused } {
+    if !served() || !listening(window_door()) { return false }
+    if mac_older() { return rune_quit() }
+    flag(mac_ok(mac_say(bundle()?, home(), ["quit", "--json"], ANSWER_NS)?)?, "changed")
+}
+
+priv fn mac_open_window(page: str, front: bool) -> Window needs { World } fails { body.engine.Refused, std.sys.IoError } {
+    let wanted = if page.is_empty() { "" } else { page_named(page)? }
+    let app = bundle()?
+    leave_away(home(), false)
+    body.engine.settle_in(home())?
+    if mac_older() { let _ = rune_quit() }
+    if !mac_look().open || front {
+        let words: Vec<str> = ["open", "--json"]
+        if front { words.push("--front") }
+        let _ = mac_ok(mac_say(app, home(), words, ANSWER_NS)?)?
+    }
+    if !wanted.is_empty() { mac_press(app, "tab.$wanted")? }
+    let now = mac_look()
+    for _try in 0..200u64 {
+        if now.open { break }
+        std.time.sleep(std.time.millis(50))
+        now = mac_look()
+    }
+    if !now.open { fail body.engine.Refused { why: if now.why.is_empty() { "Body's window did not open within ten seconds." } else { now.why }, code: "failed" } }
+    now
+}
+
+priv fn mac_open_quietly(app: str, root: str, until: u64, quitting: || -> bool) -> str needs { std.sys.Process, std.sys.Clock } {
+    try {
+        let args: Vec<str> = ["BODY_HOME=$root", mac_app_program(app), "open", "--quiet", "--json"]
+        let child = std.sys.spawn_io(std.sys.Command { program: "/usr/bin/env", args, cwd: "/", stdout: .Capture, stderr: .MergeStdout, timeout_ns: 0 }, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: true, reset_sigpipe: true })?
+        let code: Option<std.sys.Exit> = .None
+        let watched = true
+        while watched && code is .None && !quitting() && std.sys.Clock.now() < until {
+            code = try { child.wait_within(LOOK_EVERY)? } catch { std.sys.IoError { .. } => {
+                watched = false
+                Option<std.sys.Exit>.None
+            } }
+        }
+        let said = std.bytes.Bytes.new()
+        while code is .Some && said.len() < MOST_QUIET && !quitting() && std.sys.Clock.now() < until {
+            let got = try { child.read_stdout_within(mut said, LOOK_EVERY)? } catch { std.sys.IoError { .. } => 0 }
+            if got == 0 { break }
+        }
+        if code is .Some(.Code { code: 0 }) {
+            let _ = child.close_exit()?
+            return ""
+        }
+        child.abort()
+        if code is .None { return "Its window program did not answer within 10 seconds." }
+        said_why(std.text.from_utf8_lossy(said.into_vec()))
+    } catch { std.sys.IoError { .. } => "Its window program could not be run." }
+}
+
+priv fn said_why(text: str) -> str {
+    let last: str = ""
+    for line in text.trim().split("\n") {
+        if line.trim().is_empty() { continue }
+        if (try std.json.Value.parse(line)) is .Ok(v) && !read(v, "message").is_empty() { return read(v, "message") }
+        last = line.trim().clone()
+    }
+    if last.is_empty() { "Its window program failed without saying why." } else { last }
+}
+
+priv fn mac_raw(words: Vec<str>) -> u8 needs { World } fails { body.engine.Refused, std.sys.IoError } {
+    if words.is_empty() || words[0].starts_with("-") { fail body.engine.Refused { why: "Give the window program a command, such as: body window raw status --live --json. With no command it would open the window.", code: "usage" } }
+    if mac_older() { fail body.engine.Refused { why: OLDER, code: "refused" } }
+    let done = mac_run(bundle()?, home(), here("."), words.clone(), DRAW_NS)?
+    std.sys.Stdio.write_out(done.stdout)?
+    if !done.stderr.is_empty() { std.sys.Stdio.eprintln(done.stderr.trim_end()) }
+    let code = if done.status is .Code { code } { code } else { 1 }
+    if code == 3 { 4 } else if code == 4 { 3 } else { code }
+}
+
+priv fn mac_offscreen(shot: Shoot) -> (Picture, str) needs { World } fails { body.engine.Refused, std.sys.IoError } {
+    let steps: Vec<Step> = []
+    let real = PAGES.any({ p => p == shot.page })
+    if !real && !shot.page.is_empty() && shot.page != "me" && shot.page != "away" { fail body.engine.Refused { why: "There is no page called '${shot.page}'. Pages are ${std.text.join([p.clone() for p in PAGES], ", ")}, me and away.", code: "failed" } }
+    if real { steps.push(.Show { page: shot.page.clone() }) }
+    if shot.page == "me" {
+        steps.push(.Show { page: "context" })
+        steps.push(.Press { target: "me" })
+    }
+    for line in shot.steps { steps.push(Step.read(line)?) }
+    if !shot.theme.is_empty() && shot.theme != "light" && shot.theme != "dark" { fail body.engine.Refused { why: "theme is light or dark, not '${shot.theme}'.", code: "usage" } }
+    let scale = std.num.parse_f64(shot.scale) ?? 0.0
+    if !(scale > 0.0 && scale <= 8.0) { fail body.engine.Refused { why: "scale is the pixels to a point, such as 2, not '${shot.scale}'.", code: "failed" } }
+    let app = bundle()?
+    if !shot.path.is_empty() { clear_way(shot.path, shot.replace)? }
+    let root = if shot.page == "away" { std.path.join(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp", "body-away-${std.sys.Process.pid()}") } else { home() }
+    let theme = if shot.theme.is_empty() { if mac_dark() { "dark" } else { "light" } } else { shot.theme.clone() }
+    let words: Vec<str> = ["system:$theme"]
+    let awaited: Vec<str> = []
+    let typed: Vec<str> = []
+    for step in steps {
+        if step is .Wait { text } && !text.is_empty() { awaited.push(text.clone()) }
+        if step is .Type { text } { typed.push(text.clone()) }
+        let word = mac_step(step)?
+        if !word.is_empty() { words.push(word) }
+    }
+    let size = shot.size.clone()
+    let sides = size.split("x")
+    if shot.path.is_empty() && sides.len() == 2 && (std.num.parse_u64(sides[1]) ?? 0) >= 520 { size = "${sides[0]}x4096" }
+    let drawn = mac_scratch("shot")
+    defer std.sys.Fs.remove(drawn) ?? ()
+    let ask: Vec<str> = ["shot", drawn.clone(), "--json", "--size", size.clone()]
+    for word in words { ask.push(word.clone()) }
+    let waits = awaited.len()
+    let limit = if waits == 0 { DRAW_NS } else if waits == 1 { WAIT_NS + (words.len() - 2) * STEP_ROOM } else { waits * LOOKING_NS + WAIT_NS }
+    let said = mac_say(app, root, ask, limit)?
+    if said.late && waits == 1 { fail body.engine.Refused { why: "'${awaited[0]}' did not appear within 20 seconds.", code: "not-found" } }
+    if typed.any({ t => unfocused(said, t) }) { fail body.engine.Refused { why: "Nothing is ready to type into. Press a text field first." } }
+    if read(said.v, "code") == "bad_value" && read(said.v, "message").starts_with("The size") { fail body.engine.Refused { why: read(said.v, "message"), code: "failed" } }
+    let v = mac_ok(said)?
+    let seen = seen_of(v)
+    let names = [n.as_str() ?? "" for n in listed(v, "names")]
+    for name in names {
+        if name.starts_with("figure.") || seen.parts.any({ p => p.key == name }) { continue }
+        seen.parts.push(Part { path: "", key: name.clone(), name: "", words: name.clone(), focused: false, can: true, role: "further" })
+    }
+    if shot.path.is_empty() && sides.len() == 2 { seen.height = std.num.parse_u64(sides[1]) ?? seen.height }
+    let picture = Picture { path: "", width: 0, height: 0 }
+    if !shot.path.is_empty() {
+        let width = (count(v, "width").to_f64() * scale).round().to_u64()
+        let height = (count(v, "height").to_f64() * scale).round().to_u64()
+        if scale != 2.0 { let _ = launch("/usr/bin/sips", ["-z", "$height", "$width", drawn.clone()])? }
+        mac_move(drawn, shot.path)?
+        picture = Picture { path: shot.path.clone(), width, height }
+    }
+    (picture, if shot.tree { seen.outline() } else { "" })
+}
+
+priv fn mac_dark() -> bool needs { std.sys.Process } {
+    try { launch("/usr/bin/defaults", ["read", "-g", "AppleInterfaceStyle"])?.stdout.trim() == "Dark" } catch { std.sys.IoError { .. } => false }
+}
 
 priv fn under(paths: Vec<str>) -> str { std.text.join(["(subpath ${std.json.encode(p)})" for p in paths], " ") }
 
