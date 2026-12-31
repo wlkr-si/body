@@ -7,6 +7,7 @@ priv struct Cached {
     off: bool = false
     date: str = ""
     text: str = ""
+    usage: Limits = Limits {}
 }
 
 pub struct Catalog {
@@ -29,13 +30,14 @@ priv const TIERS: [str; 3] = ["top", "middle", "low"]
 priv const NO_TEAM: str = "{\"orchestrators\":[],\"workers\":[],\"parallel\":4}"
 priv const TEAM_PAGE: str = "body window show yoke"
 
-priv const STEPS: [str; 10] = [
-    "Main chat: choose one eligible model from 'orchestrators' for the whole job unless the person names one. Prefer a matching 'useFor' note, then fit for the job's dependencies and risk. Break ties by list order. 'orchestrator' repeats the first entry for older clients.",
+priv const STEPS: [str; 11] = [
+    "Main chat: choose one eligible model from 'orchestrators' for the whole job unless the person names one. 'orchestrator' repeats the first entry.",
+    "For leads and workers, respect explicit choices, account rules, required tools and restrictions in useFor. Use tier and useFor to judge fit. Among suitable models, favor the included subscription whose weekly usedPercent is furthest below elapsedPercent. Respect session and monthly limits too. Never buy extra usage.",
     "Effort: keep the chosen target's options. If 'efforts' is nonempty, set target.options[effortOption] to the lowest allowed level that fits the job, higher for hard or risky work or a retry.",
     "Main chat: start only the chosen orchestrator with delegate_task (async). Give it the job, working folder and this whole output. Tell it to delegate the pieces. If unavailable, ask the person before switching. Don't poll, keep talking with the person.",
     "Orchestrator: write the contract (the pieces, which files each owns, how they fit together) and one brief per piece.",
-    "Orchestrator: run body yoke --json again before each batch of workers, reviews or retries. Use the latest 'workers' and 'parallel' for new assignments. Count running workers toward the limit and let them finish.",
-    "Orchestrator: respect the person's explicit model choices, account rules and required tools. Each worker has a 'tier': low (cheapest), middle or top. Pick the lowest tier that can do the piece well, then spread work across the providers in that tier. 'useFor' notes are leanings, not lanes: any worker may take any piece its tier can handle, and a slight edge only breaks ties. Limits in a note still apply. Blank means no preference.",
+    "Orchestrator: read the full body yoke --json before each batch of workers, reviews or retries. Use the latest workers and usage. Count running workers toward parallel and let them finish.",
+    "Match usage by target.providerInstanceId. Count each limit once across the listed models, or all team models on that provider if models is absent. Check checkedAt for freshness. Missing or stale readings mean unknown.",
     "Orchestrator: start one worker per piece with delegate_task using its target and allowed effort. Wait for results from your workers.",
     "Orchestrator: put the pieces together, check that it builds and run it for real.",
     "Orchestrator: start one reviewer per piece from the workers models, a different model from the one that built it when the list allows. Reviewers report only problems that would break something. Have workers make the fixes.",
@@ -150,6 +152,7 @@ priv fn Cached.read(path: str, name: str, mark: u64) -> Cached needs { std.sys.F
     let checked = word(v, "checkedAt")
     Cached {
         name: name.clone(), mark, date: if checked.len() >= 10 { body.part(checked, 0, checked.floor_char_boundary(10)) } else { "" },
+        usage: cached_limits(v),
         text: "{\"id\":${std.json.encode(id)},\"name\":${std.json.encode(if title.is_empty() { id.clone() } else { title })},\"models\":[${std.text.join(models, ",")}]}", id,
     }
 }
@@ -275,12 +278,13 @@ priv fn stored(home: Home) -> std.json.Value needs { std.sys.Fs } fails { Refuse
 
 priv fn raw_in(v: std.json.Value, key: str, none: str) -> str { if v.get_view(key) is .Some(x) { std.json.encode(x.to_owned()) } else { none.clone() } }
 
-priv fn Catalog.team(c: Catalog, team: std.json.Value) -> str fails { Refused } {
+priv fn Catalog.team(c: Catalog, team: std.json.Value) -> str needs { std.sys.Clock } fails { Refused } {
     let leads = [c.entry(p) for p in listed_in(team, "orchestrators")]
     if leads.is_empty() { fail Refused { why: "No team is set yet. Choose one with: $TEAM_PAGE", code: "not-found" } }
     let workers = [c.entry(p) for p in listed_in(team, "workers")]
     let steps = [std.json.encode(s) for s in STEPS]
-    "{\"orchestrators\":[${std.text.join(leads, ",")}],\"orchestrator\":${leads[0]},\"workers\":[${std.text.join(workers, ",")}],\"parallel\":${raw_in(team, "parallel", "null")},\"steps\":[${std.text.join(steps, ",")}],\"updated\":${raw_in(team, "updated", "null")},\"page\":${std.json.encode(TEAM_PAGE)}}"
+    let usage = team_usage(c, team, std.sys.Clock.wall().ns / 1_000_000)
+    "{\"orchestrators\":[${std.text.join(leads, ",")}],\"orchestrator\":${leads[0]},\"workers\":[${std.text.join(workers, ",")}],\"parallel\":${raw_in(team, "parallel", "null")},\"usage\":$usage,\"steps\":[${std.text.join(steps, ",")}],\"updated\":${raw_in(team, "updated", "null")},\"page\":${std.json.encode(TEAM_PAGE)}}"
 }
 
 priv fn filled(v: std.json.Value, key: str) -> bool { !word(v, key).trim().is_empty() }
@@ -369,7 +373,7 @@ priv fn member(v: std.json.Value) -> str {
 }
 
 priv fn team_text(t: std.json.Value) -> str {
-    let out = "Leads a job, first choice first\n"
+    let out = "Leads a job\n"
     for v in listed_in(t, "orchestrators") { out.push(member(v)) }
     out.push("\nWorkers, up to ${raw_in(t, "parallel", "0")} at once\n")
     for tier in ["top", "middle", "low", ""] {
@@ -378,6 +382,7 @@ priv fn team_text(t: std.json.Value) -> str {
         out.push("${match tier { "top" => "Top", "middle" => "Middle", "low" => "Low", _ => "No" }} tier\n")
         for v in some { out.push(member(v)) }
     }
+    out.push(usage_text(t))
     out.push("\nChange it with: ${word(t, "page")}\n")
     out
 }
