@@ -9,7 +9,7 @@ pub enum Step {
     Wait { text: str },
 }
 
-priv struct Part {
+pub struct Part {
     path: str
     key: str
     role: str
@@ -19,7 +19,7 @@ priv struct Part {
     can: bool
 }
 
-priv struct Screen { page: str, width: u64, height: u64, revision: u64, parts: Vec<Part> }
+pub struct Screen { page: str, width: u64, height: u64, revision: u64, parts: Vec<Part> }
 
 @derive(std.Json)
 pub struct Window {
@@ -31,6 +31,7 @@ pub struct Window {
     pub app: str
     pub running: bool = false
     pub changed: bool = false
+    @std.Json(omit_empty) pub why: str = ""
 }
 
 @derive(std.Json)
@@ -95,10 +96,6 @@ pub fn guide() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
 
 priv fn open_quietly(app: str, root: str, desk: str) needs { std.sys.Process } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_open_quietly(app, root, desk)? } else { mac_open_quietly(app, root)? } }
 
-priv fn open_behind(app: str) needs { World } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_open_behind(app)? } else { mac_open_behind(app)? } }
-
-priv fn bring_forward(door: str) needs { World } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_bring_forward()? } else { mac_bring_forward(door)? } }
-
 priv fn bundle() -> str needs { World } fails { body.engine.Refused } {
     let found = bundle_of()
     if found.is_empty() { fail body.engine.Refused { why: "The Body app is not installed. Run tools/install in its repository.", code: "not-found" } }
@@ -144,7 +141,7 @@ priv fn screen(door: str) -> Screen needs { World } fails { body.engine.Refused 
     out
 }
 
-priv fn Part.line(p: Part) -> str {
+pub fn Part.line(p: Part) -> str {
     let out = p.role.clone()
     if !p.name.is_empty() { out.push(" ${std.json.encode(p.name)}") }
     if p.can && !p.key.is_empty() { out.push(" [${p.key}]") }
@@ -153,7 +150,7 @@ priv fn Part.line(p: Part) -> str {
     out
 }
 
-priv fn Screen.outline(s: Screen) -> str {
+pub fn Screen.outline(s: Screen) -> str {
     let out = "${s.page}, ${s.width}x${s.height}\n"
     let named: str = ""
     for p in s.parts {
@@ -165,7 +162,7 @@ priv fn Screen.outline(s: Screen) -> str {
     out
 }
 
-priv fn Screen.seek(s: Screen, target: str) -> Part fails { body.engine.Refused } {
+pub fn Screen.seek(s: Screen, target: str) -> Part fails { body.engine.Refused } {
     let want = std.text.ascii_lower_str(target.trim())
     if want.is_empty() { fail body.engine.Refused { why: "Name what to press.", code: "usage" } }
     let near: Vec<Part> = []
@@ -183,35 +180,6 @@ priv fn Screen.seek(s: Screen, target: str) -> Part fails { body.engine.Refused 
     let list = std.text.join(names.slice(0, std.num.min(names.len(), 14)), "\n  ")
     if near.is_empty() { fail body.engine.Refused { why: "Nothing on this page is called '$target'. It has:\n  $list", code: "not-found" } }
     fail body.engine.Refused { why: "'$target' could be several things. Use the name in brackets:\n  $list", code: "usage" }
-}
-
-priv fn settle(door: str) needs { World } {
-    std.time.sleep(std.time.millis(60))
-    let _ = rune(door, "wait", "{\"idle\":true,\"timeout\":0.3}") ?? std.json.Value.Null
-}
-
-priv fn input(door: str, event: str) needs { World } fails { body.engine.Refused } {
-    let _ = rune(door, "input", "{\"events\":[$event]}")?
-    settle(door)
-}
-
-priv fn press(door: str, target: str) needs { World } fails { body.engine.Refused } {
-    for round in 0..30u64 {
-        let s = screen(door)?
-        let p = s.seek(target)?
-        let act = if p.role == "textbox" || p.role == "slider" { "focus" } else { "click" }
-        try {
-            let _ = rune(door, "action", "{\"revision\":${s.revision},\"key\":${std.json.encode(p.path)},\"action\":\"$act\"}")?
-            break
-        } catch {
-            body.engine.Refused { why, code } => {
-                if round == 29 || code != "failed" { fail body.engine.Refused { why, code } }
-                let _ = rune(door, "input", "{\"events\":[{\"type\":\"pointer-leave\"}],\"timeout\":1}") ?? std.json.Value.Null
-                std.time.sleep(std.time.millis(20))
-            }
-        }
-    }
-    settle(door)
 }
 
 priv fn key_named(word: str) -> str fails { body.engine.Refused } {
@@ -233,47 +201,6 @@ priv fn key_named(word: str) -> str fails { body.engine.Refused } {
         _ => {
             if word.len() != 1 { fail body.engine.Refused { why: "'$word' is not a key. Use a letter or number, or up, down, left, right, enter, escape, tab, space, backspace, delete, home, end, pageup or pagedown.", code: "usage" } }
             word.clone()
-        }
-    }
-}
-
-priv fn chord(text: str) -> str fails { body.engine.Refused } {
-    let out = "{\"type\":\"key\""
-    let words = text.split("+")
-    for i in 0..words.len() {
-        let word = std.text.ascii_lower_str(words[i].trim())
-        if i + 1 < words.len() {
-            let held = match word { "cmd" | "command" => "cmd", "shift" => "shift", "alt" | "option" => "alt", "ctrl" | "control" => "ctrl", _ => fail body.engine.Refused { why: "'${words[i]}' is not a key to hold. Use cmd, shift, alt or ctrl.", code: "usage" } }
-            out.push(",\"$held\":true")
-        } else {
-            out.push(",\"name\":${std.json.encode(key_named(word)?)}")
-        }
-    }
-    out.push("}")
-    out
-}
-
-pub fn act(door: str, step: Step) needs { World } fails { body.engine.Refused } {
-    match step {
-        .Show { page } => press(door, "tab-${page_named(page)?}")?,
-        .Press { target } => press(door, target)?,
-        .Type { text } => {
-            if !screen(door)?.parts.any({ p => p.focused && p.role == "textbox" }) { fail body.engine.Refused { why: "Nothing is ready to type into. Press a text field first." } }
-            input(door, "{\"type\":\"type\",\"every\":0,\"text\":${std.json.encode(text)}}")?
-        }
-        .Key { chord: keys } => input(door, chord(keys)?)?,
-        .Scroll { by } => {
-            let s = screen(door)?
-            let half = std.json.encode(s.width / 2)
-            input(door, "{\"type\":\"wheel\",\"x\":$half,\"y\":${s.height / 2},\"dy\":${std.json.encode(0.0 - by)}}")?
-        }
-        .Wait { text } => {
-            try { let _ = rune(door, "wait", "{\"text\":${std.json.encode(text)},\"timeout\":20}")? } catch {
-                body.engine.Refused { why, code } => {
-                    if code == "failed" { fail body.engine.Refused { why: "'$text' did not appear within 20 seconds.", code: "not-found" } }
-                    fail body.engine.Refused { why, code }
-                }
-            }
         }
     }
 }
@@ -300,27 +227,7 @@ pub fn clear_way(path: str, replace: bool) needs { World } fails { body.engine.R
     try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => fail body.engine.Refused { why: "Could not replace $path.", code: "failed" } }
 }
 
-pub fn snap(door: str, path: str) -> Picture needs { std.sys.Unix, std.sys.Net, std.sys.Clock } fails { body.engine.Refused } {
-    let v = rune(door, "snap", "{\"path\":${std.json.encode(path)}}")?
-    Picture { path: read(v, "path"), width: count(v, "width"), height: count(v, "height") }
-}
-
-pub fn snap_open(door: str, path: str) -> Picture needs { World } fails { body.engine.Refused } {
-    scope {
-        let work = fork { try snap(door, path) }
-        for _try in 0..60u64 {
-            if (try std.tasks.sleep(std.time.millis(40))).is_err() { break }
-            if std.sys.Fs.exists(path) ?? false { break }
-            if (try rune(door, "wait", "{\"idle\":true,\"timeout\":0.2}")) is .Err(r) && r.code == "not-running" { break }
-        }
-        let taken = work.join_ok()
-        taken?
-    }
-}
-
-pub fn seen(door: str) -> str needs { World } fails { body.engine.Refused } { screen(door)?.outline() }
-
-pub fn look_at_window() -> Window needs { World } {
+priv fn rune_look() -> Window needs { World } {
     let door = window_door()
     let app = bundle_of()
     let shut = Window { open: false, door: door.clone(), app: app.clone() }
@@ -346,26 +253,6 @@ pub fn gone_from(door: str) needs { World } {
     std.time.sleep(std.time.millis(200))
 }
 
-pub fn open_window(page: str, front: bool) -> Window needs { World } fails { body.engine.Refused, std.sys.IoError } {
-    let wanted = if page.is_empty() { "" } else { page_named(page)? }
-    let app = bundle()?
-    leave_away(home(), false)
-    if !look_at_window().open {
-        if (try rune(window_door(), "quit", "{\"confirm\":true}")).is_ok() { gone_from(window_door()) }
-        for round in 0..200u64 {
-            if round % 30 == 0 && (try rune(window_door(), "hello", "{}")).is_err() { open_behind(app)? }
-            if look_at_window().open { break }
-            std.time.sleep(std.time.millis(50))
-        }
-    }
-    let door = window_door()
-    if !wanted.is_empty() { act(door, .Show { page: wanted })? }
-    if front { bring_forward(door)? }
-    let now = look_at_window()
-    if !now.open { fail body.engine.Refused { why: "Body's window did not open within ten seconds.", code: "failed" } }
-    now
-}
-
 pub struct Shoot {
     pub path: str
     pub page: str
@@ -377,38 +264,28 @@ pub struct Shoot {
     pub replace: bool
 }
 
-pub fn offscreen(shot: Shoot) -> (Picture, str) needs { World } fails { body.engine.Refused, std.sys.IoError } {
-    let steps: Vec<Step> = []
-    let real = PAGES.any({ p => p == shot.page })
-    if real { steps.push(.Show { page: shot.page.clone() }) }
-    for line in shot.steps { steps.push(Step.read(line)?) }
-    if !shot.theme.is_empty() && shot.theme != "light" && shot.theme != "dark" { fail body.engine.Refused { why: "theme is light or dark, not '${shot.theme}'.", code: "usage" } }
-    let app = bundle()?
-    if !shot.path.is_empty() { clear_way(shot.path, shot.replace)? }
-    let root = home()
-    body.engine.settle_in(root)?
-    let door = "$root/run/shot-${std.sys.Process.pid()}.sock"
-    let args: Vec<str> = ["--inspect-socket", door.clone(), "--realtime", "--size", shot.size.clone(), "--scale", shot.scale.clone()]
-    if !shot.theme.is_empty() { args.append_move(["--theme", shot.theme.clone()]) }
-    if !shot.page.is_empty() && !real { args.append_move(["--scene", shot.page.clone()]) }
-    scope {
-        let work = fork { try launch(app_program(app), args.clone()) }
-        let done = try pose(door, shot, steps)
-        let _ = rune(door, "quit", "{\"confirm\":true}") ?? std.json.Value.Null
-        let ended = work.join_ok()
-        std.sys.Fs.remove(door) ?? ()
-        if ended is .Ok(o) && o.status is .Code { code } && code != 0 { fail body.engine.Refused { why: "The app could not draw: ${o.stdout.trim()}", code: "failed" } }
-        done?
-    }
+priv fn rune_quit() -> bool needs { World } {
+    if (try rune(window_door(), "quit", "{\"confirm\":true}")).is_err() { return false }
+    gone_from(window_door())
+    true
 }
 
-priv fn pose(door: str, shot: Shoot, steps: Vec<Step>) -> (Picture, str) needs { World } fails { body.engine.Refused } {
-    for _try in 0..400u64 {
-        if std.sys.Fs.exists(door) ?? false { break }
-        std.time.sleep(std.time.millis(10))
-    }
-    settle(door)
-    for step in steps { act(door, step)? }
-    let picture = if shot.path.is_empty() { Picture { path: "", width: 0, height: 0 } } else { snap(door, shot.path)? }
-    (picture, if shot.tree { seen(door)? } else { "" })
-}
+pub fn look_at_window() -> Window needs { World } { if std.os.target() is .Linux { rune_look() } else { mac_look() } }
+
+pub fn older_window() -> bool needs { World } { if std.os.target() is .Linux { false } else { mac_older() } }
+
+pub fn open_window(page: str, front: bool) -> Window needs { World } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_open_window(page, front)? } else { mac_open_window(page, front)? } }
+
+pub fn act(step: Step) needs { World } fails { body.engine.Refused } { if std.os.target() is .Linux { linux_act(step)? } else { mac_act(step)? } }
+
+pub fn hide_window() -> bool needs { World } fails { body.engine.Refused } { if std.os.target() is .Linux { linux_hide()? } else { mac_hide()? } }
+
+pub fn window_shot(path: str) -> Picture needs { World } fails { body.engine.Refused } { if std.os.target() is .Linux { linux_window_shot(path)? } else { mac_window_shot(path)? } }
+
+pub fn window_tree(full: bool) -> str needs { World } fails { body.engine.Refused } { if std.os.target() is .Linux { linux_tree(full)? } else { mac_tree(full)? } }
+
+pub fn quit_window() -> bool needs { World } fails { body.engine.Refused } { if std.os.target() is .Linux { linux_quit() } else { mac_quit()? } }
+
+pub fn window_raw(words: Vec<str>) -> u8 needs { World } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_raw(words)? } else { mac_raw(words)? } }
+
+pub fn offscreen(shot: Shoot) -> (Picture, str) needs { World } fails { body.engine.Refused, std.sys.IoError } { if std.os.target() is .Linux { linux_offscreen(shot)? } else { mac_offscreen(shot)? } }
