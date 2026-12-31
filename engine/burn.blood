@@ -6,6 +6,7 @@ priv struct Burn {
     pub model: str
     pub window: str
     pub until: str
+    pub models: Vec<str> = []
     pub paused: str = ""
     pub summary: str = ""
 }
@@ -89,22 +90,37 @@ priv fn burn_limit(c: Catalog, now: i64, mut b: Burn) -> str {
     "Waiting for usage from T3"
 }
 
+priv fn burn_models(c: Catalog, team: std.json.Value, b: Burn) -> Vec<str> {
+    let models: Vec<str> = [b.model.clone()]
+    for f in c.files {
+        if f.id != b.provider { continue }
+        for w in f.usage.windows {
+            if w.kind != "weekly" || w.id != b.window || millis(w.reset) != millis(b.until) || !covers(w, b.model) { continue }
+            for p in team_picks(team) {
+                if word(p, "provider") != b.provider { continue }
+                let model = word(p, "model")
+                if covers(w, model) && !models.contains(model) { models.push(model) }
+            }
+            return models
+        }
+    }
+    models
+}
+
 priv fn burn_status(c: Catalog, team: std.json.Value, now: i64) -> Option<Burn> needs { std.sys.Clock } {
     let .Some(b) = chosen_burn(team, now) else { return .None }
     b.paused = burn_limit(c, now, mut b)
+    b.models = burn_models(c, team, b)
     let name = if b.model.starts_with("opencode-go/") { "OpenCode Go" } else if named_in(c.models, "providers", b.provider) is .Some(p) { word(p, "name") } else { b.provider.clone() }
     b.summary = if b.paused.is_empty() { "$name · Burn until ${burn_deadline(b.until)}" } else { "$name · Burn paused · ${b.paused}" }
     .Some(b)
 }
 
-priv fn burn_group(c: Catalog, b: Burn, p: std.json.Value) -> u64 {
+priv fn burn_group(b: Burn, p: std.json.Value) -> u64 {
     if word(p, "provider") != b.provider { return 2 }
     let model = word(p, "model")
     if model == b.model { return 0 }
-    for f in c.files {
-        if f.id == b.provider && f.usage.windows.any({ w => w.id == b.window && covers(w, model) }) { return 1 }
-    }
-    2
+    if b.models.contains(model) { 1 } else { 2 }
 }
 
 priv fn ordered(c: Catalog, team: std.json.Value, layer: str, burn: Option<Burn>) -> Vec<str> {
@@ -112,7 +128,7 @@ priv fn ordered(c: Catalog, team: std.json.Value, layer: str, burn: Option<Burn>
     if burn is .Some(b) {
         if b.paused.is_empty() {
             let out: Vec<str> = []
-            for group in 0..3u64 { for p in picks { if burn_group(c, b, p) == group { out.push(team_entry(c, p)) } } }
+            for group in 0..3u64 { for p in picks { if burn_group(b, p) == group { out.push(team_entry(c, p)) } } }
             return out
         }
     }

@@ -268,23 +268,31 @@ fn member(s: &Body, k: Look, draft: &Draft, entry: &Entry, layer: Layer, tight: 
         .press_scale(0.97)
         .on_press(move |s: &mut Body, tx: &mut Tx| team::menu(s, id, first.clone(), tx))
         .child(text("···").font(rune::tok::TextStyle { size: 16.0, tracking: 1.0, ..look::STRONG }).color(k.faint).a11y_hidden());
-    let on_burn = desk.burn.as_ref().is_some_and(|b| b.provider == entry.pick.provider && b.model == entry.pick.model);
+    let covered = desk.burn.as_ref().filter(|b| b.provider == entry.pick.provider && b.models.contains(&entry.pick.model));
+    let primary = covered.is_some_and(|b| b.model == entry.pick.model);
+    let label = if primary {
+        format!("Stop Burn for {name}")
+    } else if covered.is_some() {
+        format!("Prioritize {name} for Burn")
+    } else {
+        format!("Burn with {name}")
+    };
     let (provider, model) = (entry.pick.provider.clone(), entry.pick.model.clone());
     let mut burn = row()
         .key(format!("{key}-burn"))
         .role("button")
-        .label(if on_burn { format!("Stop Burn for {name}") } else { format!("Burn with {name}") })
+        .label(label)
         .focusable(true)
         .focus_ring(2.0, 0.0, k.live)
         .size(MORE, 28.0)
         .center()
         .radius(4.0)
-        .fill(k.ink.alpha(if on_burn { 0.06 } else { 0.0 }))
+        .fill(k.ink.alpha(if primary { 0.06 } else { 0.0 }))
         .hover(k.ink.alpha(0.06))
         .press_scale(0.97)
         .on_press(move |s: &mut Body, _: &mut Tx| team::toggle_burn(s, &provider, &model))
         .child(rune::icon(&FLAME, 16.0).color(k.faint).a11y_hidden());
-    if !on_burn {
+    if covered.is_none() {
         burn = burn.group_opacity(0.0, 1.0);
     }
     let actions = row().gap(2.0).center_y().mt(-4.0).mr(-6.0).child(burn).child(more);
