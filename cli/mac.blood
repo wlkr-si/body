@@ -74,10 +74,21 @@ priv fn mac_say(app: str, root: str, move words: Vec<str>, limit_ns: u64) -> Sai
     Said { code, v: std.json.Value.parse(done.stdout.trim()) ?? std.json.Value.Null, late: done.timed_out }
 }
 
+priv fn quoted_in(message: str) -> str {
+    let parts = message.split("\"")
+    if parts.len() < 3 { return "" }
+    std.text.join(parts[1..parts.len() - 1].to_vec(), "\"")
+}
+
 priv fn mac_refusal(said: Said) -> body.engine.Refused {
     let word = read(said.v, "code")
     if word == "not_running" { return body.engine.Refused { why: "Body's window is not running. Open it with: body window show", code: "not-running" } }
     let why = read(said.v, "message")
+    let names = ["  [${n.as_str() ?? ""}]" for n in listed(said.v, "names")]
+    if word == "several" { return body.engine.Refused { why: "'${quoted_in(why)}' could be several things. Use the name in brackets:\n${std.text.join(names, "\n")}", code: "usage" } }
+    if word == "no_such_name" && !names.is_empty() {
+        return body.engine.Refused { why: "Nothing on this page is called '${quoted_in(why)}'. It has:\n${std.text.join(names.slice(0, std.num.min(names.len(), 14)), "\n")}", code: "not-found" }
+    }
     let code = match word {
         "bad_command" | "bad_step" | "bad_value" | "bad_call" => "usage",
         "no_such_name" | "no_such_setting" | "no_such_option" | "not_seen" => "not-found",
@@ -86,6 +97,8 @@ priv fn mac_refusal(said: Said) -> body.engine.Refused {
     }
     body.engine.Refused { why: if why.is_empty() { "Body's window gave no answer that could be read." } else { why }, code }
 }
+
+priv fn unfocused(said: Said, text: str) -> bool { read(said.v, "code") == "no_field" && read(said.v, "message").contains("\"$text\"") }
 
 priv fn mac_ok(said: Said) -> std.json.Value fails { body.engine.Refused } {
     if said.code == 0 && flag(said.v, "ok") { return said.v.clone() }
@@ -129,6 +142,11 @@ priv fn mac_look() -> Window needs { World } {
     let w = Window { open: false, door: door.clone(), app: app.clone() }
     if !served() { return w }
     if mac_older() { return rune_look() }
+    let stopped = body.engine.text_of("${home()}/run/figure-why").trim()
+    if !stopped.is_empty() && !listening(door) {
+        w.why = "It could not be started: $stopped"
+        return w
+    }
     if app.is_empty() {
         w.running = listening(door)
         return w
@@ -140,11 +158,6 @@ priv fn mac_look() -> Window needs { World } {
         }
     }
     if said.code == 0 && flag(said.v, "ok") {
-    let stopped = body.engine.text_of("${home()}/run/figure-why").trim()
-    if !stopped.is_empty() && !listening(door) {
-        w.why = "It could not be started: $stopped"
-        return w
-    }
         w.running = flag(said.v, "running")
         w.open = flag(said.v, "open")
         if w.open {
@@ -221,6 +234,7 @@ priv fn dotted(word: str) -> str {
 priv fn mac_named(target: str) -> str fails { body.engine.Refused } {
     let word = target.trim()
     if word.is_empty() { fail body.engine.Refused { why: "Name what to press.", code: "usage" } }
+    if word.contains(" ") { return word.clone() }
     if word == "parallel-fewer" { return "parallel.less" }
     if word == "parallel-more" { return "parallel.more" }
     if word.starts_with("tab-") || word.starts_with("span-") || word.starts_with("view-") { return dotted(word) }
@@ -256,15 +270,7 @@ priv fn mac_step(step: Step) -> str fails { body.engine.Refused } {
     }
 }
 
-priv fn mac_press(app: str, target: str) needs { World } fails { body.engine.Refused } {
-    let said = mac_say(app, home(), ["status", "--live", "--json", "press:${mac_named(target)?}"], ANSWER_NS)?
-    if read(said.v, "code") != "no_such_name" {
-        let _ = mac_ok(said)?
-        return
-    }
-    let found = mac_screen(app, home(), ["--live"]).seek(target)?
-    let _ = mac_live(app, "press:${found.key}")?
-}
+priv fn mac_press(app: str, target: str) needs { World } fails { body.engine.Refused } { let _ = mac_live(app, "press:${mac_named(target)?}")? }
 
 priv fn mac_act(step: Step) needs { World } fails { body.engine.Refused } {
     let app = mac_ready()?
@@ -273,7 +279,7 @@ priv fn mac_act(step: Step) needs { World } fails { body.engine.Refused } {
         .Press { target } => mac_press(app, target)?,
         .Type { text } => {
             let said = mac_say(app, home(), ["status", "--live", "--json", "type:$text"], ANSWER_NS)?
-            if read(said.v, "code") == "no_field" || text.is_empty() && !mac_live(app, "")?.encode().contains("\"focused\"") { fail body.engine.Refused { why: "Nothing is ready to type into. Press a text field first." } }
+            if unfocused(said, text) || text.is_empty() && !mac_live(app, "")?.encode().contains("\"focused\"") { fail body.engine.Refused { why: "Nothing is ready to type into. Press a text field first." } }
             if !text.is_empty() { let _ = mac_ok(said)? }
         }
         .Wait { text } => {
@@ -420,41 +426,28 @@ priv fn mac_offscreen(shot: Shoot) -> (Picture, str) needs { World } fails { bod
     let root = if shot.page == "away" { std.path.join(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp", "body-away-${std.sys.Process.pid()}") } else { home() }
     let theme = if shot.theme.is_empty() { if mac_dark() { "dark" } else { "light" } } else { shot.theme.clone() }
     let words: Vec<str> = ["system:$theme"]
-    let meant: Vec<str> = [""]
-    let awaited: str = ""
+    let awaited: Vec<str> = []
+    let typed: Vec<str> = []
     for step in steps {
-        if step is .Wait { text } { awaited = text.clone() }
+        if step is .Wait { text } && !text.is_empty() { awaited.push(text.clone()) }
+        if step is .Type { text } { typed.push(text.clone()) }
         let word = mac_step(step)?
-        if word.is_empty() { continue }
-        words.push(word)
-        meant.push(if step is .Press { target } { target.clone() } else { "" })
+        if !word.is_empty() { words.push(word) }
     }
     let size = shot.size.clone()
     let sides = size.split("x")
     if shot.path.is_empty() && sides.len() == 2 && (std.num.parse_u64(sides[1]) ?? 0) >= 520 { size = "${sides[0]}x4096" }
     let drawn = mac_scratch("shot")
     defer std.sys.Fs.remove(drawn) ?? ()
-    let tries: u64 = 0
-    let v = loop {
-        let ask: Vec<str> = ["shot", drawn.clone(), "--json", "--size", size.clone()]
-        for word in words { ask.push(word.clone()) }
-        let said = mac_say(app, root, ask, if awaited.is_empty() { DRAW_NS } else { WAIT_NS })?
-        if said.late && !awaited.is_empty() { fail body.engine.Refused { why: "'$awaited' did not appear within 20 seconds.", code: "not-found" } }
-        if read(said.v, "code") == "no_field" { fail body.engine.Refused { why: "Nothing is ready to type into. Press a text field first." } }
-        if read(said.v, "code") == "bad_value" { fail body.engine.Refused { why: read(said.v, "message"), code: "failed" } }
-        if read(said.v, "code") != "no_such_name" || tries >= words.len() { break mac_ok(said)? }
-        tries += 1
-        let message = read(said.v, "message")
-        let at = loop (i: u64 = 0) {
-            if i >= words.len() { break i }
-            if !meant[i].is_empty() && message.contains("\"${words[i]["press:".len()..]}\"") { break i }
-            continue(i + 1)
-        }
-        if at >= words.len() { break mac_ok(said)? }
-        let lead: Vec<str> = ["--size", size.clone()]
-        for i in 0..at { lead.push(words[i].clone()) }
-        words[at] = "press:${mac_screen(app, root, lead).seek(meant[at])?.key}"
-    }
+    let ask: Vec<str> = ["shot", drawn.clone(), "--json", "--size", size.clone()]
+    for word in words { ask.push(word.clone()) }
+    let waits = awaited.len()
+    let limit = if waits == 0 { DRAW_NS } else if waits == 1 { WAIT_NS + (words.len() - 2) * STEP_ROOM } else { waits * LOOKING_NS + WAIT_NS }
+    let said = mac_say(app, root, ask, limit)?
+    if said.late && waits == 1 { fail body.engine.Refused { why: "'${awaited[0]}' did not appear within 20 seconds.", code: "not-found" } }
+    if typed.any({ t => unfocused(said, t) }) { fail body.engine.Refused { why: "Nothing is ready to type into. Press a text field first." } }
+    if read(said.v, "code") == "bad_value" && read(said.v, "message").starts_with("The size") { fail body.engine.Refused { why: read(said.v, "message"), code: "failed" } }
+    let v = mac_ok(said)?
     let seen = seen_of(v)
     let names = [n.as_str() ?? "" for n in listed(v, "names")]
     for name in names {
