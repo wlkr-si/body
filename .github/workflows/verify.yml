@@ -49,12 +49,27 @@ jobs:
           build/body settings get machines.attic.cores --json | grep '"value":16'
           build/body settings set machines.attic.cores 24 --dry-run --json | grep '"changed":true'
           build/body settings set machines.attic.cores many && exit 1 || test $? -eq 2
+  window:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install Blood
+        env:
+          VERSION: 0.0.28
+          HOST: macos-arm64
+        run: |
+          base="https://github.com/anomalyco/blood/releases/download/v$VERSION"
+          archive="blood-$VERSION-$HOST.tar.gz"
+          curl -fsSLO "$base/$archive"
+          curl -fsSL "$base/SHA256SUMS.txt" | grep "  $archive\$" | shasum -a 256 -c -
+          mkdir -p "$HOME/blood" && tar -xzf "$archive" -C "$HOME/blood"
+          echo "$HOME/blood" >> "$GITHUB_PATH"
+      - run: tools/check --window
   app:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
@@ -66,10 +81,6 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             app/target
-          key: app-${{ matrix.os }}-${{ hashFiles('app/Cargo.lock', 'app/rust-toolchain.toml') }}
+          key: app-ubuntu-24.04-${{ hashFiles('app/Cargo.lock', 'app/rust-toolchain.toml') }}
       - run: cargo fmt --check && cargo clippy --locked -- -D warnings
-        working-directory: app
-      - name: Check the Mac window from Linux
-        if: runner.os == 'Linux'
-        run: rustup target add aarch64-apple-darwin && cargo clippy --locked --target aarch64-apple-darwin -- -D warnings
         working-directory: app

@@ -1,7 +1,7 @@
 namespace body.cli
 
 @derive(cli.Command)
-@cli.Command(name: "body", version: "0.2.0", about: "One understanding of you and your machines, for every agent")
+@cli.Command(name: "body", version: "0.3.0", about: "One understanding of you and your machines, for every agent")
 pub enum Command {
     @cli.Command(help: "Everything an agent should know before it starts")
     Context {

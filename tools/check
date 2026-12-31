@@ -1,12 +1,33 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PATH="$HOME/.cargo/bin:$PATH"
+pin() { sed -n 's/.*toolchain: "\([0-9.]*\)".*/\1/p' "$1/workspace.blood"; }
+versions=$(
+  sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' engine/engine.blood window/main.blood
+  sed -n 's/^@cli.Command(name: "body", version: "\([^"]*\)".*/\1/p' cli/main.blood
+  sed -n 's/^version = "\(.*\)"$/\1/p' app/Cargo.toml
+)
+if [ "$(grep -c . <<<"$versions")" != 4 ] || [ "$(sort -u <<<"$versions" | grep -c .)" != 1 ]; then
+  echo "The engine, the window, the command and the Rust app must say the same version. They say:" $versions >&2
+  exit 1
+fi
+mkdir -p build
+if [ "${1:-}" != "--window" ]; then
+  export BLOOD_TOOLCHAIN=$(pin .)
+  blood pkg fetch
+  blood check
+  blood lint core probe engine cli
+  blood build body.cli.main --opt 3 -o build/body
+fi
+if [ "${1:-}" = "--core" ]; then exit; fi
+if [ "$(uname)" = Linux ]; then
+  export PATH="$HOME/.cargo/bin:$PATH"
+  (cd app && cargo fmt --check && cargo clippy --locked -j "${BODY_JOBS:-4}" -- -D warnings)
+  exit
+fi
+export BLOOD_TOOLCHAIN=$(pin window)
+cd window
 blood pkg fetch
 blood check
-blood lint core probe engine cli
-mkdir -p build
-blood build body.cli.main --opt 3 -o build/body
-if [ "${1:-}" != "--core" ]; then
-  (cd app && cargo fmt --check && cargo clippy --locked -j "${BODY_JOBS:-4}" -- -D warnings)
-fi
+blood lint
+blood build body.window.main -o ../build/window-check
